@@ -21,6 +21,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 #include "target/target.hpp"
 #include "target/tracking2D.hpp"
 #include "imu/imu.hpp"
+#include "tracking/inertial.hpp"
 #include "tracking/virtual.hpp"
 #include "pipeline/record.hpp"
 
@@ -95,97 +96,14 @@ struct TrackerMarker
 	TrackerMarker(float size) : size(size) {}
 };
 
-enum IMUCalibrationPhase
-{
-	IMU_CALIB_UNKNOWN = 0,
-	// Internal calibration
-	// TODO: Proper bias calibration for raw samples
-	// External calibration
-	IMU_CALIB_EXT_GRAVITY = 1,
-	IMU_CALIB_EXT_ALIGNMENT = 2,
-	IMU_CALIB_EXT_ORIENTATION = IMU_CALIB_EXT_GRAVITY | IMU_CALIB_EXT_ALIGNMENT,
-	IMU_CALIB_EXT_OFFSET = 4,
-	IMU_CALIB_DONE = 8
-};
-
 struct TrackerInertial
 {
 	std::shared_ptr<IMU> imu;
 	IMUCalib calib;
 	bool calibDirty;
 
-	using State = flexkalman::pose_externalized_rotation::State;
-	struct AccelAlignSample
-	{
-		Eigen::Vector3d optical = Eigen::Vector3d::Zero();
-		Eigen::Vector3d inertial = Eigen::Vector3d::Zero();
-	};
-	struct GyroAlignSample
-	{
-		Eigen::Quaterniond quatStart, quatEnd;
-		std::vector<std::pair<TimePoint_t,Eigen::Vector3d>> gyroSamples;
-	};
-	struct FusedAlignSample
-	{
-		Eigen::Quaterniond reference;
-		Eigen::Quaterniond observed;
-		Eigen::Quaterniond quatAlt1;
-		Eigen::Quaterniond quatAlt2;
-		Eigen::Quaterniond dQuat;
-	};
-	struct {
-		IMUCalibrationPhase phase = IMU_CALIB_UNKNOWN;
-		// Data
-		State lastState;
-		TimePoint_t lastTime;
-		struct
-		{
-			std::vector<AccelAlignSample> samples;
-			AccelAlignSample current;
-			int numCurrent = 0;
-			bool sampling = false;
-		} accel = {};
-		struct
-		{
-			std::vector<GyroAlignSample> samples;
-			GyroAlignSample current;
-			bool sampling = false;
-			IMUSampleRaw opticalInterpolated;
-			bool aborted = false;
-		} gyro = {};
-		struct
-		{
-			std::vector<FusedAlignSample> samples;
-			FusedAlignSample current;
-			bool sampling = true;
-		} fused = {};
-		Eigen::Matrix3d mat; // quat * conversion
-	} calibration = {};
-	struct {
-		TimePoint_t time;
-		Eigen::Quaterniond integrated = Eigen::Quaterniond::Identity();
-		Eigen::Quaterniond quat = Eigen::Quaterniond::Identity();
-		int corrections = 0;
-		TimePoint_t lastIntegration;
-		StatFloatingf sampleInterval;
-
-		Eigen::Vector3d imuVelocity = Eigen::Vector3d::Zero(); // Positional velocity of IMU (due to tracker positional velocity AND rotation)
-		Eigen::Vector3d angularVelocity; // Angular velocity of tracker rotation
-		Eigen::Vector3d tangentialVelocity; // Positional velocity of IMU relative to tracker due to rotation
-		Eigen::Vector3d positionalVelocity; // Positional velocity of tracker
-		Eigen::Vector3d accel, accelLocal, accelRaw;
-		Eigen::Vector3d gravityDir;
-	} fusion = {};
-
-	/**
-	 * Interpolated samples at the current time in case they're needed for prediction/calibration
-	 * E.g. if all IMU samples before an optical measurement are integrated, but a newer one does exist
-	 * this is interpolated between them at the time of optical measurement to be used for better prediction
-	 */
-	struct {
-		IMUSampleFused fused;
-		IMUSampleRaw raw;
-	} interpolatedSample;
+	TrackerInertialCalibration calibration = {};
+	TrackerInertialFusion fusion = {};
 
 	TrackerInertial() : imu(), calibration{}, fusion{} {}
 	TrackerInertial(std::shared_ptr<IMU> &imu, IMUCalib calib) : imu(imu), calib(calib), calibration{}, fusion{} {}

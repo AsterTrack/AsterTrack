@@ -24,7 +24,7 @@ set(SERVER
 	comm/wireless_server.cpp
 	device/tracking_controller.cpp device/tracking_camera.cpp device/wireless_cameras.cpp
 	device/parsing.cpp device/camera_firmware.cpp device/controller_firmware.cpp
-	io/integrations.cpp io/vmc.cpp io/vrpn.cpp io/vrpn_imu.cpp io/c3d.cpp
+	io/integrations.cpp io/vmc.cpp io/vrpn.cpp io/vrpn_imu.cpp io/c3d.cpp io/fasttrack.cpp
 	imu/trackerAsterTrack.cpp imu/trackerSlimeVR.cpp imu/remoteIMU.cpp
 	pipeline/pipeline.cpp pipeline/pipeline_tracking.cpp
 	pipeline/pipeline_calibration_point.cpp pipeline/pipeline_calibration_target.cpp
@@ -34,7 +34,7 @@ set(SERVER
 	calib_target/reconstruction.cpp calib_target/aquisition.cpp calib_target/assembly.cpp
 	point/sequence_data.cpp point/sequences2D.cpp point/triangulation.cpp
 	target/target.cpp target/detection2D.cpp target/detection3D.cpp target/tracking2D.cpp
-	tracking/cluster.cpp tracking/tracking.cpp tracking/virtual.cpp
+	tracking/cluster.cpp tracking/tracking.cpp tracking/inertial.cpp tracking/virtual.cpp
 	util/impl.cpp
 )
 set(SERVER_SHARED

@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "tracking/tracking.hpp"
 #include "tracking/detail/kalman.hpp"
+#include "imu/integration.inl"
 
 #include "signals.hpp"
 
@@ -29,351 +30,159 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "unsupported/Eigen/NonLinearOptimization"
 
-static Eigen::Quaterniond GyroToQuat(Eigen::Vector3d gyro)
+static bool interruptAlignFrameSpan(TrackerInertial &inertial);
+static bool recordAlignFrameSpans(TrackerInertial &inertial, const TrackerFilter &filter);
+static bool findIMUAlignment(TrackerInertial &inertial);
+
+template<typename IMUSamples>
+static int integrateIMUUntil(const IMUCalib &calib, IMUIntegration &integration, const IMUSamples &samples, TimePoint_t time, bool noInterpolation)
 {
-	double angle = gyro.norm(); // In rad/s
-	if (angle < 0.0001f) return Eigen::Quaterniond::Identity();
-	return Eigen::Quaterniond(Eigen::AngleAxisd(angle, gyro / angle));
-}
+	auto offset = std::chrono::microseconds((int)calib.timestampOffsetUS);
+	TimePoint_t start = integration.timeEnd - offset, end = time - offset;
 
-template<typename IMUSample>
-static bool integrateIMU(TrackerFilter &filter, TrackerInertial &inertial, TrackerObservation &obs,
-	TimePoint_t time, const TargetTrackingParameters &params);
+	if (samples.empty())
+		return 0;
 
-template<typename IMUSample>
-static void integrateIMUSample(TrackerInertial &inertial, const IMUSample &sample, const IMUSample &lastSample, const TargetTrackingParameters &params, TrackerFilter::State &filterState, bool updateFilter, bool isOptical, bool isInterpolated);
-
-template<typename IMUSample>
-static IMUSample interpolateIMUSample(const IMUSample &sampleA, const IMUSample &sampleB, TimePoint_t time);
-
-bool integrateIMU(TrackerFilter &filter, TrackerInertial &inertial, TrackerObservation &obs,
-	TimePoint_t time, const TargetTrackingParameters &params)
-{
-	if (inertial.imu->isFused)
-		return integrateIMU<IMUSampleFused>(filter, inertial, obs, time, params);
+	auto itBegin = samples.begin();
+	if (integration.sampleEnd > samples.beginIndex() && integration.sampleEnd < samples.endIndex())
+	{ // Start search from last sample used (or initial hint specified)
+		itBegin = samples.pos(integration.sampleEnd);
+		while (itBegin != samples.begin() && std::prev(itBegin)->timestamp > start) itBegin--;
+		while (itBegin != samples.end() && itBegin->timestamp <= start) itBegin++;
+	}
 	else
-		return integrateIMU<IMUSampleRaw>(filter, inertial, obs, time, params);
-	return true;
+	{ // Cold start
+		itBegin = std::lower_bound(samples.begin(), samples.end(), start);
+		integration.sampleBegin = itBegin.index();
+	}
+	if (itBegin == samples.end())
+	{ // Allow using a slightly out-of-date sample
+		itBegin = std::prev(itBegin);
+		if (dtMS(itBegin->timestamp, start) > 20)
+			return 0;
+	}
+
+	// Pick reference sample (last or first)
+	auto itLast = itBegin;
+	if (itBegin != samples.begin() && dtMS(std::prev(itBegin)->timestamp, itBegin->timestamp) < 20)
+		itLast = std::prev(itBegin);
+
+	// Find last IMU sample before specified maximum time (e.g. current frame)
+	auto itEnd = itBegin;
+	while (itEnd != samples.end() && itEnd->timestamp < end) itEnd++;
+
+	// Integrate range of IMU samples
+	TimePoint_t lastTime = integration.timeEnd;
+	int integrated = 0;
+	for (auto it = itBegin; it < itEnd; it++)
+	{
+		CVScalar dtSample = dtS<CVScalar>(lastTime, it->timestamp);
+		integrateIMUSample(integration, calib, *it, *itLast, dtSample);
+		lastTime = it->timestamp;
+		itLast = it;
+		integrated++;
+	}
+
+	if (noInterpolation || itEnd == samples.end())
+	{
+		integration.sampleEnd = itEnd.index();
+		integration.timeEnd = lastTime + offset;
+		return integrated;
+	}
+	else
+	{
+		CVScalar dtRemaining = dtS<CVScalar>(lastTime, end);
+		integrateIMUSample(integration, calib, *itEnd, *itLast, dtRemaining);
+		integration.sampleEnd = itEnd.index()+1;
+		integration.timeEnd = end + offset;
+		return integrated+1;
+	}
 }
 
-template<> IMUSampleFused interpolateIMUSample(const IMUSampleFused &sampleA, const IMUSampleFused &sampleB, TimePoint_t time)
+int integrateIMUUntil(const IMU &imu, const IMUCalib &calib, IMUIntegration &integration, TimePoint_t time, bool noInterpolation)
 {
-	double t = dtMS(sampleA.timestamp, time) / dtMS(sampleA.timestamp, sampleB.timestamp);
-	IMUSampleFused sample;
-	sample.timestamp = time;
-	sample.accel = sampleA.accel * (1-t) + sampleB.accel * t;
-	sample.quat = sampleA.quat.slerp(t, sampleB.quat);
-	return sample;
+	if (imu.isFused)
+	{
+		auto samples = imu.samplesFused.getView<true>();
+		return integrateIMUUntil(calib, integration, samples, time, noInterpolation);
+	}
+	else
+	{
+		auto samples = imu.samplesRaw.getView<true>();
+		return integrateIMUUntil(calib, integration, samples, time, noInterpolation);
+	}
 }
 
-template<> IMUSampleRaw interpolateIMUSample(const IMUSampleRaw &sampleA, const IMUSampleRaw &sampleB, TimePoint_t time)
+IMUIntegration integrateIMUTimeSpan(const IMU &imu, const IMUCalib &calib, TimePoint_t A, TimePoint_t B)
 {
-	double t = dtMS(sampleA.timestamp, time) / dtMS(sampleA.timestamp, sampleB.timestamp);
-	IMUSampleRaw sample;
-	sample.timestamp = time;
-	sample.accel = sampleA.accel * (1-t) + sampleB.accel * t;
-	sample.gyro = sampleA.gyro * (1-t) + sampleB.gyro * t;
-	sample.mag = sampleA.mag * (1-t) + sampleB.mag * t;
-	return sample;
+	if (imu.isFused)
+	{
+		auto samples = imu.samplesFused.getView<true>();
+		if (samples.empty()) return {};
+
+		IMUIntegration integration = { A, A, 0, samples.endIndex()-1 };
+		int integrated = integrateIMUUntil(calib, integration, samples, B, false);
+		return integration;
+	}
+	else
+	{
+		auto samples = imu.samplesRaw.getView<true>();
+		if (samples.empty()) return {};
+
+		IMUIntegration integration = { A, A, 0, samples.endIndex()-1 };
+		int integrated = integrateIMUUntil(calib, integration, samples, B, false);
+		return integration;
+	}
 }
 
-template<typename IMUSample>
 bool integrateIMU(TrackerFilter &filter, TrackerInertial &inertial, TrackerObservation &obs,
 	TimePoint_t time, const TargetTrackingParameters &params)
 {
 	typename TrackerFilter::Model model(params.filter.dampeningPos, params.filter.dampeningRot, params.filter.noisePos, params.filter.noiseRot);
 
-	{ // Extrapolate without IMU samples for debug purposes
-		auto filterState = filter.state;
-		double timestep = dtS(filter.time, time);
-		if (timestep > 0.05f) LOG(LTracking, LWarn, "Timestep for IMU was %.1fms", timestep*1000.0f);
-		flexkalman::predict(filterState, model, timestep);
-		obs.ext.extrapolated = filterState.getIsometry().cast<float>();
-	}
+	IMUIntegration preintegration = integrateIMUTimeSpan(*inertial.imu, inertial.calib, filter.time, time);
+	if (preintegration.sampleBegin == preintegration.sampleEnd)
+		return false;
+
+	// Convert and apply calibration onto integration
+	auto conv = inertial.calib.conversion.cast<double>();
+	Eigen::Quaterniond convDQuat(conv * preintegration.dQuat.matrix());
+	Eigen::Quaterniond startQuat = filter.state.getCombinedQuaternion() * inertial.calib.orientation;
+	Eigen::Quaterniond predQuat = startQuat * inertial.calib.orientation * convDQuat * inertial.calib.orientation.conjugate();
+	Eigen::Vector3d predPos = filter.state.position() + startQuat * (conv * preintegration.dPos);
+	Eigen::Vector3d predVel = filter.state.velocity() + startQuat * (conv * preintegration.dVel);
+
+	double timestep = dtS(filter.time, preintegration.timeEnd);
+	if (timestep > 0.05f) LOG(LTracking, LWarn, "Timestep for IMU was %.1fms", timestep*1000.0f);
+	flexkalman::predict(filter.state, model, timestep);
+	filter.time = preintegration.timeEnd;
+	inertial.fusion.lastIntegration = preintegration.timeEnd;
+	obs.ext.extrapolated = filter.state.getIsometry().cast<float>();
 
 	auto filterState = filter.state;
-	auto filterTime = filter.time;
-	bool updateFilter = inertial.calibration.phase > IMU_CALIB_EXT_ORIENTATION;
-	bool isOptical = filter.lastObsFrame >= 0;
-	// TODO: Disable isOptical if target has not been tracked for a bit - or better, transition somehow
-
-	// Find first IMU sample after last state time (e.g. last frame)
-	typename BlockedQueue<IMUSample, 16384>::template View<true> samples;
-	IMUSample *interpolatedSample;
-	if constexpr (std::is_same_v<IMUSample, IMUSampleFused>)
+	PreintegratedIMUMeasurement measurement{predQuat, predPos, predVel, Eigen::Matrix<double,9,9>::Identity()/100};
+	flexkalman::SigmaPointParameters sigmaParams(params.filter.sigmaAlpha, params.filter.sigmaBeta, params.filter.sigmaKappa);
+	if (!flexkalman::correctUnscented(filterState, measurement, true, sigmaParams))
 	{
-		samples = inertial.imu->samplesFused.getView<true>();
-		interpolatedSample = &inertial.fusion.interpolatedSample.fused;
-	}
-	else
-	{
-		samples = inertial.imu->samplesRaw.getView<true>();
-		interpolatedSample = &inertial.fusion.interpolatedSample.raw;
-	}
-	auto itBegin = samples.begin();
-	if (filter.lastIMUSample >= samples.beginIndex() && filter.lastIMUSample < samples.endIndex())
-	{ // Start search from last sample used
-		itBegin = samples.pos(filter.lastIMUSample+1);
-		while (itBegin != samples.end() && itBegin->timestamp < filterTime) itBegin++;
-	}
-	else if (!samples.empty())
-	{ // Cold start
-		itBegin = std::lower_bound(samples.begin(), samples.end(), filterTime);
-		LOG(LTrackingIMU, LDebug, "    Cold start of IMU %d with sample %lu!", inertial.imu->index, itBegin.index());
-	}
-	if (itBegin == samples.end())
-	{
-		filter.lastIMUSample = samples.endIndex()-1;
-		return false;
+		LOG(LTrackingFilter, LDarn, "Failed to correct pose in IMU filter! Reset!");
 	}
 
-	// Pick reference sample (last or first)
-	IMUSample lastSample;
-	if (itBegin == samples.begin() || dtMS(std::prev(itBegin)->timestamp, itBegin->timestamp) > 20)
-	{ // No prior reference, use first IMU sample as reference
-		if ((filter.lastObsFrame >= 0 || filter.lastIMUSample >= 0) && filterTime < itBegin->timestamp)
-		{ // Have prior filter state to update
-			flexkalman::predict(filterState, model, dtS(filterTime, itBegin->timestamp));
-		}
-		filterTime = itBegin->timestamp;
-		lastSample = *itBegin;
-		itBegin = std::next(itBegin);
-	}
-	else
-	{ // Use last IMU sample as reference
-		lastSample = *std::prev(itBegin);
-	}
-	lastSample.timestamp += std::chrono::microseconds(inertial.calib.timestampOffsetUS);
-
-	// Find last IMU sample before specified maximum time (e.g. current frame)
-	auto itEnd = itBegin;
-	while (itEnd != samples.end() && itEnd->timestamp < time) itEnd++;
-
-	// Integrate range of IMU samples
-	for (auto it = itBegin; it < itEnd; it++)
-	{
-		IMUSample sample = *it;
-		sample.timestamp += std::chrono::microseconds(inertial.calib.timestampOffsetUS);
-		LOG(LTrackingFilter, LTrace, "    Integrating sample %fms ahead of last IMU sample, %fms ahead of state, %fms ahead of fusion%s",
-			dtMS(lastSample.timestamp, sample.timestamp), dtMS(filterTime, sample.timestamp), dtMS(inertial.fusion.time, sample.timestamp),
-			filter.lastObsFrame == 0? "!" : asprintf_s(", %fms ahead of last observation!", dtMS(filter.lastObservation, sample.timestamp)).c_str());
-
-		// Predict up until new IMU filter time
-		flexkalman::predict(filterState, model, dtS(filterTime, sample.timestamp));
-		filterTime = sample.timestamp;
-
-		// Integrate on current IMU filter state
-		integrateIMUSample(inertial, sample, lastSample, params, filterState, updateFilter, isOptical, false);
-		lastSample = sample;
-		filter.lastIMUSample = it.index();
-		filter.lastIMUTime = sample.timestamp;
-		inertial.fusion.lastIntegration = sample.timestamp;
-	}
-
-	// Predict new state
-	flexkalman::predict(filterState, model, dtS(filterTime, time));
-	filterTime = time;
-
-	// Get best estimate for sample at current time (extrapolated if need be) for prediction
-	if (itEnd != samples.end())
-	{ // Interpolate between last before current time and next after current time
-		IMUSample futureSample = *itEnd;
-		futureSample.timestamp += std::chrono::microseconds(inertial.calib.timestampOffsetUS);
-		*interpolatedSample = interpolateIMUSample(lastSample, futureSample, time);
-		integrateIMUSample(inertial, *interpolatedSample, lastSample, params, filterState, updateFilter, isOptical, true);
-		filter.lastIMUTime = time;
-	}
-
-	obs.ext.inertialIntegrated = Pose3f(filterState.position().cast<float>(), inertial.fusion.integrated.cast<float>());
-	obs.ext.inertialFused = Pose3f(filterState.position().cast<float>(), inertial.fusion.quat.cast<float>());
+	obs.ext.inertialIntegrated = Pose3f(predPos.cast<float>(), predQuat.cast<float>());
+	obs.ext.inertialFused = Pose3f(filterState.position().cast<float>(), filterState.getCombinedQuaternion().cast<float>());
 	obs.ext.inertialFiltered = Pose3f(filterState.position().cast<float>(), filterState.getCombinedQuaternion().cast<float>());
-	if (!isOptical)
+	if (filter.lastObsFrame < 0) // TODO: Or if not tracked for a bit
 		obs.pose.filtered = obs.ext.inertialFiltered;
 
 	//observation.covIMU = ;
 
+	bool updateFilter = inertial.calibration.phase > IMU_CALIB_ALIGNMENT;
 	if (updateFilter && params.filter.imu.useForPrediction)
 	{ // Actually apply IMU integrations to state
 		filter.state = filterState;
-		filter.time = filterTime;
 	}
 
 	return true;
 }
-
-template<> void integrateIMUSample(TrackerInertial &inertial, const IMUSampleFused &sample, const IMUSampleFused &lastSample, const TargetTrackingParameters &params, TrackerFilter::State &filterState, bool updateFilter, bool isOptical, bool isInterpolated)
-{
-	bool prevInterpolated = inertial.fusion.interpolatedSample.fused.timestamp > lastSample.timestamp;
-	float factor = 0;
-	if (lastSample.timestamp < inertial.fusion.time)
-	{ // Account for time difference between last IMU sample and last filter time (e.g. optical measurement)
-		factor = dtMS(lastSample.timestamp, inertial.fusion.time) / dtMS(lastSample.timestamp, sample.timestamp);
-		LOG(LTrackingFilter, LTrace, "        Lerping last sample to current with a factor of %f", factor);
-	}
-	Eigen::Quaterniond lastQuat = lastSample.quat.slerp(factor, sample.quat).cast<double>();
-	Eigen::Quaterniond quat = sample.quat.cast<double>();
-
-	float dt = dtS(inertial.fusion.time, sample.timestamp);
-	if (dt > 0.1) dt = 0;
-	inertial.fusion.time = sample.timestamp;
-
-	Eigen::Quaterniond dQuat = quat * lastQuat.conjugate();
-
-	if (!isOptical)
-	{ // Take as absolute
-		inertial.fusion.quat = quat;
-	}
-	/* else if (inertial.calibration.phase > IMU_CALIB_EXT_ORIENTATION && !inertial.imu->hasMag)
-	{ // Make Z-axis change relative if there is no mag to compensate for drift
-		auto getZ = [](Eigen::Quaterniond q)
-		{ // Both are the same
-			//return q.toRotationMatrix().canonicalEulerAngles(2, 1, 0).x();
-			return std::atan2(2*q.x()*q.y() + 2*q.w()*q.z(), 1 - (2*q.y()*q.y() + 2*q.z()*q.z()));
-		};
-		double eZ = getZ(inertial.fusion.quat) - getZ(lastQuat);
-		inertial.fusion.quat = Eigen::AngleAxisd(eZ, Eigen::Vector3d::UnitZ()) * quat;
-	}
-	else if (inertial.calibration.phase > IMU_CALIB_EXT_ORIENTATION && inertial.imu->hasMag)
-	{ // Take as absolute
-		inertial.fusion.quat = quat;
-	} */
-	else // TODO: Force relative only if last optical sample is recent, and ensure proper transition to absolute
-	{ // Make all axis change relative to compensate for drift
-		inertial.fusion.quat = inertial.fusion.quat * dQuat;
-	}
-
-	// Fused Alignment
-	// TODO: Implement automatic calibration for fused IMU
-	inertial.calibration.fused.current.quatAlt1 = inertial.calibration.fused.current.quatAlt1 * dQuat;
-	inertial.calibration.fused.current.quatAlt2 = dQuat * inertial.calibration.fused.current.quatAlt2;
-	inertial.calibration.fused.current.dQuat = inertial.calibration.fused.current.dQuat * dQuat;
-
-	inertial.fusion.accelRaw = sample.accel.cast<double>();
-	// Add gravity back in
-	inertial.fusion.accelRaw.z() -= 9.81f;
-	// Reorient back from world to IMU-local space
-	inertial.fusion.accelRaw = sample.quat.cast<double>().conjugate() * inertial.fusion.accelRaw;
-	// Reorient from IMU-local to tracker-local space
-	inertial.fusion.accelLocal = inertial.calibration.mat * inertial.fusion.accelRaw;
-	// Reorient to corrected quat
-	inertial.fusion.accel = inertial.fusion.quat * inertial.fusion.accelLocal;
-	// Remove gravity again
-	inertial.fusion.accel.z() += 9.81f;
-	// Integrate velocity
-	inertial.fusion.imuVelocity *= 0.99f;
-	inertial.fusion.imuVelocity += inertial.fusion.accel * dt;
-
-
-	if (!isOptical || updateFilter && inertial.calibration.phase > IMU_CALIB_EXT_ORIENTATION)
-	{ // Correct with updated IMU filter quat
-		auto measurement = FusedIMUMeasurement{
-			inertial.fusion.quat,
-			Eigen::Vector3d::Constant(params.filter.imu.stdDevIMU*params.filter.imu.stdDevIMU)
-		};
-		flexkalman::SigmaPointParameters sigmaParams(params.filter.sigmaAlpha, params.filter.sigmaBeta, params.filter.sigmaKappa);
-		if (!flexkalman::correctUnscented(filterState, measurement, true, sigmaParams))
-		{
-			LOG(LTrackingFilter, LWarn, "Failed to correct pose in IMU filter! Reset!");
-		}
-	}
-	if (updateFilter && inertial.calibration.phase > IMU_CALIB_EXT_OFFSET)
-	{ // TODO: Correct with updated IMU filter accel
-	}
-}
-
-template<> void integrateIMUSample(TrackerInertial &inertial, const IMUSampleRaw &sample, const IMUSampleRaw &lastSample, const TargetTrackingParameters &params, TrackerFilter::State &filterState, bool updateFilter, bool isOptical, bool isInterpolated)
-{
-	bool prevInterpolated = inertial.fusion.interpolatedSample.raw.timestamp > lastSample.timestamp;
-	bool ignoreInterpolated = false;
-	if (isInterpolated && ignoreInterpolated)
-		return;
-
-	auto &calib = inertial.calibration.gyro;
-	if (calib.sampling && !calib.aborted && !isInterpolated)
-	{ // Gyro Alignment
-		assert(!calib.current.gyroSamples.empty());
-		float dt = dtS(calib.current.gyroSamples.back().first, sample.timestamp);
-		float angDiff = sample.gyro.norm() * dt * 180/PI;
-		if (angDiff > 5.0f || dt > 0.02)
-		{ // Too fast, retract gyro samples to time of last optical measurement
-			calib.aborted = true;
-			if (calib.current.gyroSamples.size() > 50)
-				LOG(LTrackingIMU, LDebug, "    Collection of %d gyro samples was aborted due to sample of %f° over %fms!",
-					(int)calib.current.gyroSamples.size(), angDiff, dt*1000);
-		}
-		else
-		{ // Add new sample
-			calib.current.gyroSamples.emplace_back(sample.timestamp, sample.gyro.cast<double>() ) ;	
-		}
-	}
-
-	// Update fusion time delta
-	float dt = dtS(inertial.fusion.time, sample.timestamp);
-	if (dt > 0.1) dt = 0;
-
-	// Determine integration steps
-	Eigen::Vector3d gyroInt, accelInt;
-	if (prevInterpolated && !ignoreInterpolated)
-	{ // This assumes postCorrectIMU already somewhat corrects for errors introduced with the interpolatedSample
-		// As inertial.fusion.interpolatedSample might have been extrapolated only
-		IMUSampleRaw interpolated = interpolateIMUSample(lastSample, sample, inertial.fusion.time);
-		gyroInt = inertial.calibration.mat * (interpolated.gyro.cast<double>() + sample.gyro.cast<double>()) / 2 * dt;
-	}
-	else
-	{ // Integrate normally as current fusion state matches lastSample
-		gyroInt = inertial.calibration.mat * (lastSample.gyro.cast<double>() + sample.gyro.cast<double>()) / 2 * dt;
-	}
-	accelInt = inertial.fusion.accel * dt;
-
-	// Update gyrometer fusion state
-	Eigen::Quaterniond dQuat = GyroToQuat(gyroInt);
-	inertial.fusion.integrated = inertial.fusion.integrated * dQuat;
-	inertial.fusion.quat = inertial.fusion.quat * dQuat;
-	inertial.fusion.angularVelocity = inertial.calibration.mat * sample.gyro.cast<double>();
-
-	// Update accelerometer fusion state
-	inertial.fusion.accelRaw = sample.accel.cast<double>();
-	// Reorient from IMU-local to tracker-local space
-	inertial.fusion.accelLocal = inertial.calibration.mat * inertial.fusion.accelRaw;
-	// Reorient from tracker-local to world space
-	inertial.fusion.accel = inertial.fusion.quat * inertial.fusion.accelLocal;
-	// Remove gravity
-	inertial.fusion.accel.z() += 9.81f;
-	// Integrate velocity
-	inertial.fusion.imuVelocity *= 0.99f;
-	inertial.fusion.imuVelocity += accelInt;
-
-	// Update fusion time
-	inertial.fusion.time = sample.timestamp;
-
-	if (!isOptical)
-	{
-		// TODO: Add basic IMU fusion (VQF?)
-		// May be beneficial for bias calculation even for optical
-	}
-	else if (updateFilter && inertial.calibration.phase > IMU_CALIB_EXT_ORIENTATION)
-	{ // Correct with updated IMU filter quat
-		auto measurement = FusedIMUMeasurement{
-			inertial.fusion.quat,
-			Eigen::Vector3d::Constant(params.filter.imu.stdDevIMU*params.filter.imu.stdDevIMU)
-		};
-		flexkalman::SigmaPointParameters sigmaParams(params.filter.sigmaAlpha, params.filter.sigmaBeta, params.filter.sigmaKappa);
-		if (!flexkalman::correctUnscented(filterState, measurement, true, sigmaParams))
-		{
-			LOG(LTrackingFilter, LWarn, "Failed to correct pose in IMU filter! Reset!");
-		}
-	}
-	if (updateFilter && inertial.calibration.phase > IMU_CALIB_EXT_OFFSET)
-	{ // TODO: Correct with updated IMU filter accel
-	}
-}
-
-static bool collectGravitySamples(TrackerInertial &inertial, const TrackerFilter::State &state);
-static bool collectGyroSamples(TrackerInertial &inertial, const TrackerFilter &filter);
-static bool collectFusedSamples(TrackerInertial &inertial, const TrackerFilter::State &state);
-static bool alignIMUOrientation(TrackerInertial &inertial);
-
-static void calibrateIMUOffset(TrackerInertial &inertial, const TrackerFilter::State &lastState, const TrackerFilter::State &newState);
 
 void postCorrectIMU(TrackedBase &tracker, TrackerFilter &filter, TrackerInertial &inertial, TrackerObservation &obs,
 	TimePoint_t time, const TargetTrackingParameters &params)
@@ -385,15 +194,14 @@ void postCorrectIMU(TrackedBase &tracker, TrackerFilter &filter, TrackerInertial
 		if (inertial.calib.orientation.coeffs().hasNaN())
 		{
 			LOG(LTrackingIMU, LInfo, "IMU %d is entering Orientation Calibration!", inertial.imu->index);
-			inertial.calibration.phase = IMU_CALIB_EXT_ORIENTATION;
+			inertial.calibration.phase = IMU_CALIB_ALIGNMENT;
 		}
 		else
 		{
-			inertial.calibration.mat = inertial.calib.orientation.toRotationMatrix().cast<double>() * inertial.calib.conversion.cast<double>();
 			if (inertial.calib.offset.hasNaN())
 			{
 				LOG(LTrackingIMU, LInfo, "IMU %d is entering Offset Calibration!", inertial.imu->index);
-				inertial.calibration.phase = IMU_CALIB_EXT_OFFSET;
+				inertial.calibration.phase = IMU_CALIB_OPTIMISATION;
 			}
 			else
 			{
@@ -401,39 +209,22 @@ void postCorrectIMU(TrackedBase &tracker, TrackerFilter &filter, TrackerInertial
 			}
 		}
 	}
-	else if (calib.phase < IMU_CALIB_DONE &&
-		std::abs(dtMS(filter.time, inertial.fusion.time)) < 0.001 && 
-		std::abs(dtMS(filter.time, inertial.fusion.interpolatedSample.raw.timestamp)) < 0.001)
+	else if (calib.phase < IMU_CALIB_DONE)
 	{ // In calibration phase
-		// TODO: More explicitly require a) a postCorrectIMU of the previous frame and b) an IMU sample since then
-		// And for collectGyroSamples perhaps that the interpolatedSample is truly interpolated and not extrapolated
 		bool newSamples = false;
 
-		if (calib.phase & IMU_CALIB_EXT_GRAVITY)
-			newSamples |= collectGravitySamples(inertial, filter.state);
+		if (calib.phase & IMU_CALIB_ALIGNMENT)
+			newSamples |= recordAlignFrameSpans(inertial, filter);
 
-		if (calib.phase & IMU_CALIB_EXT_ALIGNMENT && !inertial.imu->isFused)
-			newSamples |= collectGyroSamples(inertial, filter);
-
-		float dtLast = dtMS(calib.lastTime, time);
-		if (dtLast > 400)
-		{
-			calib.lastTime = filter.time;
-			if (calib.phase & IMU_CALIB_EXT_ALIGNMENT && inertial.imu->isFused)
-				newSamples |= collectFusedSamples(inertial, filter.state);
-		}
-
-		int countSamples = calib.accel.samples.size() + calib.gyro.samples.size() + calib.fused.samples.size();
-		if (newSamples && (countSamples % 5) == 0)
+		int countSamples = calib.samples.size();
+		if (newSamples && countSamples >= 5 && (countSamples % 5) == 0)
 		{ // Attempt to align orientation with new data
-			alignIMUOrientation(inertial);
+			findIMUAlignment(inertial);
 		}
 	}
 	else
 	{
-		calib.accel.sampling = false;
-		calib.gyro.sampling = false;
-		calib.fused.sampling = false;
+		calib.samplingAlignment = false;
 	}
 
 	// Update IMU positions
@@ -443,7 +234,6 @@ void postCorrectIMU(TrackedBase &tracker, TrackerFilter &filter, TrackerInertial
 	//LOG(LTrackingIMU, LDebug, "Re-basing IMU Integration!");
 	if (inertial.fusion.corrections == 0)
 	{
-		inertial.fusion.integrated = filter.state.getCombinedQuaternion();
 		inertial.fusion.quat = filter.state.getCombinedQuaternion();
 		inertial.fusion.time = time;
 	}
@@ -453,26 +243,11 @@ void postCorrectIMU(TrackedBase &tracker, TrackerFilter &filter, TrackerInertial
 		inertial.fusion.time = time;
 	}
 	inertial.fusion.corrections++;
-
-	/*
-	inertial.fusion.positionalVelocity = filter.state.velocity();
-	inertial.fusion.angularVelocity = filter.state.angularVelocity();
-	{
-		Eigen::Quaterniond rot = flexkalman::util::quat_exp(filter.state.angularVelocity());
-		Eigen::AngleAxisd eul(rot);
-		inertial.fusion.angularVelocity = eul.angle() * eul.axis();
-	}
-	inertial.fusion.tangentialVelocity = inertial.fusion.angularVelocity.cross(calib.offset);
-	inertial.fusion.imuVelocity = filter.state.velocity() + inertial.fusion.tangentialVelocity;
-	*/
 }
 
 void interruptIMU(TrackerInertial &inertial)
 {
-	inertial.calibration.accel.sampling = false;
-	inertial.calibration.gyro.sampling = false;
-	inertial.calibration.gyro.aborted = false;
-	inertial.calibration.fused.sampling = false;
+	interruptAlignFrameSpan(inertial);
 }
 
 void resetIMU(TrackerInertial &inertial)
@@ -481,170 +256,66 @@ void resetIMU(TrackerInertial &inertial)
 	inertial.fusion = {};
 }
 
-static bool collectGravitySamples(TrackerInertial &inertial, const TrackerFilter::State &state)
+const int MinSamples = 50, MaxSamples = 300;
+const double MinAngle = 20, MaxAngle = 60;
+const double MinAngularVel = 0.1f, MaxAngularVel = 5.0f;
+
+static bool interruptAlignFrameSpan(TrackerInertial &inertial)
 {
-	double vel = state.velocity().norm();
-	double ang = state.angularVelocity().norm();
-	double grv = std::abs(inertial.fusion.accelRaw.norm()-9.81f);
-	bool abortSampling =
-		vel > 0.2f ||
-		ang > 0.4f ||
-		grv > 0.3f;
-	const int MIN = 100, MAX = 200;
+	auto &calib = inertial.calibration;
+	if (!calib.samplingAlignment) return false;
+	int samplesCount = calib.current.integration.sampleEnd - calib.current.integration.sampleBegin;
+	float angleDiff = Eigen::AngleAxisd(calib.current.quatBegin.conjugate() * calib.current.quatEnd).angle()*180/PI;
 
-	auto &calib = inertial.calibration.accel;
-
-	float diff = Eigen::AngleAxisd(Eigen::Quaterniond::FromTwoVectors(calib.current.inertial, calib.current.optical)).angle()*180/PI;
-
-	if (abortSampling)
-	{ // Abort, may add anyway
-		calib.sampling = false;
-	}
-	else if (!calib.sampling)
-	{ // Start new
-		calib.current = {};
-		calib.numCurrent = 0;
-		calib.sampling = true;
-	}
-
-	if (calib.sampling)
-	{ // Record gravity vectors
-		calib.current.optical += state.getCombinedQuaternion().conjugate() * -Eigen::Vector3d::UnitZ();
-		calib.current.inertial += inertial.fusion.accelRaw.normalized();
-		calib.numCurrent++;
-
-		if (calib.numCurrent >= MAX)
-		{ // Stop after reaching limits
-			calib.sampling = false;
-		}
-	}
-
-	if (!calib.sampling && calib.numCurrent > 0)
-	{ // Check if samples should be accepted
-		if (calib.numCurrent >= MIN)
-		{ // Accept
-			calib.current.optical /= calib.numCurrent;
-			calib.current.inertial /= calib.numCurrent;
-			calib.samples.push_back(calib.current);
-			LOG(LTrackingIMU, LInfo,
-				"    Collected gravity vectors across %d samples, diff of %f°, motion (vel %f, ang vel %f, grav diff %f)",
-				calib.numCurrent, diff, vel, ang, grv);
-
-			calib.numCurrent = 0;
-			return true;
-		}
-		else if (calib.numCurrent >= 50)
-		{
-			LOG(LTrackingIMU, LDebug,
-				"    Collection of gravity vectors across %d samples, diff of %f°, was interrupted by motion (vel %f, ang vel %f, grav diff %f)",
-				calib.numCurrent, diff, vel, ang, grv);
-		}
-		calib.numCurrent = 0;
-	}
-
-	return false;
-}
-
-static bool collectGyroSamples(TrackerInertial &inertial, const TrackerFilter &filter)
-{
-	const int MIN = 50, MAX = 300;
-	const double MinAng = 20, MaxAng = 60;
-
-	auto &calib = inertial.calibration.gyro;
-	float diff = Eigen::AngleAxisd(calib.current.quatStart.conjugate() * filter.state.getCombinedQuaternion()).angle()*180/PI;
-
-	double angVel = filter.state.angularVelocity().norm();
-	bool abortSampling = angVel < 0.1f || angVel > 5.0f;
-	if (abortSampling && calib.current.gyroSamples.size() > 50)
-		LOG(LTrackingIMU, LDebug, "    Collection of %d gyro samples was aborted due to filtered angular velocity of %f°/s",
-			(int)calib.current.gyroSamples.size(), angVel*180/PI);
-
-	if (calib.aborted || abortSampling)
-	{ // Abort collection, return to last "checkpoint"
-		calib.sampling = false;
-		calib.aborted = false;
-		if (!calib.current.gyroSamples.empty())
-		{ // Cut off samples after last optical measurement ("checkpoint")
-			int i;
-			for (i = calib.current.gyroSamples.size()-1; i >= 0; i--)
-				if (calib.current.gyroSamples[i].first < calib.opticalInterpolated.timestamp)
-					break;
-			calib.current.gyroSamples.resize(i+1);
-		}
-		if (!calib.current.gyroSamples.empty())
-		{ // Add final sample interpolated at the time of final optical measurement
-			calib.current.gyroSamples.emplace_back(calib.opticalInterpolated.timestamp, calib.opticalInterpolated.gyro.cast<double>());
-		}
-	}
-	else if (calib.current.gyroSamples.size() >= MAX || diff >= MaxAng)
-	{ // Stop collection after reaching limits
-		calib.sampling = false;
-		// Add final sample interpolated at the time of final optical measurement
-		calib.current.gyroSamples.emplace_back(inertial.fusion.interpolatedSample.raw.timestamp, inertial.fusion.interpolatedSample.raw.gyro.cast<double>());
-	}
-	else if (!calib.sampling)
-	{ // Start new collection
-		calib.sampling = true;
-		calib.current = {};
-		calib.current.quatStart = filter.state.getCombinedQuaternion();
-		calib.current.quatEnd = filter.state.getCombinedQuaternion();
-		// Add first sample interpolated at the time of reference optical measurement
-		calib.current.gyroSamples.emplace_back(inertial.fusion.interpolatedSample.raw.timestamp, inertial.fusion.interpolatedSample.raw.gyro.cast<double>());
-	}
-
-	if (calib.sampling)
-	{ // Record new optical measurement as "checkpoint"
-		calib.opticalInterpolated = inertial.fusion.interpolatedSample.raw;
-		calib.current.quatEnd = filter.state.getCombinedQuaternion();
-	}
-	else if (calib.current.gyroSamples.size() >= MIN && diff >= MinAng)
+	bool accept = samplesCount >= MinSamples && angleDiff >= MinAngle;
+	if (accept)
 	{ // Accept collected samples for calibration
-		LOG(LTrackingIMU, LInfo, "    Collected %d gyro samples over rotation of %f°!",
-			(int)calib.current.gyroSamples.size(), diff);
 		calib.samples.push_back(std::move(calib.current));
-		calib.current = {};
-		return true;
 	}
-	else if (!calib.current.gyroSamples.empty())
-		calib.current = {};
-
-	return false;
+	calib.current = {};
+	calib.samplingAlignment = false;
+	return accept;
 }
 
-static bool collectFusedSamples(TrackerInertial &inertial, const TrackerFilter::State &state)
+static bool recordAlignFrameSpans(TrackerInertial &inertial, const TrackerFilter &filter)
 {
-	auto &calib = inertial.calibration.fused;
-	calib.sampling = true;
-	calib.current.observed = state.getCombinedQuaternion();
+	auto &calib = inertial.calibration;
+	int samplesCount = calib.current.integration.sampleEnd - calib.current.integration.sampleBegin;
+	float angleDiff = Eigen::AngleAxisd(calib.current.quatBegin.conjugate() * filter.state.getCombinedQuaternion()).angle()*180/PI;
+	double angularVel = filter.state.angularVelocity().norm();
 
-	const double MinAng = 20, MaxAng = 60;
-	float diff = Eigen::AngleAxisd(calib.current.reference.conjugate() * calib.current.observed).angle()*180/PI;
+	bool stopSampling = false;
+	if (angularVel < MinAngularVel || angularVel > MaxAngularVel)
+		stopSampling = true;
+	else if (samplesCount >= MaxSamples || angleDiff >= MaxAngle)
+		stopSampling = true; // Stop collection after reaching upper limits
+	else if (calib.samplingAlignment && dtMS(calib.current.integration.timeEnd, filter.time) > 20)
+		stopSampling = true; // Interrupt collection due to missing IMU samples
 
-	// TODO: Implement automatic calibration for fused IMU
-
-	bool accept = false;
-	if (!calib.current.reference.isApprox(Eigen::Quaterniond::Identity())
-		&& diff > MinAng && diff < MaxAng)
-	{ // Accept
-		calib.samples.push_back(calib.current);
-		accept = true;
+	if (calib.samplingAlignment && stopSampling)
+	{ // Accumulation got interrupted
+		return interruptAlignFrameSpan(inertial);
+	}
+	else if (!calib.samplingAlignment && !stopSampling)
+	{ // Start new collection
+		calib.samplingAlignment = true;
+		// Start integration for frame span
+		calib.current = {};
+		calib.current.integration = { filter.time, filter.time };
+		calib.current.quatBegin = filter.state.getCombinedQuaternion();
+	}
+	else if (calib.samplingAlignment)
+	{ // Integrate up until new optical measurement and record corresponding optical rotation
+		integrateIMUUntil(*inertial.imu, inertial.calib, calib.current.integration, filter.time, false);
+		calib.current.quatEnd = filter.state.getCombinedQuaternion();
 	}
 
-	// Reset
-	calib.current = {};
-	calib.current.reference = state.getCombinedQuaternion();
-	calib.current.observed = state.getCombinedQuaternion();
-
-	calib.current.quatAlt1 = state.getCombinedQuaternion();
-	calib.current.quatAlt2 = state.getCombinedQuaternion();
-	calib.current.dQuat.setIdentity();
-
-	return accept;
+	return false;
 }
 
 template<typename M> 
 constexpr auto Mat = [](auto m, auto... ms) {
-return ((M()<<m),...,ms).finished();
+	return ((M()<<m),...,ms).finished();
 };
 
 static const std::vector<Eigen::Matrix3i> convAxisSwizzle = {
@@ -664,7 +335,7 @@ static const std::vector<Eigen::Vector3i> convAxisFlip = {
 	Eigen::Vector3i(-1,-1,-1)
 };
 
-struct AlignementErrorTerm
+struct AlignmentErrorTerm
 {
 	enum
 	{
@@ -676,14 +347,9 @@ struct AlignementErrorTerm
 	typedef Eigen::Matrix<Scalar, ValuesAtCompileTime, 1> ValueType;
 	typedef Eigen::Matrix<Scalar, ValuesAtCompileTime, InputsAtCompileTime> JacobianType;
 
-	std::vector<TrackerInertialCalibration::AccelAlignSample> accelSamples;
-	std::vector<TrackerInertialCalibration::GyroAlignSample> gyroSamples;
-	std::vector<TrackerInertialCalibration::FusedAlignSample> fusedSamples;
+	std::vector<TrackerInertialCalibration::IntegratedFrameSpan> integratedSamples;
 
 	static int conversions() { return convAxisSwizzle.size()*convAxisFlip.size(); }
-	static int fusedOpts() { return 12; }
-
-	int optFused = 0;
 
 	int conv = 0;
 
@@ -703,211 +369,107 @@ struct AlignementErrorTerm
 		return quat;
 	}
 
-	Eigen::Quaterniond getQuatDiff(TrackerInertialCalibration::AccelAlignSample sample, Eigen::Matrix3d conversion, Eigen::Quaterniond orientation) const
+	Eigen::Quaterniond getQuatDiff(TrackerInertialCalibration::IntegratedFrameSpan sample, Eigen::Matrix3d conversion, Eigen::Quaterniond orientation) const
 	{
-		return Eigen::Quaterniond::FromTwoVectors(
-			orientation * conversion * sample.inertial,
-			sample.optical);
-	}
-
-	Eigen::Quaterniond getQuatDiff(TrackerInertialCalibration::GyroAlignSample sample, Eigen::Matrix3d conversion, Eigen::Quaterniond orientation) const
-	{
-		Eigen::Quaterniond dQuat = sample.quatStart.conjugate() * sample.quatEnd;
-		Eigen::Quaterniond gyroIntegration = Eigen::Quaterniond::Identity();
-		for (int i = 0; i < sample.gyroSamples.size()-1; i++)
-		{
-			auto &gyroLast = sample.gyroSamples[i];
-			auto &gyroNext = sample.gyroSamples[i+1];
-			float dt = dtS(gyroLast.first, gyroNext.first);
-			Eigen::Vector3d gyro = (gyroLast.second + gyroNext.second) / 2;
-			gyroIntegration = gyroIntegration * (orientation * GyroToQuat(conversion * gyro * dt) * orientation.conjugate());
-		}
-		return dQuat.conjugate() * gyroIntegration;
-	}
-
-	Eigen::Quaterniond getQuatDiff(TrackerInertialCalibration::FusedAlignSample sample, Eigen::Matrix3d conversion, Eigen::Quaterniond orientation) const
-	{
-		// TODO: Implement automatic calibration for fused IMU - current attempts don't work
-		switch (optFused)
-		{
-			case 0: return sample.observed.conjugate() * sample.reference * orientation * convert(conversion, sample.quatAlt1);
-			case 1: return sample.observed.conjugate() * orientation * convert(conversion, sample.quatAlt1) * sample.reference;
-			case 2: return orientation * convert(conversion, sample.quatAlt1) * sample.reference * sample.observed.conjugate();
-			case 3: return convert(conversion, sample.observed.conjugate() * sample.reference * sample.quatAlt1) * orientation;
-			case 4: return convert(conversion, sample.quatAlt1 * sample.reference * sample.observed.conjugate()) * orientation;
-			case 5: return sample.observed.conjugate() * sample.reference * orientation * convert(conversion, sample.quatAlt2);
-			case 6: return sample.observed.conjugate() * orientation * convert(conversion, sample.quatAlt2) * sample.reference;
-			case 7: return orientation * convert(conversion, sample.quatAlt2) * sample.reference * sample.observed.conjugate();
-			case 8: return convert(conversion, sample.observed.conjugate() * sample.reference * sample.quatAlt2) * orientation;
-			case 9: return convert(conversion, sample.quatAlt2 * sample.reference * sample.observed.conjugate()) * orientation;
-			case 10: return sample.observed.conjugate() * sample.reference * orientation * convert(conversion, sample.quatAlt1) * orientation.conjugate();
-			case 11: return sample.observed.conjugate() * sample.reference * orientation * convert(conversion, sample.quatAlt2) * orientation.conjugate();
-			default: assert(false); return Eigen::Quaterniond(NAN, NAN, NAN, NAN);
-		}
+		Eigen::Quaterniond dQuat = sample.quatBegin.conjugate() * sample.quatEnd;
+		Eigen::Quaterniond intConv(conversion * sample.integration.dQuat.matrix());
+		Eigen::Quaterniond integration = (orientation * intConv * orientation.conjugate());
+		return dQuat.conjugate() * integration;
 	}
 
 	int operator()(const Eigen::VectorXd &coeffs, Eigen::VectorXd &errors) const
 	{
-		Eigen::Quaterniond orientation = flexkalman::util::quat_exp(coeffs.head<3>());
+		Eigen::Quaterniond orientation = DecodeAAQuat<double>(coeffs.head<3>());
 		Eigen::Matrix3d conversion = getConversion().cast<double>();
 		int index = 0;
-		for (int i = 0; i < accelSamples.size(); i++, index++)
-			errors(index) = Eigen::AngleAxisd(getQuatDiff(accelSamples[i], conversion, orientation)).angle();
-		for (int i = 0; i < gyroSamples.size(); i++, index++)
-			errors(index) = Eigen::AngleAxisd(getQuatDiff(gyroSamples[i], conversion, orientation)).angle();
-		for (int i = 0; i < fusedSamples.size(); i++, index++)
-			errors(index) = Eigen::AngleAxisd(getQuatDiff(fusedSamples[i], conversion, orientation)).angle();
+		for (int i = 0; i < integratedSamples.size(); i++, index++)
+			errors(index) = Eigen::AngleAxisd(getQuatDiff(integratedSamples[i], conversion, orientation)).angle();
 		return 0;
 	}
 
 	int inputs() const { return 3; }
-	int values() const { return accelSamples.size() + gyroSamples.size() + fusedSamples.size(); }
+	int values() const { return integratedSamples.size(); }
 };
 
-static bool alignIMUOrientation(TrackerInertial &inertial)
+static bool findIMUAlignment(TrackerInertial &inertial)
 {
-	// Precalculation for gyro alignment
-	float gyroDiffAvg = 0;
-	for (auto &sample : inertial.calibration.gyro.samples)
-		gyroDiffAvg += Eigen::AngleAxisd(sample.quatEnd * sample.quatStart.conjugate()).angle();
-	gyroDiffAvg = gyroDiffAvg/inertial.calibration.gyro.samples.size();
-
-	// Precalculation for fused alignment
-	float fusedDiffAvg = 0;
-	for (auto &sample : inertial.calibration.fused.samples)
-		fusedDiffAvg += Eigen::AngleAxisd(sample.observed * sample.reference.conjugate()).angle();
-	fusedDiffAvg = fusedDiffAvg/inertial.calibration.fused.samples.size();
-
-	// Start off with gravity alignment, sufficient but requires user action
+	// Precalculation for integrated alignment
+	float diffAvg = 0;
+	for (auto &sample : inertial.calibration.samples)
+		diffAvg += Eigen::AngleAxisd(sample.quatEnd * sample.quatBegin.conjugate()).angle();
+	diffAvg = diffAvg/inertial.calibration.samples.size();
 
 	float bestError = std::numeric_limits<float>::max();
 	Eigen::Matrix<int8_t,3,3> conversion;
-	Eigen::Quaterniond orientation; 
+	Eigen::Quaterniond orientation;
 	int bestConv = -1;
 
 	LOG(LTrackingIMU, LInfo, "Attempting to calibrate IMU orientation alignment to target!");
 
-	AlignementErrorTerm errorTerm = {};
-	errorTerm.accelSamples = inertial.calibration.accel.samples;
+	AlignmentErrorTerm errorTerm = {};
 
-	for (int c = 0; c < AlignementErrorTerm::conversions(); c++)
+	for (int c = 0; c < AlignmentErrorTerm::conversions(); c++)
 	{
-		errorTerm.gyroSamples.clear();
-		errorTerm.fusedSamples.clear();
+		errorTerm.integratedSamples.clear();
 		errorTerm.conv = c;
 		Eigen::VectorXd quatCoeff = Eigen::VectorXd::Random(errorTerm.inputs());
 
-		if (errorTerm.accelSamples.size() > 3)
-		{ // If user placed down tracker in different orientation (no matter what IMU type)
-			LOG(LTrackingIMU, LInfo, "    Aligning with just %d gravity samples assuming conversion %d:",
-				(int)inertial.calibration.accel.samples.size(), c);
+		LOG(LTrackingIMU, LInfo, "    Aligning with %d integrated samples assuming conversion %d:",
+			 (int)inertial.calibration.samples.size(), c);
 
-			Eigen::NumericalDiff<AlignementErrorTerm> errorGradient(errorTerm);
-			Eigen::LevenbergMarquardt<Eigen::NumericalDiff<AlignementErrorTerm>, double> lm(errorGradient);
-			auto status = lm.minimize(quatCoeff);
-			auto &errorsOpt = lm.fvec;
+		errorTerm.integratedSamples = inertial.calibration.samples;
 
+		Eigen::VectorXd errorsPre(errorTerm.values());
+		errorTerm(quatCoeff, errorsPre);
+
+		Eigen::NumericalDiff<AlignmentErrorTerm> errorGradient(errorTerm);
+		Eigen::LevenbergMarquardt<Eigen::NumericalDiff<AlignmentErrorTerm>, double> lm(errorGradient);
+		auto status = lm.minimize(quatCoeff);
+		auto &errorsOpt = lm.fvec;
+
+		{ // LOGGING ONLY:
+
+			auto errorsSamples = errorsOpt.tail(inertial.calibration.samples.size());
 			LOG(LTrackingIMU, LInfo,
-				"        Optimised error to %f° with max %f°",
-				errorsOpt.mean()*180/PI, errorsOpt.maxCoeff()*180/PI);
-
-			if (lm.fvec.mean()*180/PI > 5.0)
-				continue;
-		}
-
-		if (!inertial.calibration.gyro.samples.empty())
-		{ // IF IMU is providing IMUSampleRaw
-			LOG(LTrackingIMU, LInfo, "    Aligning with %d gravity samples and %d gyro samples assuming conversion %d:",
-				(int)inertial.calibration.accel.samples.size(), (int)inertial.calibration.gyro.samples.size(), c);
-
-			errorTerm.gyroSamples = inertial.calibration.gyro.samples;
-
-			Eigen::VectorXd errorsPre(errorTerm.values());
-			errorTerm(quatCoeff, errorsPre);
-
-			Eigen::NumericalDiff<AlignementErrorTerm> errorGradient(errorTerm);
-			Eigen::LevenbergMarquardt<Eigen::NumericalDiff<AlignementErrorTerm>, double> lm(errorGradient);
-			auto status = lm.minimize(quatCoeff);
-			auto &errorsOpt = lm.fvec;
-
-			// LOGGING ONLY:
-
-			auto errorsGyro = errorsOpt.tail(inertial.calibration.gyro.samples.size());
-			LOG(LTrackingIMU, LInfo,
-				"        Optimised error of %f° to %f° with max %f° - gyro relative error %f%%",
-				errorsPre.mean()*180/PI, errorsOpt.mean()*180/PI, errorsOpt.maxCoeff()*180/PI, errorsGyro.mean()/gyroDiffAvg*100);
+				"        Optimised error of %f° to %f° with max %f° - relative error %f%%",
+				errorsPre.mean()*180/PI, errorsOpt.mean()*180/PI, errorsOpt.maxCoeff()*180/PI, errorsSamples.mean()/diffAvg*100);
 
 			LOG(LTrackingIMU, LDebug, "            Errors Pre: %s", printMatrix((errorsPre*180/PI).transpose()).c_str());
 			LOG(LTrackingIMU, LDebug, "            Errors Opt: %s", printMatrix((errorsOpt*180/PI).transpose()).c_str());
 
-			Eigen::VectorXd errorsRel = Eigen::VectorXd::Zero(errorsGyro.size());
-			Eigen::VectorXd maxGyro = Eigen::VectorXd::Zero(errorsGyro.size());
-			Eigen::VectorXd maxDGyro = Eigen::VectorXd::Zero(errorsGyro.size());
-			Eigen::VectorXd maxDT = Eigen::VectorXd::Zero(errorsGyro.size());
-			for (int i = 0; i < inertial.calibration.gyro.samples.size(); i++)
+			Eigen::VectorXd errorsRel = Eigen::VectorXd::Zero(errorsSamples.size());
+			Eigen::VectorXd dObserved = Eigen::VectorXd::Zero(errorsSamples.size());
+			Eigen::VectorXd dIntegrated = Eigen::VectorXd::Zero(errorsSamples.size());
+			Eigen::VectorXd maxDT = Eigen::VectorXd::Zero(errorsSamples.size());
+			for (int i = 0; i < inertial.calibration.samples.size(); i++)
 			{
-				auto &sample = inertial.calibration.gyro.samples[i];
-				errorsRel(i) = errorsOpt(inertial.calibration.accel.samples.size() + i)
-					/ Eigen::AngleAxisd(sample.quatEnd * sample.quatStart.conjugate()).angle();
-				for (int j = 0; j < sample.gyroSamples.size()-1; j++)
-				{
-					auto &gyroLast = sample.gyroSamples[j];
-					auto &gyroNext = sample.gyroSamples[j+1];
-					float dt = dtS(gyroLast.first, gyroNext.first);
-					Eigen::Vector3d gyro = (gyroLast.second + gyroNext.second) / 2;
-					maxGyro(i) = std::max(gyroNext.second.norm(), maxGyro(i));
-					maxDGyro(i) = std::max(gyro.norm()*dt*180/PI, maxDGyro(i));
-					maxDT(i) = std::max((double)dt*1000, maxDT(i));
-				}
+				auto &sample = inertial.calibration.samples[i];
+				errorsRel(i) = errorsSamples(i) / Eigen::AngleAxisd(sample.quatEnd * sample.quatBegin.conjugate()).angle();
+				dObserved(i) = Eigen::AngleAxisd(sample.quatEnd * sample.quatBegin.conjugate()).angle() * 180/PI;
+				dIntegrated(i) = Eigen::AngleAxisd(sample.integration.dQuat).angle() * 180/PI;
+				maxDT(i) = std::max((double)dtMS(sample.integration.timeBegin, sample.integration.timeEnd), maxDT(i));
 			}
 
 			LOG(LTrackingIMU, LDebug, "            Relative Errors (x):  %s", printMatrix(errorsRel.transpose()).c_str());
-			LOG(LTrackingIMU, LDebug, "            Max Gyro (rad/s):  %s", printMatrix(maxGyro.transpose()).c_str());
-			LOG(LTrackingIMU, LDebug, "            Max dGyro (°):  %s", printMatrix(maxDGyro.transpose()).c_str());
+			LOG(LTrackingIMU, LDebug, "            dObserved (°):  %s", printMatrix(dObserved.transpose()).c_str());
+			LOG(LTrackingIMU, LDebug, "            dIntegrated (°):  %s", printMatrix(dIntegrated.transpose()).c_str());
 			LOG(LTrackingIMU, LDebug, "            Max dT (ms):  %s", printMatrix(maxDT.transpose()).c_str());
 		}
 
-		if (!inertial.calibration.fused.samples.empty())
-		{ // IF IMU is providing IMUSampleFused
-
-			// TODO: Implement automatic calibration for fused IMU
-
-			LOG(LTrackingIMU, LInfo, "    Aligning with %d gravity samples and %d fused quat samples assuming conversion %d:",
-				(int)inertial.calibration.accel.samples.size(), (int)inertial.calibration.fused.samples.size(), c);
-
-			errorTerm.fusedSamples = inertial.calibration.fused.samples;
-
-			for (int f = 0; f < AlignementErrorTerm::fusedOpts(); f++)
-			{
-				errorTerm.optFused = f;
-				if (errorTerm.fusedSamples.size() == 0) continue;
-
-				Eigen::VectorXd errorsPre(errorTerm.values());
-				errorTerm(quatCoeff, errorsPre);
-
-				Eigen::NumericalDiff<AlignementErrorTerm> errorGradient(errorTerm);
-				Eigen::LevenbergMarquardt<Eigen::NumericalDiff<AlignementErrorTerm>, double> lm(errorGradient);
-				auto status = lm.minimize(quatCoeff);
-				auto &errorsOpt = lm.fvec;
-
-				LOG(LTrackingIMU, LInfo,
-					"        Formula %d optimised error of %f° to %f° with max %f° - fused quat relative error %f%%",
-					f, errorsPre.mean()*180/PI, errorsOpt.mean()*180/PI, errorsOpt.maxCoeff()*180/PI,
-					errorsOpt.tail(inertial.calibration.fused.samples.size()).mean()/fusedDiffAvg*100);
-			}
-		}
-
-		Eigen::VectorXd errors(errorTerm.values());
-		errorTerm(quatCoeff, errors);
-		float angleErr = errors.mean()*180/PI;
-		if (angleErr*1.001f < bestError)
+		if (errorTerm.values() > 0)
 		{
-			bestError = angleErr;
-			conversion = errorTerm.getConversion().cast<int8_t>();
-			orientation = flexkalman::util::quat_exp(quatCoeff.head<3>()); 
-			bestConv = c;
-			if (angleErr < 2.0f)
-				break;
+			Eigen::VectorXd errors(errorTerm.values());
+			errorTerm(quatCoeff, errors);
+			float angleErr = errors.mean()*180/PI;
+			if (angleErr*1.001f < bestError)
+			{
+				bestError = angleErr;
+				conversion = errorTerm.getConversion().cast<int8_t>();
+				orientation = DecodeAAQuat<double>(quatCoeff.head<3>()); 
+				bestConv = c;
+				if (angleErr < 2.0f)
+					break;
+			}
 		}
 	}
 
@@ -918,23 +480,9 @@ static bool alignIMUOrientation(TrackerInertial &inertial)
 		LOG(LTrackingIMU, LDebug, "Conversion matrix: \n%s", printMatrix(conversion).c_str());
 
 		inertial.calib.conversion = conversion;
-		inertial.calib.orientation = orientation.cast<float>();
-		inertial.calibration.mat = inertial.calib.orientation.toRotationMatrix().cast<double>() * inertial.calib.conversion.cast<double>();
+		inertial.calib.orientation = orientation.cast<CVScalar>();
 		inertial.calibDirty = true;
 		return true;
 	}
 	return false;
-}
-
-static void calibrateIMUOffset(TrackerInertial &inertial, const TrackerFilter::State &lastState, const TrackerFilter::State &newState)
-{
-	Eigen::Vector3d offset = inertial.calib.offset.cast<double>();
-	offset.setIdentity();
-	//offset = Eigen::Vector3d(0.2f, 0.05f, -0.15f);
-
-	// Global velocity change observed at IMUs offset from the tracker
-	Eigen::Vector3d dVelIntegrated = inertial.fusion.imuVelocity - (lastState.velocity() + lastState.angularVelocity().cross(offset));
-
-	// Determine observed global velocity change at a given offset from the tracker
-
 }

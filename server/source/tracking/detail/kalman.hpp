@@ -118,21 +118,21 @@ private:
 };
 
 /**
- * FusedIMUMeasurement for use with flexkalman UKF
+ * PreintegratedIMUMeasurement for use with flexkalman UKF
  */
 
-class FusedIMUMeasurement :
-	public flexkalman::MeasurementBase<FusedIMUMeasurement>
+class PreintegratedIMUMeasurement :
+	public flexkalman::MeasurementBase<PreintegratedIMUMeasurement>
 {
 public:
 	EIGEN_MAKE_ALIGNED_OPERATOR_NEW
-	static constexpr size_t Dimension = 3;
+	static constexpr size_t Dimension = 9;
 	using MeasurementVector = flexkalman::types::Vector<Dimension>;
 	using MeasurementSquareMatrix = flexkalman::types::SquareMatrix<Dimension>;
 
-	FusedIMUMeasurement(Eigen::Quaterniond const &quat,
-						flexkalman::types::Vector<3> const &emVariance)
-		: m_quat(quat), m_covariance(emVariance.asDiagonal()) {}
+	PreintegratedIMUMeasurement(Eigen::Quaterniond const &quat, Eigen::Vector3d const &pos, Eigen::Vector3d const &vel,
+						MeasurementSquareMatrix const &covariance)
+		: m_quat(quat), m_pos(pos), m_vel(vel), m_covariance(covariance) {}
 
 	template <typename State>
 	MeasurementSquareMatrix const &getCovariance(State const &)
@@ -143,38 +143,47 @@ public:
 	template <typename State>
 	MeasurementVector predictMeasurement(State const &state) const
 	{
-		return state.incrementalOrientation();
+		MeasurementVector measurement;
+		measurement.segment<3>(0) = state.incrementalOrientation();
+		measurement.segment<3>(3) = state.position();
+		measurement.segment<3>(6) = state.velocity();
+		return measurement;
 	}
 
 	template <typename State>
 	MeasurementVector getResidual(MeasurementVector const &prediction,
 								  State const &state) const
 	{
+		MeasurementVector residual;
 		// The prediction we're given is effectively "the state's incremental
 		// rotation", which is why we're using our measurement here as well as
 		// the prediction.
 		const Eigen::Quaterniond predictedQuat =
-			flexkalman::util::quat_exp(prediction / 2) * state.getQuaternion();
-		return 2 * flexkalman::util::smallest_quat_ln(m_quat * predictedQuat.conjugate());
+			flexkalman::util::quat_exp(prediction.segment<3>(0) / 2) * state.getQuaternion();
+		residual.segment<3>(0) = 2 * flexkalman::util::smallest_quat_ln(m_quat * predictedQuat.conjugate());
+		residual.segment<3>(3) = m_pos - prediction.segment<3>(3);
+		residual.segment<3>(6) = m_vel - prediction.segment<3>(6);
+		return residual;
 	}
 
 	template <typename State>
 	MeasurementVector getResidual(State const &state) const
 	{
+		MeasurementVector residual;
 		const Eigen::Quaterniond predictedQuat = state.getCombinedQuaternion();
 		// Two equivalent quaternions: but their logs are typically
 		// different: one is the "short way" and the other is the "long
 		// way". We'll compute both and pick the "short way".
-		return 2 * flexkalman::util::smallest_quat_ln(m_quat * predictedQuat.conjugate());
-	}
-
-	void setMeasurement(Eigen::Quaterniond const &quat)
-	{
-		m_quat = quat;
+		residual.segment<3>(0) = 2 * flexkalman::util::smallest_quat_ln(m_quat * predictedQuat.conjugate());
+		residual.segment<3>(3) = m_pos - state.position();
+		residual.segment<3>(6) = m_vel - state.velocity();
+		return residual;
 	}
 
 private:
 	Eigen::Quaterniond m_quat;
+	Eigen::Vector3d m_pos;
+	Eigen::Vector3d m_vel;
 	MeasurementSquareMatrix m_covariance;
 };
 

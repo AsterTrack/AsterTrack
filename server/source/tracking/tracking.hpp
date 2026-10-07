@@ -368,6 +368,8 @@ TrackingResult trackIMUMarker(TrackerFilter &filter, TrackerMarker &marker, Trac
 TrackingResult processVirtualTracker(TrackerFilter &filter, TrackerVirtual &virt, TrackerObservation &obs,
 	std::vector<TrackerFilter*> &subtrackers, TimePoint_t time, FrameNum frame, const VirtualTrackingParameters &params);
 
+int integrateIMUUntil(const TrackerInertial &inertial, IMUIntegration &integration, TimePoint_t time, bool noInterpolation);
+IMUIntegration integrateIMUTimeSpan(const TrackerInertial &inertial, TimePoint_t A, TimePoint_t B);
 bool integrateIMU(TrackerFilter &filter, TrackerInertial &inertial, TrackerObservation &obs,
 	TimePoint_t time, const TargetTrackingParameters &params);
 void postCorrectIMU(TrackedBase &tracker, TrackerFilter &filter, TrackerInertial &inertial, TrackerObservation &obs,

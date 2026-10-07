@@ -1229,7 +1229,7 @@ static bool ShowTrackingPanel()
 				if (max <= min) return; // Need at least two frames to serve as an anchor
 				float frameRate = (max-min)/dtS(framesRecord[min]->time, framesRecord[max]->time);
 				OptFrameNum anchorFrame = min;
-				TimePoint_t anchorTime = framesRecord[min]->time -  std::chrono::microseconds(trackerIt->imuCalib.timestampOffsetUS);
+				TimePoint_t anchorTime = framesRecord[min]->time - std::chrono::microseconds((int)trackerIt->imuCalib.timestampOffsetUS);
 				TimePoint_t minTime = anchorTime + std::chrono::microseconds((int64_t)((frameRange.Min - anchorFrame)/frameRate*1000000));
 				TimePoint_t maxTime = anchorTime + std::chrono::microseconds((int64_t)((frameRange.Max - anchorFrame)/frameRate*1000000));
 				auto itBegin = std::lower_bound(samples.begin(), samples.end(), minTime);

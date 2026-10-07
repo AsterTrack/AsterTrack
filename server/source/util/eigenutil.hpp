@@ -171,6 +171,27 @@ Eigen::Matrix<Scalar,3,1> EncodeAARot(const Eigen::Matrix<Scalar,3,3> &rot)
 }
 
 /**
+ * Decode rotation from an encoded vector of size 3 using AA for rotation
+ */
+template<typename Scalar, typename Derived>
+Eigen::Quaternion<Scalar> DecodeAAQuat(const Eigen::MatrixBase<Derived> &rotVec)
+{
+	Eigen::Matrix<Scalar,3,1> axis = rotVec.template cast<Scalar>();
+	Scalar angle = axis.norm();
+	return Eigen::Quaternion<Scalar>(Eigen::AngleAxis<Scalar>(angle - (Scalar)1, axis / angle));
+}
+
+/**
+ * Encodes rotation to an encoded rotation vector of size 3 using AA for rotation
+ */
+template<typename Scalar>
+Eigen::Matrix<Scalar,3,1> EncodeAAQuat(const Eigen::Quaternion<Scalar> &rot)
+{
+	Eigen::AngleAxis<Scalar> aa(rot);
+	return (aa.angle() + (Scalar)1) * aa.axis();
+}
+
+/**
  * Decode pose from an encoded pose vector of size 6
  */
 template<typename Scalar, typename Derived>

@@ -747,7 +747,10 @@ void UpdateTrackingPipeline(PipelineState &pipeline, std::vector<CameraPipeline*
 
 			// Has to run on main pipeline thread for recursive pipeline mutex to work
 			if (tracker.inertial && tracker.inertial.calibDirty)
+			{
+				tracker.inertial.calibDirty = false;
 				SignalIMUCalibUpdate(tracker.id, tracker.inertial.imu->id, tracker.inertial.calib);
+			}
 
 			// Update mistrust rating of tracker based on matched points
 			auto &mistrust = pipeline.params.track.mistrust;

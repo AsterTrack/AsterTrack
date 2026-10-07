@@ -761,9 +761,8 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 				ImGui::TextUnformatted("IMU fully calibrated!");
 				ImGui::SetItemTooltip("IMU orientation and offset to optical tracker have been fully calibrated.");
 			}
-			int noOffset = 0;
-
-			bool changed = ScalarProperty<int>("Timestamp Offset", "us", &tracker.imuCalib.timestampOffsetUS, &noOffset, -10000, +10000);
+			double noOffset = 0;
+			bool changed = ScalarProperty<double>("Timestamp Offset", "us", &tracker.imuCalib.timestampOffsetUS, &noOffset, -10000, +10000, 1, 1, "%.0f");
 			if (changed) updateIMUCalib(tracker.imuIdent, tracker.imuCalib);
 		}
 

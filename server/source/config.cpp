@@ -632,9 +632,9 @@ static IMUCalib readIMUCalib(json &jsIMU)
 		for (auto &val : jsIMU["offset"])
 			arr(i++) = val.is_number_float()? val.get<float>() : NAN;
 	}
-	if (jsIMU.contains("timestampOffsetUS") && jsIMU["timestampOffsetUS"].is_number_integer())
+	if (jsIMU.contains("timestampOffsetUS") && jsIMU["timestampOffsetUS"].is_number())
 	{
-		calib.timestampOffsetUS = jsIMU["timestampOffsetUS"].get<int>();
+		calib.timestampOffsetUS = jsIMU["timestampOffsetUS"].get<float>();
 	}
 	return calib;
 }

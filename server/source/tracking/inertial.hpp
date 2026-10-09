@@ -95,7 +95,6 @@ struct TrackerInertialFusion
 	Eigen::Quaterniond quat = Eigen::Quaterniond::Identity();
 	int corrections = 0;
 	TimePoint_t lastIntegration;
-	StatFloatingf sampleInterval;
 
 	Eigen::Vector3d imuVelocity = Eigen::Vector3d::Zero(); // Positional velocity of IMU (due to tracker positional velocity AND rotation)
 	Eigen::Vector3d angularVelocity; // Angular velocity of tracker rotation

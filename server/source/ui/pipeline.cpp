@@ -149,15 +149,42 @@ void InterfaceState::UpdatePipeline(InterfaceWindow &window)
 					[&](auto &t){ return t.id == trackRecord.id; });
 				assert(trackConfig != state.trackerConfigs.end());
 				t.label = trackConfig->label;
-				t.imuSampleRate = StatFloatingf(1000);
+				t.imuSampleInterval = StatFloatingf(1000);
 			}
 			if (trackRecord.result.isTracked())
 				t.lastTrackedFrame = frameNum;
 			t.trackState = trackRecord.result;
 			t.imuState = trackRecord.imuState;
-			if (trackRecord.imuSampleInterval > 0.0001f)
-				t.imuSampleRate.update(std::round(1/trackRecord.imuSampleInterval));
-			t.imuSampleAgo = dtS(trackRecord.imuLastSample, frameRecord.time);
+		}
+		// Keep stats of IMU samples
+		for (auto &tracker : state.trackerConfigs)
+		{
+			if (!tracker.imu) continue;
+			auto trkState = trackerStates.find(tracker.id);
+			if (trkState == trackerStates.end()) continue;
+			auto &t = trkState->second;
+
+			auto updateStats = [&](const auto &samples)
+			{
+				if (samples.empty() || t.imuSampleLastStat == samples.endIndex()-1) return;
+				t.imuSampleLastStat = std::max(samples.beginIndex()+1, std::max(std::max(samples.endIndex(), 50UL) - 50, std::min(samples.endIndex(), t.imuSampleLastStat)));
+				auto last = samples.pos(t.imuSampleLastStat-1);
+				for (auto sample = samples.pos(t.imuSampleLastStat); sample != samples.end(); sample++)
+				{
+					float dtSample = dtS(last->timestamp, sample->timestamp);
+					if (dtSample > 0.1f || dtSample < 0.0f)
+						t.imuSampleInterval.reset();
+					else
+						t.imuSampleInterval.update(dtSample);
+					last = sample;
+				}
+				t.imuSampleLastStat = samples.endIndex()-1;
+				t.imuSampleLastTime = samples.back().timestamp;
+			};
+			if (tracker.imu->isFused)
+				updateStats(tracker.imu->samplesFused.getView<true>());
+			else
+				updateStats(tracker.imu->samplesRaw.getView<true>());
 		}
 		for (auto &marker : frameRecord.markers3D)
 		{
@@ -202,17 +229,17 @@ void InterfaceState::UpdatePipeline(InterfaceWindow &window)
 		if (tracker.imuState == TrackerInertialState::IMU_CALIBRATING)
 		{
 			ImGui::Image(icons().imu_calib, iconSize());
-			ImGui::SetItemTooltip("Calibrating with %dHz sample rate", (int)tracker.imuSampleRate.floating);
+			ImGui::SetItemTooltip("Calibrating with %dHz sample rate", (int)(1.0f/tracker.imuSampleInterval.floating));
 		}
 		else if (tracker.imuState == TrackerInertialState::IMU_TRACKING)
 		{
 			ImGui::Image(icons().imu_track, iconSize());
-			ImGui::SetItemTooltip("Tracking with %dHz sample rate", (int)tracker.imuSampleRate.floating);
+			ImGui::SetItemTooltip("Tracking with %dHz sample rate", (int)(1.0f/tracker.imuSampleInterval.floating));
 		}
 		else if (tracker.imuState == TrackerInertialState::IMU_LOST)
 		{
 			ImGui::Image(icons().imu_lost, iconSize());
-			ImGui::SetItemTooltip("No IMU samples received for %.1fs", tracker.imuSampleAgo);
+			ImGui::SetItemTooltip("No IMU samples received for %.1fs", dtS(tracker.imuSampleLastTime, sclock::now()));
 		}
 		else return false;
 		return true;

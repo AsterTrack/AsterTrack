@@ -86,9 +86,6 @@ static void recordTrackerInertial(TrackerRecord &record, const TrackerInertial &
 		}
 		else
 			record.imuState = TrackerInertialState::IMU_LOST;
-
-		record.imuSampleInterval = inertial.fusion.sampleInterval.floating;
-		record.imuLastSample = inertial.fusion.lastIntegration;
 	}
 	else
 		record.imuState = TrackerInertialState::NO_IMU;

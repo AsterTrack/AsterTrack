@@ -294,8 +294,6 @@ struct TrackerRecord
 
 	// IMU-specific
 	TrackerInertialState imuState;
-	float imuSampleInterval;
-	TimePoint_t imuLastSample;
 
 	TrackerRecord() {}
 	TrackerRecord(int id, TrackingResult result, float procTimeMS)

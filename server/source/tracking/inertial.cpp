@@ -167,16 +167,6 @@ bool integrateIMU(TrackerFilter &filter, TrackerInertial &inertial, TrackerObser
 		lastSample = sample;
 		filter.lastIMUSample = it.index();
 		filter.lastIMUTime = sample.timestamp;
-
-		// Keep stats of IMU samples
-		float dtSample = dtS(inertial.fusion.lastIntegration, sample.timestamp);
-		if (dtSample > 0.1f || dtSample < 0.0f)
-		{
-			LOG(LTrackingIMU, LInfo, "Resetting IMU rate stat due to diff of %fs", dtSample);
-			inertial.fusion.sampleInterval.reset();
-		}
-		else
-			inertial.fusion.sampleInterval.update(dtSample);
 		inertial.fusion.lastIntegration = sample.timestamp;
 	}
 

@@ -481,8 +481,9 @@ struct InterfaceState
 		FrameNum lastTrackedFrame;
 		TrackingResult trackState;
 		TrackerInertialState imuState;
-		StatFloatingf imuSampleRate;
-		float imuSampleAgo;
+		StatFloatingf imuSampleInterval;
+		std::size_t imuSampleLastStat;
+		TimePoint_t imuSampleLastTime;
 	};
 	std::map<int, LazyTrackerState> trackerStates;
 	struct LazyMarkerState

@@ -483,8 +483,38 @@ bool BeginIconDropdown(const char *str_id, ImTextureID iconTex, ImVec2 iconSize,
 		ImGui::OpenPopup(popupID);
 	ImGui::PopID();
 	ImRect contextBB(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-	bool open = ImGui::BeginComboPopup(popupID, contextBB, flags);
+	return ImGui::BeginComboPopup(popupID, contextBB, flags);
+}
+
+bool BeginIconDropdown(const char *icon, const char *str_id, ImGuiComboFlags flags)
+{
+	const ImGuiID popupID = ImGui::GetID(str_id);
+	if (IconButton(icon))
+		ImGui::OpenPopup(popupID);
+	ImRect contextBB(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+	return ImGui::BeginComboPopup(popupID, contextBB, flags);
+}
+
+bool BeginLabelledCombo(const char* label, const char* preview_value, ImGuiComboFlags flags)
+{
+	bool showLabel = ImGui::FindRenderedTextEnd(label) != label;
+	if (showLabel) BeginLabelledGroup(label);
+	else ImGui::BeginGroup();
+	ImGui::PushID(label);
+	bool open = ImGui::BeginCombo("", preview_value, flags);
+	if (!open)
+	{
+		ImGui::PopID();
+		ImGui::EndGroup();
+	}
 	return open;
+}
+
+void EndLabelledCombo()
+{
+	ImGui::EndCombo();
+	ImGui::PopID();
+	ImGui::EndGroup();
 }
 
 bool BeginInteractiveItemTooltip(const char* str_id)

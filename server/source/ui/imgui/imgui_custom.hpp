@@ -80,6 +80,10 @@ inline bool SliderInput(const char *label, Scalar *value, Scalar min, Scalar max
 }
 
 bool BeginIconDropdown(const char *str_id, ImTextureID iconTex, ImVec2 iconSize, ImGuiComboFlags flags);
+bool BeginIconDropdown(const char *icon, const char *str_id, ImGuiComboFlags flags);
+
+bool BeginLabelledCombo(const char* label, const char* preview_value, ImGuiComboFlags flags = 0);
+void EndLabelledCombo();
 
 bool BeginInteractiveItemTooltip(const char* str_id = "");
 void EndInteractiveItemTooltip();

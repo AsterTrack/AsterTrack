@@ -165,6 +165,12 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 				else
 					visState.tracker.selectedID = tracker.id;
 			}
+			static int lastSelected = 0;
+			if (select && lastSelected != visState.tracker.selectedID)
+			{ // Scroll to item if newly selected, useful if externally selected
+				lastSelected = visState.tracker.selectedID;
+				ImGui::ScrollToItem();
+			}
 			ImGui::SameLine(0, 0);
 
 			ImGui::Text("%d", tracker.id);
@@ -186,9 +192,9 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 
 			if (tracker.configDirty || tracker.targetDirty)
 			{
-				if (BeginIconDropdown("Reload", icons().visual, iconSize(), ImGuiComboFlags_PopupAlignLeft))
+				if (BeginIconDropdown(ICON_LA_FILE, "TrkCfg", ImGuiComboFlags_PopupAlignLeft))
 				{
-					if (ImGui::MenuItem("Reload Tracker"))
+					if (ImGui::MenuItem("Reload Tracker Config"))
 					{
 						std::optional<TrackerConfig> trackerConfig;
 						auto error = parseTrackerConfiguration(trackerConfigFolder, tracker.id, trackerConfig);
@@ -201,14 +207,20 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 							ServerUpdateTrackerConfig(state, tracker, updatedIMU);
 						}
 					}
+					if (ImGui::MenuItem("Save Tracker Config"))
+					{
+						auto error = storeTrackerConfiguration(trackerConfigFolder, tracker);
+						if (error) SignalErrorToUser(error.value());
+					}
 					ImGui::EndCombo();
 				}
 				if (ImGui::BeginItemTooltip())
 				{
+					ImGui::TextUnformatted("Options to reload/save this tracker only:");
 					if (tracker.configDirty)
-						ImGui::TextUnformatted("Tracker Config has been changed.");
+						ImGui::TextUnformatted("The Tracker Configuration has been changed.");
 					if (tracker.targetDirty)
-						ImGui::TextUnformatted("Tracker Calibration has been changed.");
+						ImGui::TextUnformatted("The Tracker Calibration has been changed.");
 					ImGui::EndTooltip();
 				}
 			}
@@ -271,13 +283,12 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 	}
 	auto &tracker = *trackerIt;
 
+	if (BeginCollapsingRegion("General"))
 	{
-		BeginSection("Selected Tracker");
-
 		bool changed = false;
 
 		ImGui::SetNextItemWidth(LineWidthRemaining());
-		changed |= ImGui::InputText("##TrkLabel", &tracker.label);
+		changed |= ImGui::InputText("###TrkLabel", &tracker.label);
 
 		BeginLabelledGroup("Role");
 		std::array<const char*,4> roleLabel;
@@ -376,7 +387,7 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 			ServerUpdateTrackerConfig(state, tracker);
 		}
 
-		EndSection();
+		EndCollapsingRegion();
 	}
 
 	auto trackerLabel = [&state](int trackerID, const char* none = nullptr)
@@ -389,7 +400,7 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 	auto targetSelector = [&](const char* label, int &trackerID, const char* noneOption = nullptr)
 	{
 		bool changed = false;
-		if (ImGui::BeginCombo(label, trackerLabel(trackerID, noneOption).c_str()))
+		if (BeginLabelledCombo(label, trackerLabel(trackerID, noneOption).c_str()))
 		{
 			if (noneOption && ImGui::Selectable(noneOption, trackerID < 0))
 			{
@@ -403,7 +414,7 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 				changed = true;
 				trackerID = trackerConfig.id;
 			}
-			ImGui::EndCombo();
+			EndLabelledCombo();
 		}
 		return changed;
 	};
@@ -413,7 +424,7 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 		int trackerID = subtrackerIdx < 0 || subtrackerIdx >= subtrackers.size()? -1 : subtrackers[subtrackerIdx];
 
 		bool changed = false;
-		if (ImGui::BeginCombo(label, trackerLabel(trackerID, noneOption).c_str()))
+		if (BeginLabelledCombo(label, trackerLabel(trackerID, noneOption).c_str()))
 		{
 			if (noneOption && ImGui::Selectable(noneOption, subtrackerIdx < 0))
 			{
@@ -426,7 +437,7 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 				changed = true;
 				subtrackerIdx = t;
 			}
-			ImGui::EndCombo();
+			EndLabelledCombo();
 		}
 		return changed;
 	};
@@ -440,7 +451,7 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 	auto axisSelector = [&](const char* label, TrackerAxis &axis)
 	{
 		bool changed = false;
-		if (ImGui::BeginCombo(label, axisLabel(axis).c_str()))
+		if (BeginLabelledCombo(label, axisLabel(axis).c_str()))
 		{
 			for (int s = 0; s <= TrackerAxis::AXIS_SIGN; s += TrackerAxis::AXIS_SIGN)
 			{
@@ -454,14 +465,13 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 					}
 				}
 			}
-			ImGui::EndCombo();
+			EndLabelledCombo();
 		}
 		return changed;
 	};
 
-	if (tracker.type == TrackerConfig::TRACKER_VIRTUAL)
+	if (tracker.type == TrackerConfig::TRACKER_VIRTUAL && BeginCollapsingRegion("Virtual Target"))
 	{
-		BeginSection("Virtual Target");
 		bool virtConfigChanged = false;
 		auto &config = tracker.virtConfig;
 
@@ -508,17 +518,18 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 
 		if (ImGui::TreeNode("Position (Center)"))
 		{
-			ImGui::Text("Weighted Average Center");
+			ImGui::SeparatorText("Weighted Average Center");
 			float defaultWeight = 1;
 			config.centerWeights.resize(config.ids.size(), defaultWeight);
 			std::vector<float> defaultWeights(config.ids.size(), defaultWeight);
 			for (int i = 0; i < config.ids.size(); i++)
 			{
-				std::string label = asprintf_s("Subtracker %s##%d", trackerLabel(config.ids[i]).c_str(), i);
+				std::string label = asprintf_s("%s###%d", trackerLabel(config.ids[i]).c_str(), i);
 				virtConfigChanged |= ScalarProperty<float>(label.c_str(), nullptr, &config.centerWeights[i], &defaultWeight, 0, 100, 0);
 			}
 
-			virtConfigChanged |= ScalarFieldsN<float>("###Offset", "mm", 3, config.centerOffset.data(), nullptr, -1000, 1000, 1000, "%.1f");
+			ImGui::SeparatorText("Offset");
+			virtConfigChanged |= ScalarFieldsN<float>("##Offset", "mm", 3, config.centerOffset.data(), nullptr, -1000, 1000, 1000, "%.1f");
 
 			ImGui::TreePop();	
 		}
@@ -526,14 +537,14 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 		if (ImGui::TreeNode("Rotation (Alignment)"))
 		{
 			{
-				virtConfigChanged |= subtrackerSelector("Copy Rotation", config.copyRotationFromTracker, config.ids, "Don't Copy");
+				ImGui::SeparatorText("Copy Rotation");
+				virtConfigChanged |= subtrackerSelector("Copy From", config.copyRotationFromTracker, config.ids, "Don't Copy");
 			}
 
 			ImGui::BeginDisabled(config.copyRotationFromTracker >= 0);
 
 			{
-				ImGui::AlignTextToFramePadding();
-				ImGui::Text("Copy Axis (Average)");
+				ImGui::SeparatorText("Copy Axis (Average)");
 				SameLineTrailing();
 				if (PlusButton("AddAxis"))
 				{
@@ -580,8 +591,7 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 			}
 
 			{
-				ImGui::AlignTextToFramePadding();
-				ImGui::Text("Align Axis");
+				ImGui::SeparatorText("Align Axis");
 
 				ImGui::SetNextItemWidth(SizeWidthFull().x);
 				virtConfigChanged |= subtrackerSelector("Align Target", config.alignAxis.tracker, config.ids, "Don't Align");
@@ -592,8 +602,7 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 			}
 
 			{
-				ImGui::AlignTextToFramePadding();
-				ImGui::Text("Manual Up Direction");
+				ImGui::SeparatorText("Manual Up Direction");
 
 				virtConfigChanged |= axisSelector("Up Axis", config.calibrateUp.axis);
 
@@ -611,13 +620,11 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 			ServerUpdateTrackerConfig(state, tracker);
 		}
 
-		EndSection();
+		EndCollapsingRegion();
 	}
 
-	if (tracker.type == TrackerConfig::TRACKER_TARGET)
+	if (tracker.type == TrackerConfig::TRACKER_TARGET && BeginCollapsingRegion("Target Calibration"))
 	{
-		BeginSection("Target Calibration");
-
 		if (visState.target.inspectingID == tracker.id)
 		{
 			if (ImGui::Button("Stop###Inspect", SizeWidthFull()))
@@ -761,12 +768,39 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 			"The forward axis is not clearly defined.");
 		ImGui::EndDisabled();
 
-		EndSection();
+		EndCollapsingRegion();
 	}
 
+	if (tracker.type == TrackerConfig::TRACKER_TARGET && BeginCollapsingRegion("Detection Config"))
 	{
-		BeginSection("IMU Config");
+		TargetDetectionConfig defaultConfig = {};
+		bool changed = false;
 
+		changed |= BooleanProperty("3D Matching with Triangulations", &tracker.detectionConfig.match3D, &defaultConfig.match3D);
+		ImGui::SetItemTooltip("Quick 3D detection, but may not work on targets with primarily flat markers");
+
+		changed |= BooleanProperty("2D Brute-Force Searching", &tracker.detectionConfig.search2D, &defaultConfig.search2D);
+		ImGui::SetItemTooltip("Somewhat slow 2D search, may not work on targets with few markers visible at once");
+
+		changed |= BooleanProperty("2D Brute-Force Probing", &tracker.detectionConfig.probe2D, &defaultConfig.probe2D);
+		ImGui::SetItemTooltip("2D probing which should work well on all targets, but slower than 2D searching like-for-like\nTune probe number to get optimal speed/detection ratio for each target.");
+
+		ImGui::BeginDisabled(!tracker.detectionConfig.probe2D && !tracker.detectionConfig.probe2D);
+		changed |= ScalarProperty<int>("Probe Count", "", &tracker.detectionConfig.probeCount, &defaultConfig.probeCount, 10, 10000);
+		ImGui::SetItemTooltip("Determines the number of rotations probed. A higher number increases processing time, but also increases reliability of detection - up until a point.");
+		ImGui::EndDisabled();
+
+		if (changed)
+		{
+			tracker.configDirty = true;
+			ServerUpdateTrackerConfig(state, tracker);
+		}
+
+		EndCollapsingRegion();
+	}
+
+	if (BeginCollapsingRegion("IMU Config"))
+	{
 		std::string NoIMULabel = "No IMU";
 		auto getIMULabel = [](const IMU &imu)
 		{
@@ -836,44 +870,11 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 			if (changed) updateIMUCalib(tracker.imuIdent, tracker.imuCalib);
 		}
 
-		EndSection();
+		EndCollapsingRegion();
 	}
 
-	if (tracker.type == TrackerConfig::TRACKER_TARGET)
+	if (BeginCollapsingRegion("Output Settings"))
 	{
-		BeginSection("Detection Config");
-
-		TargetDetectionConfig defaultConfig = {};
-		bool changed = false;
-
-		changed |= BooleanProperty("3D Matching with Triangulations", &tracker.detectionConfig.match3D, &defaultConfig.match3D);
-		ImGui::SetItemTooltip("Quick 3D detection, but may not work on targets with primarily flat markers");
-
-		changed |= BooleanProperty("2D Brute-Force Searching", &tracker.detectionConfig.search2D, &defaultConfig.search2D);
-		ImGui::SetItemTooltip("Somewhat slow 2D search, may not work on targets with few markers visible at once");
-
-		changed |= BooleanProperty("2D Brute-Force Probing", &tracker.detectionConfig.probe2D, &defaultConfig.probe2D);
-		ImGui::SetItemTooltip("2D probing which should work well on all targets, but slower than 2D searching like-for-like\nTune probe number to get optimal speed/detection ratio for each target.");
-
-		ImGui::BeginDisabled(!tracker.detectionConfig.probe2D && !tracker.detectionConfig.probe2D);
-		changed |= ScalarProperty<int>("Probe Count", "", &tracker.detectionConfig.probeCount, &defaultConfig.probeCount, 10, 10000);
-		ImGui::SetItemTooltip("Determines the number of rotations probed. A higher number increases processing time, but also increases reliability of detection - up until a point.");
-		ImGui::EndDisabled();
-
-		if (changed)
-		{
-			tracker.configDirty = true;
-			ServerUpdateTrackerConfig(state, tracker);
-		}
-
-		EndSection();
-		// TODO: Can we make filtering methods configurable? Currently selected at compile time in tracking3D.hpp
-		// Maybe make TrackedTarget::filter object an opaque pointer, and have a few method calls abstracted away
-	}
-
-	{
-		BeginSection("Output Settings");
-
 		const static TrackerOutputConfig defaultConfig = {};
 		bool changed = false;
 
@@ -909,12 +910,11 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 			ServerUpdateTrackerConfig(state, tracker);
 		}
 
-		EndSection();
+		EndCollapsingRegion();
 	}
 
+	if (BeginCollapsingRegion("Virtual Camera"))
 	{
-		BeginSection("Virtual Camera");
-
 		bool updated = false;
 		updated |= BooleanProperty("Use as Virtual Camera", &tracker.isVirtualCamera);
 		ImGui::BeginDisabled(!tracker.isVirtualCamera);
@@ -934,7 +934,8 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 		}
 
 		ImGui::EndDisabled();
-		EndSection();
+
+		EndCollapsingRegion();
 	}
 
 	ImGui::EndChild();

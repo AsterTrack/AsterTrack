@@ -330,7 +330,7 @@ void InterfaceState::Update3DViewUI(InterfaceWindow &window)
 		areaSide.Min.x = area3D.Max.x - (sidePanelWidth + ImGui::GetStyle().WindowPadding.x);
 		areaSide.Max.x -= ImGui::GetStyle().WindowPadding.x;
 		areaSide.Min.y += ImGui::GetStyle().WindowPadding.y;
-		areaSide.Max.y = 0;
+		areaSide.Max.y = areaSide.Min.y;
 		assert(areaSide.GetWidth() == sidePanelWidth);
 
 		areaEnd -= sidePanelWidth + ImGui::GetStyle().WindowPadding.x;
@@ -378,26 +378,27 @@ void InterfaceState::Update3DViewUI(InterfaceWindow &window)
 
 	/* Side Panel */
 
+	if (!view3D.sidePanelOpen)
+	{
+		ImGui::End();
+		return;
+	}
+
 	bool showSidePanelContents = false;
-	if (view3D.sidePanelOpen)
 	{
 		ImGui::SetCursorPos(areaSide.Min);
 		ImVec4 sideBG = ImGui::GetStyleColorVec4(ImGuiCol_ChildBg);
 		sideBG.w = 0.3f;
 		ImGui::PushStyleColor(ImGuiCol_ChildBg, sideBG);
-		ImGui::SetNextWindowSizeConstraints(ImVec2(150, 100), ImVec2(FLT_MAX,FLT_MAX));
+		ImGui::SetNextWindowSizeConstraints(ImVec2(150, 0), ImVec2(FLT_MAX,FLT_MAX));
 		showSidePanelContents = ImGui::BeginChild("Visualisation", ImVec2(0,0),
 			ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AutoResizeX |
 			ImGuiChildFlags_Borders | ImGuiChildFlags_TitleBar |
 			ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar, &view3D.sidePanelOpen);
 		ImGui::PopStyleColor();
-		if (!showSidePanelContents)
-			ImGui::EndChild();
 	}
 	if (showSidePanelContents)
 	{
-		sidePanelWidth = ImGui::GetWindowWidth();
-
 		ImGui::Checkbox("Show Marker Rays", &visState.pipeline.showMarkerRays);
 
 		if (visState.lockVisTarget())
@@ -409,8 +410,51 @@ void InterfaceState::Update3DViewUI(InterfaceWindow &window)
 			EndSection();
 		}
 
-		ImGui::EndChild();
+		if (visState.markers.selectedIDs.size() > 3)
+		{
+			auto getSelectedRadius = [&]()
+			{
+				VisFrameLock visFrame = visState.lockVisFrame(state.pipeline);
+				auto frame = *visFrame.frameIt;
+				std::vector<Eigen::Vector3f> markers;
+				markers.reserve(visState.markers.selectedIDs.size());
+				for (auto &mk : frame->markers3D)
+					if (mk.id > 0 && visState.markers.selectedIDs.contains(mk.id))
+						markers.push_back(mk.pos);
+				float maxMinDist = 10000.0f; // In meters
+				for (auto &mk1 : markers)
+				{
+					float maxDist = 0.0f;
+					for (auto &mk2 : markers)
+						if (mk1 != mk2)
+							maxDist = std::max(maxDist, (mk1-mk2).squaredNorm());
+					maxMinDist = std::min(maxMinDist, maxDist);
+				}
+				return std::sqrt(maxMinDist);
+			};
+
+			float width = sidePanelWidth - ImGui::GetStyle().WindowPadding.x*2;
+
+			if (ImGui::Button("Target from Selected", ImVec2(width, 0)))
+			{
+				StartQuickTargetCalib();
+			}
+			ImGui::SetItemTooltip("Create new target from selected markers.");
+			if (ImGui::Button("Target from Cluster", ImVec2(width, 0)))
+			{
+				StartQuickTargetCalib(getSelectedRadius() * 1.5f);
+			}
+			ImGui::SetItemTooltip("Create new target from selected markers and those immediately around them.");
+		}
+
+		sidePanelWidth = ImGui::GetWindowWidth();
+		areaSide.Max.y = areaSide.Min.y + ImGui::GetWindowHeight();
 	}
+	//else // TODO: Doesn't work, ImGui window of full size still blocks input
+	//	areaSide.Max.y = areaSide.Min.y + ImGui::GetFrameHeight();
+	ImGui::EndChild();
+
+	//ImGui::SetCursorPos(ImVec2(areaSide.Min.x, areaSide.Max.y + ImGui::GetStyle().ItemSpacing.y));
 
 	ImGui::End();
 }

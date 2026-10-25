@@ -490,6 +490,10 @@ struct InterfaceState
 	};
 	std::map<uint32_t, LazyMarkerState> markerStates;
 
+	// Quick Calibration State
+	int quickCalibTargetID = 0;
+	bool autoOptTarget = true;
+
 	// Log state
 	BlockedQueue<LogEntry, 16384>::View<true> lastLogView;
 	BlockedQueue<LogEntry, 16384> logsFilteredBacklog;
@@ -555,6 +559,8 @@ struct InterfaceState
 	void UpdateInsights(InterfaceWindow &window);
 
 	void UpdateTrackers(InterfaceWindow &window);
+		void StartQuickTargetCalib(float expandRadius = 0.0f);
+		void UpdateQuickTargetCalib();
 		void ManualUpCalibrationControl(ServerState &state, TrackerConfig &tracker);
 	void UpdateIntegrations(InterfaceWindow &window);
 

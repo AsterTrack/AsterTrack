@@ -72,6 +72,7 @@ struct ServerState
 	std::map<int, LensCalib> lensPresets;
 	int defaultLens;
 	std::vector<CameraCalib> cameraCalibrations;
+	int maxTrackerID;
 	std::vector<TrackerConfig> trackerConfigs; // TODO: Synchronised
 	bool generalConfigDirty, cameraConfigDirty;
 	bool cameraCalibsDirty, lensPresetsDirty;
@@ -122,6 +123,7 @@ void ServerExit(ServerState &state);
 bool ServerUpdateTrackerIMU(ServerState &state, TrackerConfig &tracker);
 void ServerUpdateTrackerConfig(ServerState &state, TrackerConfig &tracker, bool updatedIMU = false);
 void ServerUpdateTrackerConditions(ServerState &state, TrackerConfig &tracker, bool initial = false, int manualTrigger = 0, int manualExpose = 0);
+void ServerDeleteTrackerConfig(ServerState &state, int trackerID);
 
 std::shared_ptr<TrackingCameraState> EnsureCamera(ServerState &state, CameraID id);
 std::shared_ptr<TrackingCameraState> GetCamera(ServerState &state, CameraID id);

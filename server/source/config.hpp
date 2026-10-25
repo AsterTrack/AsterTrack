@@ -101,6 +101,7 @@ struct TrackerConfig
 {
 	enum TrackerType
 	{ // Saved on disk, don't change
+		TRACKER_NONE = 0,
 		TRACKER_TARGET = 1,
 		TRACKER_MARKER = 2,
 		TRACKER_VIRTUAL = 3

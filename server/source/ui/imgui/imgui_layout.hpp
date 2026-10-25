@@ -152,6 +152,10 @@ static inline ImVec2 SizeWidthFull()
 {
 	return ImVec2(LineWidth(), ImGui::GetFrameHeight());
 }
+static inline ImVec2 SizeWidthRemaining()
+{
+	return ImVec2(LineWidthRemaining(), ImGui::GetFrameHeight());
+}
 static inline ImVec2 SizeWidthDiv2(float minWidth = 0.0f)
 {
 	return ImVec2(std::max(minWidth, (LineWidth() - ImGui::GetStyle().ItemSpacing.x*1)/2), ImGui::GetFrameHeight());

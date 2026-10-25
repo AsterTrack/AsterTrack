@@ -135,8 +135,7 @@ void StartSimulation(ServerState &state)
 			LOG(LDefault, LInfo, "Using ground truth target template for simulated target %s (%d) with %d points!\n",
 				label.c_str(), id, (int)calib.markers.size());
 
-			TrackerConfig tracker(id, label, TargetCalibration3D(calib), TargetDetectionConfig(), true);
-			state.trackerConfigs.push_back(std::move(tracker));
+			state.trackerConfigs.emplace_back(id, label, TargetCalibration3D(calib), TargetDetectionConfig(), true);
 		}
 
 		state.pipeline.simulation.contextualLock()->objects.push_back(

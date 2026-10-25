@@ -20,8 +20,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "pipeline/pipeline.hpp"
 
+#include "system/vis.hpp"
+
 #include "imgui/imgui_onDemand.hpp"
 #include "ui/util/nfd.hpp"
+
+#include "dbscan/dbscan.hpp"
 
 #include <filesystem>
 #include <numeric>
@@ -71,6 +75,9 @@ void InterfaceState::ManualUpCalibrationControl(ServerState &state, TrackerConfi
 
 void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 {
+	// Dialogue independent from main view but related
+	UpdateQuickTargetCalib();
+
 	auto discardSelection = []
 	{
 		GetUI().visState.tracker.selectedID = 0;
@@ -108,14 +115,7 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 
 	if (ImGui::Button("Add Virtual Tracker", SizeWidthFull()))
 	{ // Import as new target
-		auto selectNewID = [&]()
-		{ // Find max occupied target id
-			int id = 0;
-			for (auto &tracker : state.trackerConfigs)
-				id = std::max(id, tracker.id);
-			return id + 1;
-		};
-		int newID = selectNewID();
+		int newID = ++state.maxTrackerID;
 		state.trackerConfigs.push_back(TrackerConfig(newID, asprintf_s("Target %d", newID), TrackerConfig::TRACKER_VIRTUAL));
 		visState.tracker.selectedID = newID;
 	}
@@ -243,20 +243,9 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 		ImGui::Text("Delete tracker '%s' (%d) from disk immediately (No Undo)?", delTrackerLabel.c_str(), delTrackerID);
 		if (SaveButton("Delete", SizeWidthDiv2(), true))
 		{
-			std::filesystem::path trackerFolder = std::filesystem::path(trackerConfigFolder),
-				trackerFile = trackerFolder / asprintf_s("tracker_%d.json", delTrackerID),
-				targetFile = trackerFolder / asprintf_s("target_%d.json", delTrackerID);
-			if (std::filesystem::is_regular_file(trackerFile))
-				std::filesystem::remove(trackerFile);
-			if (std::filesystem::is_regular_file(targetFile))
-				std::filesystem::remove(targetFile); // Only for target type trackers
-			// Remove from database
-			auto trackerIt = std::find_if(state.trackerConfigs.begin(), state.trackerConfigs.end(),
-				[&](auto &t){ return t.id == delTrackerID; });
-			if (trackerIt == state.trackerConfigs.end())
-				SignalErrorToUser(asprintf_s("Failed to find target '%s' (%d) in database!", delTrackerLabel.c_str(), delTrackerID));
-			else
-				state.trackerConfigs.erase(trackerIt);
+			if (visState.target.inspectingID == delTrackerID)
+				visState.resetVisTarget(false);
+			ServerDeleteTrackerConfig(state, delTrackerID);
 			ImGui::CloseCurrentPopup();
 		}
 		ImGui::SameLine();
@@ -943,6 +932,204 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 	ImGui::End();
 }
 
+
+/**
+ * Quick Target Calibration from selected markers
+ */
+
+void InterfaceState::StartQuickTargetCalib(float expandRadius)
+{
+	ServerState &state = GetState();
+
+	// Get current frame
+	VisFrameLock visFrame = visState.lockVisFrame(state.pipeline);
+	auto frame = *visFrame.frameIt;
+
+	// Collect markers
+	std::vector<Eigen::Vector3f> markers;
+	if (expandRadius > 0)
+	{
+		// Consider all, even just triangulated points? Or limit to tracked ones?
+		markers.reserve(frame->markers3D.size());
+		for (auto &mk : frame->markers3D)
+			markers.push_back(mk.pos);
+		// Include full cluster they are part of
+		float eps = expandRadius;
+		auto clusters = dbscan<3,float,int>(markers, eps, state.pipeline.params.cluster.tri3DCluster.minPoints);
+		markers.clear();
+		int found = 0;
+		for (auto &cluster : clusters)
+		{
+			bool add = std::any_of(cluster.begin(), cluster.end(),
+				[&](int p){ return frame->markers3D[p].id > 0 && visState.markers.selectedIDs.contains(frame->markers3D[p].id); });
+			if (!add) continue;
+			found++;
+			for (int p : cluster)
+				markers.push_back(frame->markers3D[p].pos);
+		}
+		if (found > 1)
+			SignalErrorToUser(asprintf_s("Expanded to %d clusters!", found));
+		LOG(LTargetCalib, LInfo, "Expanded from %d selected markers to %d clusters of %d total markers!",
+			(int)visState.markers.selectedIDs.size(), found, (int)markers.size());
+	}
+	else
+	{
+		markers.reserve(visState.markers.selectedIDs.size());
+		for (auto &mk : frame->markers3D)
+			if (mk.id > 0 && visState.markers.selectedIDs.contains(mk.id))
+				markers.push_back(mk.pos);
+	}
+	visState.markers.selectedIDs.clear();
+
+	// Recenter markers
+	Eigen::Vector3f COM = Eigen::Vector3f::Zero();
+	for (auto &marker : markers)
+		COM += marker;
+	COM /= markers.size();
+	for (auto &marker : markers)
+		marker -= COM;
+
+	// Add as new target
+	int newID = ++state.maxTrackerID;
+	state.trackerConfigs.emplace_back(newID, asprintf_s("New Target %d", newID),
+		TargetCalibration3D(markers), TargetDetectionConfig(true, false, false));
+	ServerUpdateTrackerConditions(state, GetState().trackerConfigs.back(), true);
+
+	quickCalibTargetID = newID;
+	autoOptTarget = true;
+	visState.tracker.selectedID = newID;
+}
+
+void InterfaceState::UpdateQuickTargetCalib()
+{
+	if (quickCalibTargetID == 0)
+	{
+		if (visState.target.inspectingSource == 'Q')
+			visState.resetVisTarget();
+		return;
+	}
+	bool open = true;
+	ImGui::SetNextWindowSize(ImVec2(0,0), ImGuiCond_Appearing);
+	if (!ImGui::Begin("Quick Target Calibration", &open) || !open)
+	{
+		if (!open) quickCalibTargetID = 0;
+		ImGui::End();
+		return;
+	}
+
+	ServerState &state = GetState();
+
+	auto trackConfig = std::find_if(state.trackerConfigs.begin(), state.trackerConfigs.end(),
+		[&](auto &t){ return t.id == quickCalibTargetID; });
+	if (trackConfig == state.trackerConfigs.end())
+	{ // Deleted before quick calib guide was completed
+		quickCalibTargetID = 0;
+		ImGui::End();
+		return;
+	}
+	auto &tracker = *trackConfig;
+
+	bool changed = false;
+
+	ImGui::SetNextItemWidth(LineWidthRemaining());
+	changed |= ImGui::InputText("##TrkLabel", &tracker.label);
+
+	if (changed)
+	{
+		tracker.configDirty = true;
+		ServerUpdateTrackerConfig(state, tracker);
+	}
+
+	std::size_t frames = 0;
+	float meanError = 0;
+	{
+		auto db_lock = state.pipeline.obsDatabase.contextualRLock();
+		auto targetData = std::find_if(db_lock->targets.begin(), db_lock->targets.end(),
+			[&](auto &t){ return t.trackerID == quickCalibTargetID; });
+		if (targetData != db_lock->targets.end())
+		{
+			auto &tgt = *targetData;
+			frames = tgt.frames.size();
+			for (auto &frame : tgt.frames)
+				meanError += frame.error;
+			meanError /= frames;
+			ImGui::Text("%d markers, %d frames, %d samples", (int)trackConfig->calib.markers.size(), (int)tgt.frames.size(), tgt.totalSamples);
+			ImGui::Text("%.2fpx error, %d outliers", meanError*PixelFactor, tgt.outlierSamples);
+		}
+		else
+		{
+			ImGui::Text("%d markers, no tracking samples for new target to optimise!", (int)trackConfig->calib.markers.size());
+			ImGui::Text(" "); // For initial window size estimation
+		}
+	}
+
+	{
+		auto tgtOptLock = state.pipeline.targetCalib.targetOptimisations.contextualRLock();
+		auto targetOpt = std::find_if(tgtOptLock->begin(), tgtOptLock->end(),
+			[&](auto &t){ return t->targetID == quickCalibTargetID; });
+		if (targetOpt != tgtOptLock->end())
+		{
+			auto &tgt = *targetOpt;
+			ImVec2 ButtonSize = ImVec2(std::min(100.0f, SizeWidthDiv3().x), ImGui::GetFrameHeight());
+			if (ImGui::Button(tgt->control.stopping()? "Stopping..." : "Stop", ButtonSize))
+			{
+				tgt->control.stop_source.request_stop();
+				autoOptTarget = false;
+			}
+			ImGui::SameLine();
+			ImGui::Text("Optimising %d/%d...", tgt->numSteps, tgt->maxSteps);
+		}
+		else
+		{
+			bool curCalib = state.pipeline.targetCalib.optPlannedForTargetID != 0;
+			bool autoCalib = !curCalib && autoOptTarget && frames > 1000 && (frames < 1100 || meanError > 0.2f*PixelSize);
+			ImGui::BeginDisabled(curCalib);
+			if (ImGui::Button("Optimise Target Calib", SizeWidthFull()) || autoCalib)
+				state.pipeline.targetCalib.optPlannedForTargetID = quickCalibTargetID;
+			ImGui::EndDisabled();
+		}
+	}
+
+	if (visState.target.inspectingID == quickCalibTargetID)
+	{
+		if (ImGui::Button("Stop Inspecting###Inspect", SizeWidthFull()))
+			visState.resetVisTarget();
+	}
+	else if (ImGui::Button("Inspect Target Calib", SizeWidthFull()))
+	{
+		if (visState.resetVisTarget())
+		{
+			visState.target.inspectingCalib = tracker.calib;
+			visState.target.inspectingID = quickCalibTargetID;
+			visState.target.inspectingSource = 'Q';
+			visState.updateVisTarget(); // NOTE: Locks state.pipeline.obsDatabase
+		}
+	}
+
+	if (ImGui::Button("Show Tracker Config", SizeWidthFull()))
+	{
+		visState.tracker.selectedID = quickCalibTargetID;
+		windows[WIN_TRACKERS].open = true;
+		ImGui::SetWindowFocus(windows[WIN_TRACKERS].title.c_str());
+	}
+
+	if (IconButton(ICON_LA_TRASH "##Delete"))
+	{
+		if (visState.target.inspectingID == quickCalibTargetID)
+			visState.resetVisTarget(false);
+		ServerDeleteTrackerConfig(state, quickCalibTargetID);
+		quickCalibTargetID = 0;
+	}
+	ImGui::SameLine();
+	if (SaveButton("Save Tracker Config", SizeWidthRemaining(), tracker.configDirty || tracker.targetDirty))
+	{
+		auto error = storeTrackerConfigurations(trackerConfigFolder, state.trackerConfigs);
+		if (error) SignalErrorToUser(error.value());
+	}
+
+	ImGui::End();
+}
+
 const static float defaultMarkerFoV = 145, defaultMarkerSize = 6;
 struct MarkerParams
 {
@@ -1152,15 +1339,10 @@ static void HandleObjImportObj(ImGuiID popup)
 		}
 		if (loadObj.trackerID == 0)
 		{ // Import as new target
-			auto selectNewID = [&]()
-			{ // Find max occupied target id
-				int id = 0;
-				for (auto &tracker : state.trackerConfigs)
-					id = std::max(id, tracker.id);
-				return id + 1;
-			};
+			int newID = ++state.maxTrackerID;
 			std::string label = loadObj.groupParams.contains(loadObj.groupSelected)? loadObj.groupSelected : loadObj.groupParams.begin()->first;
-			state.trackerConfigs.push_back(TrackerConfig(selectNewID(), label, std::move(target), TargetDetectionConfig()));
+			state.trackerConfigs.emplace_back(newID, label, std::move(target), TargetDetectionConfig());
+			ServerUpdateTrackerConditions(GetState(), GetState().trackerConfigs.back(), true);
 		}
 		ImGui::CloseCurrentPopup();
 	}

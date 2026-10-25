@@ -80,6 +80,9 @@ bool ServerInit(ServerState &state)
 			handleConfigError(storeTrackerConfigurations(trackerConfigFolder, state.trackerConfigs), false);
 		handleConfigError(std::move(error), true);
 	}
+	state.maxTrackerID = 0;
+	for (auto &tracker : state.trackerConfigs)
+		state.maxTrackerID = std::max(state.maxTrackerID, tracker.id);
 
 	{ // Debug calibration
 		ScopedLogLevel scopedLogLevelInfo(LInfo);
@@ -219,7 +222,6 @@ void ServerUpdateTrackerConfig(ServerState &state, TrackerConfig &tracker, bool 
 	if (!state.isStreaming) return;
 	if (!tracker.triggered) return;
 
-	// Make use of recursive mutex, subroutines will also lock
 	std::unique_lock processing_lock(state.pipeline.processingMutex);
 	
 	// Ensure tracker output is registered for pipeline to use
@@ -320,6 +322,64 @@ void ServerUpdateTrackerConditions(ServerState &state, TrackerConfig &tracker, b
 	}
 }
 
+void ServerDeleteTrackerConfig(ServerState &state, int trackerID)
+{
+	// Delete from disk if already saved
+	std::filesystem::path trackerFolder = std::filesystem::path(trackerConfigFolder),
+		trackerFile = trackerFolder / asprintf_s("tracker_%d.json", trackerID),
+		targetFile = trackerFolder / asprintf_s("target_%d.json", trackerID);
+	if (std::filesystem::is_regular_file(trackerFile))
+		std::filesystem::remove(trackerFile);
+	if (std::filesystem::is_regular_file(targetFile))
+		std::filesystem::remove(targetFile); // Only for target type trackers
+
+	TrackerConfig::TrackerType type = TrackerConfig::TRACKER_NONE;
+
+	// Delete from database
+	auto trackerIt = std::find_if(state.trackerConfigs.begin(), state.trackerConfigs.end(),
+		[&](auto &t){ return t.id == trackerID; });
+	if (trackerIt == state.trackerConfigs.end())
+		SignalErrorToUser(asprintf_s("Failed to find target %d in database!", trackerID));
+	else
+	{
+		type = trackerIt->type;
+		state.trackerConfigs.erase(trackerIt);
+	}
+
+	{ // Interrupt optimisation
+		auto tgtOptLock = state.pipeline.targetCalib.targetOptimisations.contextualLock();
+		auto targetOpt = std::find_if(tgtOptLock->begin(), tgtOptLock->end(),
+			[&](auto &t){ return t->targetID == trackerID; });
+		if (targetOpt != tgtOptLock->end())
+			(*targetOpt)->control.stop_source.request_stop();
+	}
+
+	{ // Delete collected data
+		auto db_lock = state.pipeline.obsDatabase.contextualLock();
+		auto targetData = std::find_if(db_lock->targets.begin(), db_lock->targets.end(),
+			[&](auto &t){ return t.trackerID == trackerID; });
+		if (targetData != db_lock->targets.end())
+			db_lock->targets.erase(targetData);
+	}
+
+	if (!state.isStreaming)
+		return;
+
+	// Make use of recursive mutex, subroutines will also lock
+	std::unique_lock processing_lock(state.pipeline.processingMutex);
+
+	// Remove tracker
+	if (type == TrackerConfig::TRACKER_TARGET)
+		RemoveTrackedTarget(state.pipeline, trackerID);
+	else if (type == TrackerConfig::TRACKER_MARKER)
+		RemoveTrackedMarker(state.pipeline, trackerID);
+	else if (type == TrackerConfig::TRACKER_VIRTUAL)
+		RemoveVirtualTracker(state.pipeline, trackerID);
+
+	// Could also keep output until end of streaming
+	state.trackerOutput.erase(trackerID);
+}
+
 // ----------------------------------------------------------------------------
 // Signals
 // ----------------------------------------------------------------------------
@@ -347,7 +407,9 @@ void SignalTargetCalibUpdate(int trackerID, TargetCalibration3D calib)
 		return;
 	}
 	std::string label = asprintf_s("New Target %d", trackerID);
-	GetState().trackerConfigs.push_back(TrackerConfig(trackerID, label, std::move(calib), TargetDetectionConfig()));
+	GetState().trackerConfigs.emplace_back(trackerID, label, std::move(calib), TargetDetectionConfig());
+	GetState().maxTrackerID = std::max(GetState().maxTrackerID, trackerID);
+	ServerUpdateTrackerConditions(GetState(), GetState().trackerConfigs.back(), true);
 }
 
 void SignalIMUCalibUpdate(int trackerID, IMUIdent ident, IMUCalib calib)

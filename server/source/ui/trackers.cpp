@@ -1036,7 +1036,7 @@ void InterfaceState::UpdateQuickTargetCalib()
  * Quick Actions For Trackers
  */
 
-void InterfaceState::ManualUpCalibrationControl(ServerState &state, TrackerConfig &tracker)
+void InterfaceState::ManualUpCalibrationControl(ServerState &state, TrackerConfig &tracker, bool showPin)
 { // Manual up vector alignment for virtual trackers
 	if (quickActions.type == ACTION_VIRT_CALIB_UP_VECTOR)
 	{
@@ -1063,7 +1063,10 @@ void InterfaceState::ManualUpCalibrationControl(ServerState &state, TrackerConfi
 		return;
 	}
 
-	float width = LineWidthRemaining() - ImGui::GetStyle().ItemSpacing.x - ImGui::GetFrameHeight();
+	float width = LineWidthRemaining();
+	width -= ImGui::GetStyle().ItemSpacing.x + ImGui::GetFrameHeight();
+	if (showPin) width -= ImGui::GetStyle().ItemSpacing.x + ImGui::GetFrameHeight();
+
 	ImGui::BeginDisabled(!state.isStreaming || quickActions.type != ACTION_NONE);
 	if (ImGui::Button("Manually Align Up Direction", ImVec2(width,0)))
 	{
@@ -1082,6 +1085,17 @@ void InterfaceState::ManualUpCalibrationControl(ServerState &state, TrackerConfi
 		tracker.virtConfig.calibrateUp.clear = false;
 	}
 	ImGui::SetItemTooltip("Clear any manually calibrated up direction.");
+
+	if (showPin)
+	{
+		ImGui::SameLine();
+		if (IconButton(tracker.pins.alignUpVector? ICON_LA_DOT_CIRCLE "##AlignUp" : ICON_LA_CIRCLE "##AlignUp"))
+		{
+			tracker.pins.alignUpVector = !tracker.pins.alignUpVector;
+			tracker.configDirty = true;
+		}
+		ImGui::SetItemTooltip("Pin action to tracker UI in pipeline when selected.");
+	}
 }
 
 static bool ApplyOrientation(ServerState &state, TrackerConfig &tracker, FrameNum startFrame)
@@ -1133,7 +1147,7 @@ static bool ApplyOrientation(ServerState &state, TrackerConfig &tracker, FrameNu
 	return true;
 }
 
-void InterfaceState::ApplyOrientationControl(ServerState &state, TrackerConfig &tracker)
+void InterfaceState::ApplyOrientationControl(ServerState &state, TrackerConfig &tracker, bool showPin)
 { // Apply tracked orientation to target calibration
 	if (quickActions.type == ACTION_TARGET_APPLY_ORIENTATION)
 	{
@@ -1157,8 +1171,11 @@ void InterfaceState::ApplyOrientationControl(ServerState &state, TrackerConfig &
 		return;
 	}
 
+	float width = LineWidthRemaining();
+	if (showPin) width -= ImGui::GetStyle().ItemSpacing.x + ImGui::GetFrameHeight();
+
 	ImGui::BeginDisabled(!state.isStreaming || quickActions.type != ACTION_NONE);
-	if (ImGui::Button("Apply current orientation", SizeWidthFull()))
+	if (ImGui::Button("Apply current orientation", ImVec2(width,0)))
 	{
 		quickActions.type = ACTION_TARGET_APPLY_ORIENTATION;
 		quickActions.trackerID = tracker.id;
@@ -1169,6 +1186,17 @@ void InterfaceState::ApplyOrientationControl(ServerState &state, TrackerConfig &
 	ImGui::SetItemTooltip("Place the tracker so that it is level with the floor.\n"
 		"This button will sample that orientation and apply it.\n"
 		"The forward axis is not clearly defined.");
+
+	if (showPin)
+	{
+		ImGui::SameLine();
+		if (IconButton(tracker.pins.applyOrientation? ICON_LA_DOT_CIRCLE "##PinOrient" : ICON_LA_CIRCLE "##PinOrient"))
+		{
+			tracker.pins.applyOrientation = !tracker.pins.applyOrientation;
+			tracker.configDirty = true;
+		}
+		ImGui::SetItemTooltip("Pin action to tracker UI in pipeline when selected.");
+	}
 }
 
 static bool AlignForwardMovement(ServerState &state, TrackerConfig &tracker, FrameNum startFrame)
@@ -1248,7 +1276,7 @@ static bool AlignForwardMovement(ServerState &state, TrackerConfig &tracker, Fra
 	return true;
 }
 
-void InterfaceState::ForwardAlignmentControl(ServerState &state, TrackerConfig &tracker)
+void InterfaceState::ForwardAlignmentControl(ServerState &state, TrackerConfig &tracker, bool showPin)
 { // Align forward axis of target calibration to forward movement
 	if (quickActions.type == ACTION_TARGET_FORWARD_ALIGNMENT)
 	{
@@ -1284,8 +1312,11 @@ void InterfaceState::ForwardAlignmentControl(ServerState &state, TrackerConfig &
 		return;
 	}
 
+	float width = LineWidthRemaining();
+	if (showPin) width -= ImGui::GetStyle().ItemSpacing.x + ImGui::GetFrameHeight();
+
 	ImGui::BeginDisabled(!state.isStreaming || quickActions.type != ACTION_NONE);
-	if (ImGui::Button("Align with forward movement", SizeWidthFull()))
+	if (ImGui::Button("Align with forward movement", ImVec2(width,0)))
 	{
 		quickActions.type = ACTION_TARGET_FORWARD_ALIGNMENT;
 		quickActions.trackerID = tracker.id;
@@ -1296,6 +1327,17 @@ void InterfaceState::ForwardAlignmentControl(ServerState &state, TrackerConfig &
 	ImGui::SetItemTooltip("Place the tracker so that it is level with the floor.\n"
 		"This button will sample that orientation and apply it.\n"
 		"The forward axis is not clearly defined.");
+
+	if (showPin)
+	{
+		ImGui::SameLine();
+		if (IconButton(tracker.pins.forwardAlignment? ICON_LA_DOT_CIRCLE "##PinForward" : ICON_LA_CIRCLE "##PinForward"))
+		{
+			tracker.pins.forwardAlignment = !tracker.pins.forwardAlignment;
+			tracker.configDirty = true;
+		}
+		ImGui::SetItemTooltip("Pin action to tracker UI in pipeline when selected.");
+	}
 }
 
 

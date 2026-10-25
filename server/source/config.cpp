@@ -778,12 +778,21 @@ static std::optional<ErrorMessage> parseTrackerConfigurationLegacy(std::filesyst
 	}
 	else return asprintf_s("Unknown tracker type %d!", tracker.type);
 
-	if (jsTracker.contains("cameraOpticalAxis") && jsTracker.contains("cameraUpwardsAxis"))
+	if (jsTracker.contains("pinnedActions"))
 	{
+		auto &jsPins = jsTracker["pinnedActions"];
+		tracker.pins.alignUpVector = jsPins["alignUpVector"].get<bool>();
+		tracker.pins.applyOrientation = jsPins["applyOrientation"].get<bool>();
+		tracker.pins.forwardAlignment = jsPins["forwardAlignment"].get<bool>();
+	}
+
+	if (jsTracker.contains("camera"))
+	{
+		auto &jsCam = jsTracker["camera"];
 		tracker.isVirtualCamera = true;
-		tracker.cameraFoV = jsTracker["cameraFoV"].get<float>();
-		tracker.cameraOpticalAxis = (TrackerAxis)jsTracker["cameraOpticalAxis"].get<int>();
-		tracker.cameraUpwardsAxis = (TrackerAxis)jsTracker["cameraUpwardsAxis"].get<int>();
+		tracker.cameraFoV = jsCam["fov"].get<float>();
+		tracker.cameraOpticalAxis = (TrackerAxis)jsCam["opticalAxis"].get<int>();
+		tracker.cameraUpwardsAxis = (TrackerAxis)jsCam["upwardsAxis"].get<int>();
 	}
 
 	if (jsTracker.contains("imu") && jsTracker["imu"].is_object())
@@ -962,11 +971,19 @@ static std::optional<ErrorMessage> writeTrackerConfiguration(json &jsTracker, co
 	}
 	else error = asprintf_s("Unknown tracker type %d!", tracker.type);
 
+	{
+		auto &jsPins = jsTracker["pinnedActions"];
+		jsPins["alignUpVector"] = tracker.pins.alignUpVector;
+		jsPins["applyOrientation"] = tracker.pins.applyOrientation;
+		jsPins["forwardAlignment"] = tracker.pins.forwardAlignment;
+	}
+
 	if (tracker.isVirtualCamera)
 	{
-		jsTracker["cameraOpticalAxis"] = tracker.cameraOpticalAxis;
-		jsTracker["cameraUpwardsAxis"] = tracker.cameraUpwardsAxis;
-		jsTracker["cameraFoV"] = tracker.cameraFoV;
+		auto &jsCam = jsTracker["camera"];
+		jsCam["fov"] = tracker.cameraFoV;
+		jsCam["opticalAxis"] = tracker.cameraOpticalAxis;
+		jsCam["upwardsAxis"] = tracker.cameraUpwardsAxis;
 	}
 
 	if (tracker.imuIdent)

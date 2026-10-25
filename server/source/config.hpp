@@ -169,6 +169,13 @@ struct TrackerConfig
 	IMUIdent imuIdent = {};
 	IMUCalib imuCalib;
 
+	struct
+	{ // Pinned Quick Actions
+		bool alignUpVector = true;
+		bool applyOrientation = false;
+		bool forwardAlignment = false;
+	} pins;
+
 	// Current state
 	// Lifetime: Start Mode -> Stop Mode
 	std::shared_ptr<IMU> imu;

@@ -355,9 +355,20 @@ void InterfaceState::UpdatePipeline(InterfaceWindow &window)
 	{
 		auto trackConfig = std::find_if(state.trackerConfigs.begin(), state.trackerConfigs.end(),
 					[&](auto &t){ return t.id == visState.tracker.focusedID; });
-		if (trackConfig->type == TrackerConfig::TRACKER_VIRTUAL)
+		if (trackConfig != state.trackerConfigs.end())
 		{
-			ManualUpCalibrationControl(state, *trackConfig);
+			if (ImGui::Button("Show Tracker Config", SizeWidthFull()))
+			{
+				visState.tracker.selectedID = visState.tracker.focusedID;
+				windows[WIN_TRACKERS].open = true;
+				ImGui::SetWindowFocus(windows[WIN_TRACKERS].title.c_str());
+			}
+			if (trackConfig->type == TrackerConfig::TRACKER_VIRTUAL && trackConfig->pins.alignUpVector)
+				ManualUpCalibrationControl(state, *trackConfig, false);
+			if (trackConfig->type == TrackerConfig::TRACKER_TARGET && trackConfig->pins.applyOrientation)
+				ApplyOrientationControl(state, *trackConfig, false);
+			if (trackConfig->type == TrackerConfig::TRACKER_TARGET && trackConfig->pins.forwardAlignment)
+				ForwardAlignmentControl(state, *trackConfig, false);
 		}
 	}
 

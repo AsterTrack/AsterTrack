@@ -578,9 +578,9 @@ struct InterfaceState
 	void UpdateTrackers(InterfaceWindow &window);
 		void StartQuickTargetCalib(float expandRadius = 0.0f);
 		void UpdateQuickTargetCalib();
-		void ManualUpCalibrationControl(ServerState &state, TrackerConfig &tracker);
-		void ApplyOrientationControl(ServerState &state, TrackerConfig &tracker);
-		void ForwardAlignmentControl(ServerState &state, TrackerConfig &tracker);
+		void ManualUpCalibrationControl(ServerState &state, TrackerConfig &tracker, bool showPin = true);
+		void ApplyOrientationControl(ServerState &state, TrackerConfig &tracker, bool showPin = true);
+		void ForwardAlignmentControl(ServerState &state, TrackerConfig &tracker, bool showPin = true);
 	void UpdateIntegrations(InterfaceWindow &window);
 
 	void UpdateDevices(InterfaceWindow &window);

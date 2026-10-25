@@ -38,41 +38,6 @@ static void OpenObjImportPopup(ImGuiID popup, int trackerID);
 static void HandleObjImportObj(ImGuiID popup);
 
 
-void InterfaceState::ManualUpCalibrationControl(ServerState &state, TrackerConfig &tracker)
-{ // Manual up vector alignment
-	static bool startedCalibrationTimeout = false;
-	static TimePoint_t calibrationTimeout;
-	if (startedCalibrationTimeout)
-	{
-		ImGui::AlignTextToFramePadding();
-		ImGui::Text("Calibrating up direction in %.1f seconds...", dtS(sclock::now(), calibrationTimeout));
-		if (sclock::now() > calibrationTimeout)
-		{
-			startedCalibrationTimeout = false;
-			tracker.virtConfig.calibrateUp.trigger = true;
-			ServerUpdateTrackerConfig(state, tracker);
-			tracker.virtConfig.calibrateUp.trigger = false;
-		}
-	}
-	else
-	{
-		float width = LineWidthRemaining() - ImGui::GetStyle().ItemSpacing.x - ImGui::GetFrameHeight();
-		if (ImGui::Button("Manually Align Up Direction", ImVec2(width,0)))
-		{
-			startedCalibrationTimeout = true;
-			calibrationTimeout = sclock::now() + std::chrono::seconds(3);
-		}
-		ImGui::SameLine();
-		if (CrossButton("ClearAlign"))
-		{
-			tracker.virtConfig.calibrateUp.clear = true;
-			ServerUpdateTrackerConfig(state, tracker);
-			tracker.virtConfig.calibrateUp.clear = false;
-		}
-		ImGui::SetItemTooltip("Clear any manually calibrated up direction.");
-	}
-}
-
 void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 {
 	// Dialogue independent from main view but related
@@ -689,73 +654,7 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 			ImGui::EndTooltip();
 		}
 
-		ImGui::BeginDisabled(!state.isStreaming);
-		static OptFrameNum orientationCollectionFrame = -1;
-		if (orientationCollectionFrame >= 0)
-		{
-			if (!state.isStreaming)
-				orientationCollectionFrame = -1; // Stopped streaming
-			else if (state.pipeline.frameNum < orientationCollectionFrame)
-				orientationCollectionFrame = -1; // Reset
-			else if (state.pipeline.frameNum - orientationCollectionFrame > 200)
-				orientationCollectionFrame = -1; // Lag / UI not active throughout
-			else if (state.pipeline.frameNum - orientationCollectionFrame > 100)
-			{ // Apply
-				auto frames = state.pipeline.record.frames.getView();
-				if (orientationCollectionFrame < frames.beginIndex() || orientationCollectionFrame+100 > frames.endIndex())
-					SignalErrorToUser("Frames are unexpectedly not available anymore!");
-				else
-				{
-					Matrix3<double> accum = Matrix3<double>::Zero();
-					int samples = 0;
-					for (auto frame = frames.pos(orientationCollectionFrame); frame.index() < frames.endIndex() && samples < 100; frame++)
-					{
-						for (auto &trackRecord : frame->get()->trackers)
-						{
-							if (trackRecord.result.isTracked())
-							{
-								accum += trackRecord.pose.filtered.rotation().cast<double>();
-								samples++;
-							}
-						}
-					}
-					if (samples < 80)
-					{
-						SignalErrorToUser("Only found %d tracked frames of tracker '%s'!\n"
-							"Ensure you are tracking, the tracker is well visible,\n"
-							"and you aren't dropping an excessive number of frames.");
-					}
-					else
-					{
-						// Average rotation (and ensure it really is a rotation matrix)
-						Eigen::Matrix3f restRot = (accum / samples).cast<float>();
-						auto svd = restRot.jacobiSvd<Eigen::ComputeFullU | Eigen::ComputeFullV>();
-						restRot = svd.matrixU() * svd.matrixV().transpose();
-
-						LOG(LTargetCalib, LInfo, "Adjusting target orientation of target '%s' to align with current pose!", tracker.label.c_str());
-						TargetCalibration3D calib = tracker.calib;
-						for (auto &mk : calib.markers)
-						{
-							mk.pos = restRot * mk.pos;
-							mk.nrm = restRot * mk.nrm;
-						}
-						calib.updateMarkers();
-						// Signal server to update calib
-						SignalTargetCalibUpdate(tracker.id, calib);
-						// Due to sudden change in calibration tracking will likely get lost, but hard to interfere
-					}
-				}
-				orientationCollectionFrame = -1;
-			}
-		}
-		if (ImGui::Button("Apply currently tracked orientation", SizeWidthFull()))
-		{
-			orientationCollectionFrame = state.pipeline.frameNum;
-		}
-		ImGui::SetItemTooltip("Place the tracker so that it is level with the floor.\n"
-			"This button will sample that orientation and apply it.\n"
-			"The forward axis is not clearly defined.");
-		ImGui::EndDisabled();
+		ApplyOrientationControl(state, tracker);
 
 		EndCollapsingRegion();
 	}
@@ -1129,6 +1028,151 @@ void InterfaceState::UpdateQuickTargetCalib()
 
 	ImGui::End();
 }
+
+
+/**
+ * Quick Actions For Trackers
+ */
+
+void InterfaceState::ManualUpCalibrationControl(ServerState &state, TrackerConfig &tracker)
+{ // Manual up vector alignment for virtual trackers
+	if (quickActions.type == ACTION_VIRT_CALIB_UP_VECTOR)
+	{
+		if (!state.isStreaming)
+			quickActions.type = ACTION_NONE; // Stopped streaming
+		else if (state.pipeline.frameNum < quickActions.startFrame)
+			quickActions.type = ACTION_NONE; // Restarted streaming
+		else if (sclock::now() > quickActions.startTime + std::chrono::seconds(4))
+			quickActions.type = ACTION_NONE; // Timeout, UI for that tracker was inactive
+	}
+
+	if (quickActions.type == ACTION_VIRT_CALIB_UP_VECTOR && quickActions.trackerID == tracker.id)
+	{ // Action currently active
+		auto startTime = quickActions.startTime + std::chrono::seconds(3);
+		ImGui::AlignTextToFramePadding();
+		ImGui::Text("Calibrating up direction in %.1f seconds...", dtS(sclock::now(), startTime));
+		if (sclock::now() > startTime)
+		{
+			quickActions.type = ACTION_NONE;
+			tracker.virtConfig.calibrateUp.trigger = true;
+			ServerUpdateTrackerConfig(state, tracker);
+			tracker.virtConfig.calibrateUp.trigger = false;
+		}
+		return;
+	}
+
+	float width = LineWidthRemaining() - ImGui::GetStyle().ItemSpacing.x - ImGui::GetFrameHeight();
+	ImGui::BeginDisabled(!state.isStreaming || quickActions.type != ACTION_NONE);
+	if (ImGui::Button("Manually Align Up Direction", ImVec2(width,0)))
+	{
+		quickActions.type = ACTION_VIRT_CALIB_UP_VECTOR;
+		quickActions.trackerID = tracker.id;
+		quickActions.startTime = sclock::now();
+		quickActions.startFrame = state.pipeline.frameNum;
+	}
+	ImGui::EndDisabled();
+
+	ImGui::SameLine();
+	if (CrossButton("ClearAlign"))
+	{
+		tracker.virtConfig.calibrateUp.clear = true;
+		ServerUpdateTrackerConfig(state, tracker);
+		tracker.virtConfig.calibrateUp.clear = false;
+	}
+	ImGui::SetItemTooltip("Clear any manually calibrated up direction.");
+}
+
+static bool ApplyOrientation(ServerState &state, TrackerConfig &tracker, FrameNum startFrame)
+{
+	auto frames = state.pipeline.record.frames.getView();
+	if (startFrame < frames.beginIndex() || startFrame+100 > frames.endIndex())
+	{ // Unexpected lack of frame data
+		SignalErrorToUser("Frames are unexpectedly not available anymore!");
+		return false;
+	}
+
+	Matrix3<double> accum = Matrix3<double>::Zero();
+	int samples = 0;
+	for (auto frame = frames.pos(startFrame); frame.index() < frames.endIndex() && samples < 100; frame++)
+	{
+		auto &trackers = frame->get()->trackers;
+		auto trackRecord = std::find_if(trackers.begin(), trackers.end(),
+			[&](auto &t){ return t.id == tracker.id; });
+		if (trackRecord == trackers.end() || !trackRecord->result.isTracked())
+			continue;
+		accum += trackRecord->pose.filtered.rotation().cast<double>();
+		samples++;
+	}
+	if (samples < 80)
+	{
+		SignalErrorToUser(asprintf_s("Only found %d tracked frames of tracker '%s'!\n"
+			"Ensure you are tracking, the tracker is well visible,\n"
+			"and you aren't dropping an excessive number of frames.",
+			samples, tracker.label.c_str()));
+		return false;
+	}
+
+	// Average rotation (and ensure it really is a rotation matrix)
+	Eigen::Matrix3f restRot = (accum / samples).cast<float>();
+	auto svd = restRot.jacobiSvd<Eigen::ComputeFullU | Eigen::ComputeFullV>();
+	restRot = svd.matrixU() * svd.matrixV().transpose();
+
+	LOG(LTargetCalib, LInfo, "Adjusting target orientation of tracker '%s' to align with current pose!", tracker.label.c_str());
+	TargetCalibration3D calib = tracker.calib;
+	for (auto &mk : calib.markers)
+	{
+		mk.pos = restRot * mk.pos;
+		mk.nrm = restRot * mk.nrm;
+	}
+	calib.updateMarkers();
+	// Signal server to update calib
+	SignalTargetCalibUpdate(tracker.id, calib);
+	// Due to sudden change in calibration tracking will likely get lost, but hard to interfere
+	return true;
+}
+
+void InterfaceState::ApplyOrientationControl(ServerState &state, TrackerConfig &tracker)
+{ // Apply tracked orientation to target calibration
+	if (quickActions.type == ACTION_TARGET_APPLY_ORIENTATION)
+	{
+		if (!state.isStreaming)
+			quickActions.type = ACTION_NONE; // Stopped streaming
+		else if (state.pipeline.frameNum < quickActions.startFrame)
+			quickActions.type = ACTION_NONE; // Restarted streaming
+		else if (state.pipeline.frameNum >= quickActions.startFrame + 200)
+			quickActions.type = ACTION_NONE; // Timeout, UI for that tracker was inactive
+	}
+
+	if (quickActions.type == ACTION_TARGET_APPLY_ORIENTATION && quickActions.trackerID == tracker.id)
+	{ // Action is active
+		ImGui::AlignTextToFramePadding();
+		ImGui::Text("Collecting tracked orientation samples...");
+		if (state.pipeline.frameNum >= quickActions.startFrame + 100)
+		{
+			quickActions.type = ACTION_NONE;
+			ApplyOrientation(state, tracker, quickActions.startFrame);
+		}
+		return;
+	}
+
+	ImGui::BeginDisabled(!state.isStreaming || quickActions.type != ACTION_NONE);
+	if (ImGui::Button("Apply current orientation", SizeWidthFull()))
+	{
+		quickActions.type = ACTION_TARGET_APPLY_ORIENTATION;
+		quickActions.trackerID = tracker.id;
+		quickActions.startTime = sclock::now();
+		quickActions.startFrame = state.pipeline.frameNum;
+	}
+	ImGui::EndDisabled();
+	ImGui::SetItemTooltip("Place the tracker so that it is level with the floor.\n"
+		"This button will sample that orientation and apply it.\n"
+		"The forward axis is not clearly defined.");
+}
+
+
+/**
+ * OBJ Import Flow
+ */
 
 const static float defaultMarkerFoV = 145, defaultMarkerSize = 6;
 struct MarkerParams

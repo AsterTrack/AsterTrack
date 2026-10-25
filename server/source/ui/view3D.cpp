@@ -410,7 +410,8 @@ void InterfaceState::Update3DViewUI(InterfaceWindow &window)
 			EndSection();
 		}
 
-		if (visState.markers.selectedIDs.size() > 3)
+		bool delayedQuickCalib = quickActions.type == ACTION_START_QUICK_CALIB_SELECTION || quickActions.type == ACTION_START_QUICK_CALIB_CLUSTER;
+		if (visState.markers.selectedIDs.size() > 3 || (visState.markers.selectedIDs.size() > 0 && delayedQuickCalib))
 		{
 			auto getSelectedRadius = [&]()
 			{
@@ -432,19 +433,64 @@ void InterfaceState::Update3DViewUI(InterfaceWindow &window)
 				}
 				return std::sqrt(maxMinDist);
 			};
+			static float selectedRadius;
+
+			const char* delayIcons[] = { ICON_LA_HOURGLASS_START, ICON_LA_HOURGLASS_HALF, ICON_LA_HOURGLASS_END, ICON_LA_HOURGLASS };
+
+			int selProgress = 3, clusterProgress = 3;
+			if (quickActions.type == ACTION_START_QUICK_CALIB_SELECTION)
+			{
+				selProgress = std::min(3, (int)std::floor(dtS(quickActions.startTime, sclock::now())));
+				if (selProgress >= 3)
+				{
+					quickActions.type = ACTION_NONE;
+					StartQuickTargetCalib();
+				}
+			}
+			else if (quickActions.type == ACTION_START_QUICK_CALIB_CLUSTER)
+			{
+				clusterProgress = std::min(3, (int)std::floor(dtS(quickActions.startTime, sclock::now())));
+				if (clusterProgress >= 3)
+				{
+					quickActions.type = ACTION_NONE;
+					StartQuickTargetCalib(selectedRadius * 1.5f);
+				}
+			}
 
 			float width = sidePanelWidth - ImGui::GetStyle().WindowPadding.x*2;
+			width -= ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x;
 
+			ImGui::BeginDisabled(quickCalibTargetID != 0 || quickActions.type != ACTION_NONE);
 			if (ImGui::Button("Target from Selected", ImVec2(width, 0)))
 			{
 				StartQuickTargetCalib();
 			}
 			ImGui::SetItemTooltip("Create new target from selected markers.");
+			ImGui::SameLine();
+			if (IconButton(delayIcons[selProgress], "sel"))
+			{
+				quickActions.type = ACTION_START_QUICK_CALIB_SELECTION;
+				quickActions.startTime = sclock::now();
+			}
+			ImGui::SetItemTooltip("Delay action by 3 seconds to move target into position.");
 			if (ImGui::Button("Target from Cluster", ImVec2(width, 0)))
 			{
 				StartQuickTargetCalib(getSelectedRadius() * 1.5f);
 			}
 			ImGui::SetItemTooltip("Create new target from selected markers and those immediately around them.");
+			ImGui::SameLine();
+			if (IconButton(delayIcons[clusterProgress], "cluster"))
+			{
+				selectedRadius = getSelectedRadius();
+				quickActions.type = ACTION_START_QUICK_CALIB_CLUSTER;
+				quickActions.startTime = sclock::now();
+			}
+			ImGui::SetItemTooltip("Delay action by 3 seconds to move target into position.");
+			ImGui::EndDisabled();
+		}
+		else if (delayedQuickCalib)
+		{ // Lost selected markers before delay finished
+			quickActions.type = ACTION_NONE;
 		}
 
 		sidePanelWidth = ImGui::GetWindowWidth();

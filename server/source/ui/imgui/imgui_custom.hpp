@@ -182,25 +182,29 @@ static inline void EndViewToolbar()
 	ImGui::PopStyleVar(4);
 }
 
-static inline bool IconButton(const char *iconLabel)
+static inline bool IconButton(const char *iconLabel, const char *strID = nullptr)
 {
+	if (strID) ImGui::PushID(strID);
 	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.y, ImGui::GetStyle().FramePadding.y));
 	bool pressed = ImGui::Button(iconLabel, SizeFrame());
 	ImGui::PopStyleVar();
+	if (strID) ImGui::PopID();
 	return pressed;
 }
 
-static inline bool InlineIconButton(const char *iconLabel)
+static inline bool InlineIconButton(const char *iconLabel, const char *strID = nullptr)
 {
+	if (strID) ImGui::PushID(strID);
 	auto &style = ImGui::GetStyle();
 	ImVec2 touchPadding = style.TouchExtraPadding;
 	style.TouchExtraPadding = ImVec2(touchPadding.x + style.FramePadding.x, touchPadding.y + style.FramePadding.y);
 	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0, 0));
 	ImGui::PushStyleColor(ImGuiCol_Button, ImGuiCol_FrameBg);
 	bool pressed = ImGui::Button(iconLabel, SizeFrame());
+	style.TouchExtraPadding = touchPadding;
 	ImGui::PopStyleColor();
 	ImGui::PopStyleVar();
-	style.TouchExtraPadding = touchPadding;
+	if (strID) ImGui::PopID();
 	return pressed;
 }
 

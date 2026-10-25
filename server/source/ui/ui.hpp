@@ -494,6 +494,22 @@ struct InterfaceState
 	int quickCalibTargetID = 0;
 	bool autoOptTarget = true;
 
+	enum ActionType
+	{
+		ACTION_NONE = 0,
+		ACTION_START_QUICK_CALIB_SELECTION,
+		ACTION_START_QUICK_CALIB_CLUSTER,
+		ACTION_VIRT_CALIB_UP_VECTOR,
+		ACTION_TARGET_APPLY_ORIENTATION,
+	};
+	struct
+	{ // Quick Actions on Trackers
+		ActionType type = ACTION_NONE;
+		int trackerID;
+		FrameNum startFrame;
+		TimePoint_t startTime;
+	} quickActions;
+
 	// Log state
 	BlockedQueue<LogEntry, 16384>::View<true> lastLogView;
 	BlockedQueue<LogEntry, 16384> logsFilteredBacklog;
@@ -562,6 +578,7 @@ struct InterfaceState
 		void StartQuickTargetCalib(float expandRadius = 0.0f);
 		void UpdateQuickTargetCalib();
 		void ManualUpCalibrationControl(ServerState &state, TrackerConfig &tracker);
+		void ApplyOrientationControl(ServerState &state, TrackerConfig &tracker);
 	void UpdateIntegrations(InterfaceWindow &window);
 
 	void UpdateDevices(InterfaceWindow &window);

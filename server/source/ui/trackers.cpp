@@ -656,6 +656,8 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 
 		ApplyOrientationControl(state, tracker);
 
+		ForwardAlignmentControl(state, tracker);
+
 		EndCollapsingRegion();
 	}
 
@@ -1162,6 +1164,133 @@ void InterfaceState::ApplyOrientationControl(ServerState &state, TrackerConfig &
 		quickActions.trackerID = tracker.id;
 		quickActions.startTime = sclock::now();
 		quickActions.startFrame = state.pipeline.frameNum;
+	}
+	ImGui::EndDisabled();
+	ImGui::SetItemTooltip("Place the tracker so that it is level with the floor.\n"
+		"This button will sample that orientation and apply it.\n"
+		"The forward axis is not clearly defined.");
+}
+
+static bool AlignForwardMovement(ServerState &state, TrackerConfig &tracker, FrameNum startFrame)
+{
+	auto frames = state.pipeline.record.frames.getView();
+	if (startFrame < frames.beginIndex() || state.pipeline.frameNum >= frames.endIndex())
+	{ // Unexpected lack of frame data
+		SignalErrorToUser("Frames are unexpectedly not available anymore!");
+		return false;
+	}
+	auto first = frames.pos(startFrame), last = frames.pos(state.pipeline.frameNum);
+	Eigen::Vector3f firstPos, lastPos;
+	Eigen::Matrix3f firstRot, lastRot;
+
+	bool allTracked = true;
+	for (auto frame = first; frame != last; frame++)
+	{
+		auto &trackers = frame->get()->trackers;
+		auto trackRecord = std::find_if(trackers.begin(), trackers.end(),
+			[&](auto &t){ return t.id == tracker.id; });
+		if (trackRecord == trackers.end() || !trackRecord->result.isTracked())
+		{
+			allTracked = false;
+			continue;
+		}
+		if (frame.index() == startFrame)
+		{
+			firstPos = trackRecord->pose.filtered.translation();
+			firstRot = trackRecord->pose.filtered.rotation();
+		}
+		else
+		{
+			lastPos = trackRecord->pose.filtered.translation();
+			lastRot = trackRecord->pose.filtered.rotation();
+		}
+	}
+	if (!allTracked)
+	{
+		SignalErrorToUser(asprintf_s("Tracker '%s' wasn't fully tracked during movement!\n"
+			"Please ensure the tracker is well visible and retry.",
+			tracker.label.c_str()));
+		return false;
+	}
+
+	// TODO: Detect and average wait at first and last position
+	// Stop using time to determine start and end, use detection of movement
+	// Then take more accurate measurement of first and last by averaging periods of no movement
+
+	Eigen::Vector3f forwardMovement = lastPos - firstPos;
+	//forwardMovement.z() = 0; // Disregard any vertical movement, that can be calibrated another way
+
+	// Average rotation (and ensure it really is a rotation matrix)
+	Eigen::Matrix3f forwardRot = (firstRot + lastRot) / 2;
+	auto svd = forwardRot.jacobiSvd<Eigen::ComputeFullU | Eigen::ComputeFullV>();
+	forwardRot = svd.matrixU() * svd.matrixV().transpose();
+
+	// Bring movement direction into tracker space
+	Eigen::Vector3f newForwardAxis = forwardRot.transpose() * forwardMovement;
+
+	// Original forward axis to modify
+	Eigen::Vector3f forwardAxis = Eigen::Vector3f::UnitY();
+
+	// Correction from observed to desired forward axis
+	Eigen::Quaternionf corrRot = Eigen::Quaternionf::FromTwoVectors(newForwardAxis, forwardAxis);
+
+	LOG(LTargetCalib, LInfo, "Adjusting target orientation of tracker '%s' to align with forward axis given by movement!", tracker.label.c_str());
+	TargetCalibration3D calib = tracker.calib;
+	for (auto &mk : calib.markers)
+	{
+		mk.pos = corrRot * mk.pos;
+		mk.nrm = corrRot * mk.nrm;
+	}
+	calib.updateMarkers();
+	// Signal server to update calib
+	SignalTargetCalibUpdate(tracker.id, calib);
+	// Due to sudden change in calibration tracking will likely get lost, but hard to interfere
+	return true;
+}
+
+void InterfaceState::ForwardAlignmentControl(ServerState &state, TrackerConfig &tracker)
+{ // Align forward axis of target calibration to forward movement
+	if (quickActions.type == ACTION_TARGET_FORWARD_ALIGNMENT)
+	{
+		if (!state.isStreaming)
+			quickActions.type = ACTION_NONE; // Stopped streaming
+		else if (dtS(quickActions.startTime, sclock::now()) > 10)
+			quickActions.type = ACTION_NONE; // Timeout
+		else if (quickActions.startFrame != 0)
+		{ // Already started collection
+			if (state.pipeline.frameNum < quickActions.startFrame)
+				quickActions.type = ACTION_NONE; // Restarted streaming
+		}
+	}
+	if (quickActions.type == ACTION_TARGET_FORWARD_ALIGNMENT && quickActions.trackerID == tracker.id)
+	{ // Action is active
+		auto startTime = quickActions.startTime + std::chrono::seconds(3);
+		auto endTime = quickActions.startTime + std::chrono::seconds(6);
+		ImGui::AlignTextToFramePadding();
+		if (sclock::now() < startTime)
+			ImGui::Text("Start forward movement in %.1f seconds...", dtS(sclock::now(), startTime));
+		else
+		{
+			ImGui::Text("Stop forward movement in %.1f seconds...", dtS(sclock::now(), endTime));
+			if (quickActions.startFrame == 0)
+				quickActions.startFrame = state.pipeline.frameNum;
+
+			if (sclock::now() > endTime)
+			{
+				quickActions.type = ACTION_NONE;
+				AlignForwardMovement(state, tracker, quickActions.startFrame);
+			}
+		}
+		return;
+	}
+
+	ImGui::BeginDisabled(!state.isStreaming || quickActions.type != ACTION_NONE);
+	if (ImGui::Button("Align with forward movement", SizeWidthFull()))
+	{
+		quickActions.type = ACTION_TARGET_FORWARD_ALIGNMENT;
+		quickActions.trackerID = tracker.id;
+		quickActions.startTime = sclock::now();
+		quickActions.startFrame = 0;
 	}
 	ImGui::EndDisabled();
 	ImGui::SetItemTooltip("Place the tracker so that it is level with the floor.\n"

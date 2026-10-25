@@ -501,6 +501,7 @@ struct InterfaceState
 		ACTION_START_QUICK_CALIB_CLUSTER,
 		ACTION_VIRT_CALIB_UP_VECTOR,
 		ACTION_TARGET_APPLY_ORIENTATION,
+		ACTION_TARGET_FORWARD_ALIGNMENT,
 	};
 	struct
 	{ // Quick Actions on Trackers
@@ -579,6 +580,7 @@ struct InterfaceState
 		void UpdateQuickTargetCalib();
 		void ManualUpCalibrationControl(ServerState &state, TrackerConfig &tracker);
 		void ApplyOrientationControl(ServerState &state, TrackerConfig &tracker);
+		void ForwardAlignmentControl(ServerState &state, TrackerConfig &tracker);
 	void UpdateIntegrations(InterfaceWindow &window);
 
 	void UpdateDevices(InterfaceWindow &window);

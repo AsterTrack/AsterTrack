@@ -141,7 +141,7 @@ void createPointNetwork(const std::vector<MarkerObservation> &points3D, const st
 void detectTarget3D(const TargetCalibration3D &target3D,
 	const std::vector<MarkerObservation> &points3D, const std::vector<int> &indices,
 	std::vector<TargetCandidate3D> &candidates,
-	float sigmaError, float poseSigmaError, bool quickAssign)
+	Detection3DConfig config)
 {
 	ScopedLogCategory scopedLogCategory(LDetection3D);
 
@@ -290,13 +290,14 @@ void detectTarget3D(const TargetCalibration3D &target3D,
 						{
 							int trPt = candidate.points[o];
 							float distSq = (points3D[trPt].pos-com).squaredNorm();
-							poseErrorSqNew += distSq / (points3D[trPt].uncertainty3D*points3D[trPt].uncertainty3D);
-							poseErrorSqOld += points3D[trPt].uncertainty3D*points3D[trPt].uncertainty3D / distSq;
+							float uncert = points3D[trPt].uncertainty3D + config.markerUncertainty;
+							poseErrorSqNew += distSq / (uncert*uncert);
+							poseErrorSqOld += uncert*uncert / distSq;
 						}
 						poseErrorSqNew = 1.0f / poseErrorSqNew;
 						poseErrorSqOld = poseErrorSqOld/candidate.points.size();
 
-						float poseErrorSq = poseErrorSqNew * poseSigmaError*poseSigmaError;
+						float poseErrorSq = poseErrorSqNew * config.poseSigmaError*config.poseSigmaError;
 						if (poseErrorSqNew > 0.03*0.03)
 						//if (poseErrorSqOld > 0.25*0.25)
 						{ // Error too high, even if this is a valid candidate
@@ -321,7 +322,7 @@ void detectTarget3D(const TargetCalibration3D &target3D,
 							if (trPtAssigned[j]) continue;
 							if (candidate.pointMap[j] >= 0) continue;
 							Eigen::Vector3f estMkPos = invTransform * points3D[j].pos;
-							float ptError = sigmaError * points3D[j].uncertainty3D;
+							float ptError = config.sigmaError * points3D[j].uncertainty3D + config.markerUncertainty;
 							//float distFromCoM = (points3D[j].pos - com).norm();
 							//float errorLimit = ptError + poseError * distFromCoM;
 							float distFromCoMSq = (points3D[j].pos - com).squaredNorm();
@@ -352,7 +353,7 @@ void detectTarget3D(const TargetCalibration3D &target3D,
 							}
 						}
 
-						if (candidate.points.size() > 4 && quickAssign)
+						if (candidate.points.size() > 4 && config.quickAssign)
 						{ // Candidate is almost certain, mark points as assigned
 							for (int o = 0; o < candidate.points.size(); o++)
 								trPtAssigned[candidate.points[o]] = true;
@@ -411,7 +412,7 @@ void detectTarget3D(const TargetCalibration3D &target3D,
 			// trRelBase is a relation in the triangulated point cloud which has not been used as a base before
 
 			// Find potential matches for the base using the marker lookup table with distance within the error range
-			float baseError = sigmaError * (points3D[trRelBase.pt1].uncertainty3D + points3D[trRelBase.pt2].uncertainty3D);
+			float baseError = config.sigmaError * (points3D[trRelBase.pt1].uncertainty3D + points3D[trRelBase.pt2].uncertainty3D) + config.markerUncertainty*2;
 			auto mkRelBaseRange = std::equal_range(target3D.relationDist.begin(), target3D.relationDist.end(), 
 													trRelBase.distance, ErrorRangeComp(baseError));
 			LOGC(LTrace, "BASE (%d - %d) of length %f += %f: %d potential matches in marker!\n", trRelBase.pt1, trRelBase.pt2, 
@@ -433,7 +434,7 @@ void detectTarget3D(const TargetCalibration3D &target3D,
 				// Now we have a set of three points around joint point trRelBase->pt1 which have not been handled before
 				assert(trRelBase.pt1 == trRelArm.pt1);
 
-				float armError = sigmaError * (points3D[trRelArm.pt1].uncertainty3D + points3D[trRelArm.pt2].uncertainty3D);
+				float armError = config.sigmaError * (points3D[trRelArm.pt1].uncertainty3D + points3D[trRelArm.pt2].uncertainty3D) + config.markerUncertainty*2;
 				LOGC(LTrace, "_ - Tr Arm Relation (%d - %d) with length %f += %f!\n", trRelArm.pt1, trRelArm.pt2, trRelArm.distance, armError);
 
 				LOGC(LTrace, "  -- Checking candidate Base (%d,%d)[%d] with joint arm (%d,%d)[%d]\n", 
@@ -461,7 +462,7 @@ void detectTarget3D(const TargetCalibration3D &target3D,
 				// Now we have a set of three points around joint point trRelBase->pt2 which have not been handled before
 				assert(trRelBase.pt2 == trRelArm.pt1);
 
-				float armError = sigmaError * (points3D[trRelArm.pt1].uncertainty3D + points3D[trRelArm.pt2].uncertainty3D);
+				float armError = config.sigmaError * (points3D[trRelArm.pt1].uncertainty3D + points3D[trRelArm.pt2].uncertainty3D) + config.markerUncertainty*2;
 				LOGC(LTrace, "_ - Tr Arm Relation (%d - %d) with length %f += %f!\n", trRelArm.pt1, trRelArm.pt2, trRelArm.distance, armError);
 
 				LOGC(LTrace, "  -- Checking candidate Base (%d,%d)[%d] with joint arm (%d,%d)[%d]\n", 
@@ -485,10 +486,10 @@ void detectTarget3D(const TargetCalibration3D &target3D,
  */
 TargetCandidate3D detectTarget3D(const TargetCalibration3D &target3D,
 	const std::vector<MarkerObservation> &points3D, const std::vector<int> &indices,
-	float sigmaError, float poseSigmaError, bool quickAssign)
+	Detection3DConfig config)
 {
 	std::vector<TargetCandidate3D> candidates;
-	detectTarget3D(target3D, points3D, indices, candidates, sigmaError, poseSigmaError, quickAssign);
+	detectTarget3D(target3D, points3D, indices, candidates, config);
 
 	std::tuple<int,int> bestCand = getBestTargetCandidate(target3D, points3D, candidates);
 	int index = std::get<0>(bestCand);
@@ -504,10 +505,10 @@ TargetCandidate3D detectTarget3D(const TargetCalibration3D &target3D,
 void detectTarget3D(const TargetCalibration3D &target3D,
 	const std::vector<MarkerObservation> &points3D, const std::vector<int> &indices, 
 	std::vector<Eigen::Isometry3f> &poses3D, std::vector<std::pair<float,int>> &posesMSE,
-	float sigmaError, float poseSigmaError, bool quickAssign)
+	Detection3DConfig config)
 {
 	std::vector<TargetCandidate3D> candidates;
-	detectTarget3D(target3D, points3D, indices, candidates, sigmaError, poseSigmaError, quickAssign);
+	detectTarget3D(target3D, points3D, indices, candidates, config);
 
 	// Calculate MSE of candidates and register
 	poses3D.reserve(poses3D.size() + candidates.size());

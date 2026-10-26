@@ -733,6 +733,10 @@ static std::optional<ErrorMessage> parseTrackerConfigurationLegacy(std::filesyst
 				tracker.detectionConfig.probe2D = jsDetect["probe2D"].get<bool>();
 			if (jsDetect.contains("probeCount") && jsDetect["probeCount"].is_number_unsigned())
 				tracker.detectionConfig.probeCount = jsDetect["probeCount"].get<int>();
+			if (jsDetect.contains("matchTolerance") && jsDetect["matchTolerance"].is_number_float())
+				tracker.detectionConfig.matchTolerance = jsDetect["matchTolerance"].get<float>();
+			if (jsDetect.contains("matchUncertainty") && jsDetect["matchUncertainty"].is_number_float())
+				tracker.detectionConfig.matchUncertainty = jsDetect["matchUncertainty"].get<float>();
 		}
 	}
 	else if (tracker.type == TrackerConfig::TRACKER_MARKER)
@@ -928,6 +932,8 @@ static std::optional<ErrorMessage> writeTrackerConfiguration(json &jsTracker, co
 		jsDetect["search2D"] = tracker.detectionConfig.search2D;
 		jsDetect["probe2D"] = tracker.detectionConfig.probe2D;
 		jsDetect["probeCount"] = tracker.detectionConfig.probeCount;
+		jsDetect["matchTolerance"] = tracker.detectionConfig.matchTolerance;
+		jsDetect["matchUncertainty"] = tracker.detectionConfig.matchUncertainty;
 	}
 	else if (tracker.type == TrackerConfig::TRACKER_MARKER)
 	{

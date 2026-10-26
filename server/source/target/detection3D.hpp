@@ -48,6 +48,14 @@ struct TargetCandidate3D
 	float MSE = NAN;
 };
 
+struct Detection3DConfig
+{
+	float sigmaError = 3;
+	float poseSigmaError = 3;
+	bool quickAssign = true;
+	float markerUncertainty = 0.0f;
+};
+
 
 /* Functions */
 
@@ -73,7 +81,7 @@ std::tuple<int,int> getBestTargetCandidate(const TargetCalibration3D &target3D,
 void detectTarget3D(const TargetCalibration3D &target3D,
 	const std::vector<MarkerObservation> &points3D, const std::vector<int> &indices,
 	std::vector<TargetCandidate3D> &candidates,
-	float sigmaError = 3, float poseSigmaError = 6, bool quickAssign = true);
+	Detection3DConfig config = Detection3DConfig());
 
 /**
  * Detect a marker in the triangulated 3D Point cloud
@@ -81,7 +89,7 @@ void detectTarget3D(const TargetCalibration3D &target3D,
  */
 TargetCandidate3D detectTarget3D(const TargetCalibration3D &target3D,
 	const std::vector<MarkerObservation> &points3D, const std::vector<int> &indices,
-	float sigmaError = 3, float poseSigmaError = 6, bool quickAssign = true);
+	Detection3DConfig config = Detection3DConfig());
 
 /**
  * Detect a marker in the triangulated 3D Point cloud
@@ -90,6 +98,6 @@ TargetCandidate3D detectTarget3D(const TargetCalibration3D &target3D,
 void detectTarget3D(const TargetCalibration3D &target3D,
 	const std::vector<MarkerObservation> &points3D, const std::vector<int> &indices,
 	std::vector<Eigen::Isometry3f> &poses3D, std::vector<std::pair<float,int>> &posesMSE,
-	float sigmaError = 3, float poseSigmaError = 6, bool quickAssign = true);
+	Detection3DConfig config = Detection3DConfig());
 
 #endif // TARGET_DETECTION_3D_H

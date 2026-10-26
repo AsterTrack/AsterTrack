@@ -111,8 +111,9 @@ void StartSimulation(ServerState &state)
 			std::iota(indices.begin(), indices.end(), 0);
 
 			// Detect match using calibrated target
+			auto &params = state.pipeline.targetCalib.params.assembly;
 			auto cand = detectTarget3D(existingCalib->calib, markers, indices,
-				state.pipeline.params.detect.tri.sigmaError, state.pipeline.params.detect.tri.poseSigmaError, false);
+				Detection3DConfig(params.alignPointSigma, params.alignPoseSigma, false));
 			if (cand.points.size() > 0)
 			{ // Read out offset transform and correct for it to get accurate error calculations
 				for (auto &marker : existingCalib->calib.markers)

@@ -642,7 +642,8 @@ static int findTargetAlignmentCandidates(const TargetCalibration3D &baseCalib, c
 
 	// Match markers between the two targets
 	candidates.clear();
-	detectTarget3D(baseCalib, markers, indices, candidates, params.alignPointSigma, params.alignPoseSigma, false);
+	detectTarget3D(baseCalib, markers, indices, candidates,
+		Detection3DConfig(params.alignPointSigma, params.alignPoseSigma, false));
 
 	std::tuple<int,int> bestCand = getBestTargetCandidate(baseCalib, markers, candidates);
 	return std::get<0>(bestCand);

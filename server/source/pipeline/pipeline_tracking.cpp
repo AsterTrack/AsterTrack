@@ -1189,9 +1189,14 @@ void UpdateTrackingPipeline(PipelineState &pipeline, std::vector<CameraPipeline*
 			TimePoint_t start = sclock::now();
 
 			// Detect target in remaining 3D point cloud
+			Detection3DConfig config(
+				detect.tri.sigmaError * dormantIt->target.detectionConfig.matchTolerance,
+				detect.tri.poseSigmaError * dormantIt->target.detectionConfig.matchTolerance,
+				detect.tri.quickAssignTargetMatches,
+				dormantIt->target.detectionConfig.matchUncertainty
+			);
 			TargetCandidate3D candidate = detectTarget3D(dormant.target.calib,
-				frame->markers3D, remainingPoints3D,
-				detect.tri.sigmaError, detect.tri.poseSigmaError, detect.tri.quickAssignTargetMatches);
+				frame->markers3D, remainingPoints3D, config);
 
 			float maxError = dormantIt->target.detectionConfig.matchUncertainty + detect.tri.maxErrorRMSE * dormantIt->target.detectionConfig.matchTolerance;
 			bool acceptCandidate = candidate.points.size() >= minPtCnt && candidate.MSE < maxError*maxError;

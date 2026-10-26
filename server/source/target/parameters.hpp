@@ -152,7 +152,9 @@ struct TargetDetectionConfig
 	bool probe2D = true; // Slower, should work on all targets
 
 	// Critical parameters that may be tuned per target:
-	int probeCount = 1000;
+	int probeCount = 1000; // Rotation sample count for probe2D
+	float matchTolerance = 1.0f; // Additional tolerance for match3D as factor
+	float matchUncertainty = 0.0f; // Additional uncertainty for match3D in m
 };
 
 struct TargetDetectionParameters

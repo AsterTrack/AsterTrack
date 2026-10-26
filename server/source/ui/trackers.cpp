@@ -669,13 +669,20 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 		changed |= BooleanProperty("3D Matching with Triangulations", &tracker.detectionConfig.match3D, &defaultConfig.match3D);
 		ImGui::SetItemTooltip("Quick 3D detection, but may not work on targets with primarily flat markers");
 
+		ImGui::BeginDisabled(!tracker.detectionConfig.match3D);
+		changed |= ScalarProperty<float>("Match Tolerance", "x", &tracker.detectionConfig.matchTolerance, &defaultConfig.matchTolerance, 0, 100, 0.1f);
+		ImGui::SetItemTooltip("A factor to modify the tolerance for match3D. Useful for semi-rigid targets.");
+		changed |= ScalarProperty<float>("Marker Uncertainty", "mm", &tracker.detectionConfig.matchUncertainty, &defaultConfig.matchUncertainty, 0, 100, 0.1f, 1000);
+		ImGui::SetItemTooltip("Additional uncertainty for markers in match3D. Useful for semi-rigid targets.");
+		ImGui::EndDisabled();
+
 		changed |= BooleanProperty("2D Brute-Force Searching", &tracker.detectionConfig.search2D, &defaultConfig.search2D);
 		ImGui::SetItemTooltip("Somewhat slow 2D search, may not work on targets with few markers visible at once");
 
 		changed |= BooleanProperty("2D Brute-Force Probing", &tracker.detectionConfig.probe2D, &defaultConfig.probe2D);
 		ImGui::SetItemTooltip("2D probing which should work well on all targets, but slower than 2D searching like-for-like\nTune probe number to get optimal speed/detection ratio for each target.");
 
-		ImGui::BeginDisabled(!tracker.detectionConfig.probe2D && !tracker.detectionConfig.probe2D);
+		ImGui::BeginDisabled(!tracker.detectionConfig.probe2D);
 		changed |= ScalarProperty<int>("Probe Count", "", &tracker.detectionConfig.probeCount, &defaultConfig.probeCount, 10, 10000);
 		ImGui::SetItemTooltip("Determines the number of rotations probed. A higher number increases processing time, but also increases reliability of detection - up until a point.");
 		ImGui::EndDisabled();
@@ -1534,7 +1541,8 @@ static void HandleObjImportObj(ImGuiID popup)
 				std::iota(indices.begin(), indices.end(), 0);
 
 				// Match markers between the two targets
-				auto match = detectTarget3D(target, markers, indices, params.alignPointSigma, params.alignPoseSigma, false);
+				auto match = detectTarget3D(target, markers, indices,
+					Detection3DConfig(params.alignPointSigma, params.alignPoseSigma, false));
 
 				// Copy marker parameters for matched markers
 				for (int m = 0; m < match.pointMap.size(); m++)

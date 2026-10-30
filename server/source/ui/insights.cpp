@@ -2103,6 +2103,7 @@ static bool ShowTimingPanel()
 
 			for (auto &imu : imuProvider->devices)
 			{
+				if (!imu) continue; // Unassigned IMU
 				if (imu->id.driver == IMU_DRIVER_NONE) continue; // Not an IMUDevice
 				IMUDevice &device = *(IMUDevice*)imu.get();
 				bool supported = (timeType == TimeType::TimeSync && device.timingRecord.supportsTimeSync)

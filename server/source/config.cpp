@@ -112,28 +112,20 @@ CameraID parseCameraID(json &jsID)
 	return ID;
 }
 
-int findHighestFileEnumeration(const char* path, const char* nameFormat, const char *extension, bool allowTrailingString)
+int findHighestFileEnumeration(const char* path, const char* nameFormat, const char *extension)
 {
 	if (!std::filesystem::exists(std::filesystem::path(path))) return -1;
 	int maxNum = -1;
-	// Test both for exact match of filename and only beginning
 	// Need %n at the end to check for full match even past %d
-	// And thus need two checks since %*s apparently doesn't match a zero-length string
 	std::string format_exact = std::string(nameFormat) + "%n";
-	std::string format_partial = std::string(nameFormat) + "%*s%n";
 	for (const auto &file : std::filesystem::directory_iterator(path))
 	{
 		if (file.path().extension().compare(extension) != 0) continue;
 		const std::string &str = file.path().stem().string();
-		int read, num, end;
+		int read, num, end = -1;
 		read = std::sscanf(str.c_str(), format_exact.c_str(), &num, &end);
-		if (read != 1 || end != str.size())
-		{ // Check if there's just a string after the nameFormat
-			if (allowTrailingString)
-				read = std::sscanf(str.c_str(), format_partial.c_str(), &num, &end);
-			if (read != 1 || end != str.size())
-				continue;
-		}
+		if (read != 1 || end < 0)
+			continue; // did not match
 		maxNum = std::max(maxNum, num);
 	}
 	return maxNum;
@@ -1310,7 +1302,7 @@ std::optional<ErrorMessage> parseRecording(const std::string &path, std::vector<
 	return std::nullopt;
 }
 
-std::optional<ErrorMessage> saveRecording(const std::string &path, const std::vector<CameraConfigRecord> &cameras, const TrackingRecord &record, std::size_t begin, std::size_t end)
+std::optional<ErrorMessage> saveRecording(const std::string &path, const std::string &images, const std::vector<CameraConfigRecord> &cameras, const TrackingRecord &record, std::size_t begin, std::size_t end)
 {
 	// Check frame range
 	auto frames = record.frames.getView(); 
@@ -1324,7 +1316,7 @@ std::optional<ErrorMessage> saveRecording(const std::string &path, const std::ve
 	auto frameEnd = std::next(frameBack);
 	if (frameBegin >= frameEnd) return "Failed to write recording with non-existant frame range!";
 
-	std::filesystem::path imgFolder = std::filesystem::path(path).replace_extension();
+	std::filesystem::path imgFolder = std::filesystem::path(images);
 
 	json file;
 

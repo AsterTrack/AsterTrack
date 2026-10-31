@@ -55,9 +55,12 @@ private:
 public:
 	int m_start;
 	int frameCount, markerCount, sampleCount;
+	TimePoint_t created;
 
 	bool needsUpdate(const VisTargetLock &visTarget)
 	{
+		if (dtMS(created, sclock::now()) < 50)
+			return false; // Updating is expensive, limit to 20Hz or even lower
 		return tgtPtr != (intptr_t)visTarget.obs || sampleCount != visTarget.obs->totalSamples
 			|| frameCount != visTarget.obs->frames.size() || markerCount != visTarget.obs->markers.size();
 		//	|| state != (m_view->calibrated? m_view->calibration->contextualRLock()->numSteps : -1);
@@ -123,6 +126,8 @@ public:
 			}
 			f++;
 		}
+
+		created = sclock::now();
 
 		drawSequenceBars = false;
 	}

@@ -458,6 +458,11 @@ void InterfaceState::UpdateControl(InterfaceWindow &window)
 					ImGui::BeginDisabled(true);
 					ImGui::InputText("##Path", &section.path, ImGuiInputTextFlags_ElideLeft);
 					ImGui::EndDisabled();
+					if (ImGui::BeginItemTooltip())
+					{
+						ImGui::TextUnformatted(section.path.c_str());
+						ImGui::EndTooltip();
+					}
 				}
 
 				ImGui::TableNextColumn();
@@ -471,6 +476,7 @@ void InterfaceState::UpdateControl(InterfaceWindow &window)
 						// Find path
 						section.index = findHighestFileEnumeration(recordingsFolder.c_str(), "%d_capture", ".json")+1;
 						section.path = recordingsFolder + asprintf_s("/%d_capture%s.json", section.index, section.name.empty()? "" : ("_" + section.name).c_str());
+						section.images = recordingsFolder + asprintf_s("/%d_capture", section.index);
 						// Occupy path now to prevent next save from using same path
 						touchFile(section.path);
 						// Perform write in a separate thread to prevent blocking UI
@@ -503,7 +509,7 @@ void InterfaceState::UpdateControl(InterfaceWindow &window)
 								}
 							}
 							// Write to path
-							auto error = saveRecording(section.path, cameras, pipeline.record, section.begin, section.end);
+							auto error = saveRecording(section.path, section.images, cameras, pipeline.record, section.begin, section.end);
 							if (error)
 							{
 								SignalErrorToUser(error.value());

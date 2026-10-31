@@ -837,7 +837,7 @@ void UpdateTrackingPipeline(PipelineState &pipeline, std::vector<CameraPipeline*
 			TimePoint_t start = sclock::now();
 			tracker.result = processVirtualTracker(tracker.filter, tracker.virt, tracker.obs, subtrackers, frame->time, frame->num, pipeline.params.virt);
 			float procTimeMS = dtMS(start, sclock::now());
-			if (tracker.result.isTracked())
+			if (tracker.result.isTracked() || tracker.result.isDetected())
 			{
 				TrackerRecord record(tracker.id, tracker.result, procTimeMS);
 				record.pose = tracker.obs.pose;
@@ -847,7 +847,7 @@ void UpdateTrackingPipeline(PipelineState &pipeline, std::vector<CameraPipeline*
 				record.virtualError = tracker.virt.error;
 				enterTrackerRecord(frame, std::move(record));
 
-				if (!prevRes.isTracked())
+				if (!prevRes.isTracked() && !prevRes.isDetected())
 					SignalTrackerDetected(tracker.id);
 			}
 		}
@@ -1166,7 +1166,7 @@ void UpdateTrackingPipeline(PipelineState &pipeline, std::vector<CameraPipeline*
 
 	const auto &detect = pipeline.params.detect;
 
-	if (trackTargets && frame->markers3D.size() >= detect.tri.minPointCount && !detect.suspendDetections)
+	if (trackTargets && !detect.suspendDetections)
 	{ // Target detection in 3D point cloud
 
 		auto dormantIt = pipeline.tracking.dormantTargets.begin();
@@ -1178,6 +1178,12 @@ void UpdateTrackingPipeline(PipelineState &pipeline, std::vector<CameraPipeline*
 				continue;
 			}
 			DormantTarget &dormant = *dormantIt;
+			int minPtCnt = std::max(3, std::min((int)dormant.target.calib.markers.size(), detect.tri.minPointCount));
+			if (frame->markers3D.size() < minPtCnt)
+			{
+				dormantIt++;
+				continue;
+			}
 			LOG(LTracking, LDebug, "Trying to detect target %d (name %s) with %d markers in 3D point cloud!\n",
 				dormant.id, dormant.label.c_str(), (int)dormant.target.calib.markers.size());
 			TimePoint_t start = sclock::now();
@@ -1187,7 +1193,8 @@ void UpdateTrackingPipeline(PipelineState &pipeline, std::vector<CameraPipeline*
 				frame->markers3D, remainingPoints3D,
 				detect.tri.sigmaError, detect.tri.poseSigmaError, detect.tri.quickAssignTargetMatches);
 
-			bool acceptCandidate = candidate.points.size() >= detect.tri.minPointCount && candidate.MSE < detect.tri.maxErrorRMSE*detect.tri.maxErrorRMSE;
+			float maxError = dormantIt->target.detectionConfig.matchUncertainty + detect.tri.maxErrorRMSE * dormantIt->target.detectionConfig.matchTolerance;
+			bool acceptCandidate = candidate.points.size() >= minPtCnt && candidate.MSE < maxError*maxError;
 			if (acceptCandidate)
 			{
 				// Use pose candidate to track target with 2D points
@@ -1284,7 +1291,7 @@ void UpdateTrackingPipeline(PipelineState &pipeline, std::vector<CameraPipeline*
 
 	tpt2 = pclock::now();
 
-	if (pipeline.params.marker.enabled && pipeline.frameNum.load() >= 0)
+	if (pipeline.params.marker.enabled && pipeline.frameNum.load() >= 0 && pipeline.frameNum.load() == track.lastTrackedFrame)
 	{ // Find reasonable matches between last and current triangulations to start tracking as transient markers
 
 		// NOTE: Passing both frames internal triangulations3D and frameRecord with stored markers3D
@@ -1525,6 +1532,8 @@ void UpdateTrackingPipeline(PipelineState &pipeline, std::vector<CameraPipeline*
 			tracker++;
 		}
 	}
+
+	track.lastTrackedFrame = frame->num;
 
 	// Record single-marker and auxiliary tracking artifacts
 	frame->cluster2DTri = std::move(trackedClusters2DTri);

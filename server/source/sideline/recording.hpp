@@ -50,6 +50,7 @@ struct RecordedSections
 	int index;
 	std::string name;
 	std::string path;
+	std::string images;
 
 	// For MSVC...
 	RecordedSections(FrameNum begin, FrameNum end, bool forceSave = false)

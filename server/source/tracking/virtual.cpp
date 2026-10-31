@@ -57,11 +57,6 @@ TrackingResult processVirtualTracker(TrackerFilter &filter, TrackerVirtual &virt
 	{
 		return TrackingResult::NO_TRACK;
 	}
-	if (frame - filter.lastObsFrame > 5)
-	{
-		LOG(LTracking, LDebug, "Virtual Tracker detected after %" PRId64 " frames!", frame - filter.lastObsFrame);
-		filter = TrackerFilter();
-	}
 
 	auto realignTracker = [&]()
 	{
@@ -189,6 +184,7 @@ TrackingResult processVirtualTracker(TrackerFilter &filter, TrackerVirtual &virt
 			filter.firstObsFrame = frame;
 			filter.firstObservation = time;
 		}
+		filter.lastObsFrame = frame;
 		return TrackingResult::INIT_VIRTUAL;
 	}
 

@@ -472,7 +472,7 @@ void InterfaceState::UpdatePipeline(InterfaceWindow &window)
 
 	if (BeginCollapsingRegion("Optimisation Database"))
 	{
-		auto getTargetCalib = [&](ObsTarget &target, TargetCalibration3D &calib) -> TargetCalibration3D&
+		auto getTargetCalib = [&](const ObsTarget &target, TargetCalibration3D &calib) -> TargetCalibration3D&
 		{
 			auto track = std::find_if(state.trackerConfigs.begin(), state.trackerConfigs.end(),
 				[&](auto &t){ return t.id == target.trackerID; });
@@ -495,7 +495,7 @@ void InterfaceState::UpdatePipeline(InterfaceWindow &window)
 		}
 		for (auto tgtIt = db_lock->targets.begin(); tgtIt != db_lock->targets.end();)
 		{
-			auto tgt = *tgtIt;
+			const auto &tgt = *tgtIt;
 			ImGui::PushID(tgt.trackerID);
 			std::string label = asprintf_s("Target %d: %d frames, %d samples, %d outliers###TgtCont",
 				tgt.trackerID, (int)tgt.frames.size(), tgt.totalSamples, tgt.outlierSamples);
@@ -602,6 +602,8 @@ void InterfaceState::UpdatePipeline(InterfaceWindow &window)
 
 		ImGui::EndDisabled();
 
+		db_lock.unlock();
+
 		if (SaveButton("Save Cameras", SizeWidthDiv2(), state.cameraCalibsDirty))
 		{
 			auto error = storeCameraCalibrations(permanentStoreFolder + "/camera_calib.json", state.cameraCalibrations);
@@ -648,8 +650,8 @@ void InterfaceState::UpdatePipeline(InterfaceWindow &window)
 				ImGui::SameLine();
 				auto trackerIt = std::find_if(state.trackerConfigs.begin(), state.trackerConfigs.end(),
 					[&](auto &t){ return t.id == tgt->targetID; });
-				if (trackerIt == state.trackerConfigs.end()) continue;
-				ImGui::Text("Optimising '%s' %d/%d...", trackerIt->label.c_str(), tgt->numSteps, tgt->maxSteps);
+				if (trackerIt != state.trackerConfigs.end())
+					ImGui::Text("Optimising '%s' %d/%d...", trackerIt->label.c_str(), tgt->numSteps, tgt->maxSteps);
 				ImGui::PopID();
 			}
 		}

@@ -640,10 +640,13 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 		if (ImGui::Button("Adjust scale", SizeWidthDiv2()))
 		{
 			LOG(LTargetCalib, LInfo, "Adjusting scale of target '%s' by %f!", tracker.label.c_str(), adjustScale);
+			// Update tracker calibration
 			TargetCalibration3D calib = tracker.calib;
 			for (auto &mk : calib.markers)
 				mk.pos *= adjustScale;
 			calib.updateMarkers();
+			SignalTargetCalibUpdate(tracker.id, calib);
+			// Update copy in observation database
 			auto obs_lock = state.pipeline.obsDatabase.contextualLock();
 			for (auto &tgt : obs_lock->targets)
 			{
@@ -651,9 +654,8 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 				for (auto &mk : tgt.markers)
 					mk *= adjustScale;
 			}
+			// Invert value for easy reversal
 			adjustScale = 1.0f/adjustScale;
-			// Signal server to update calib
-			SignalTargetCalibUpdate(tracker.id, calib);
 		}
 
 		ImGui::SetNextItemWidth(SizeWidthDiv2().x);

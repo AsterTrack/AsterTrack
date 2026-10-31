@@ -265,7 +265,7 @@ int findLastFileEnumeration(const std::string &pathFormat);
  * The next enumerated file (with index+1) does not exist yet.
  * All enumerated files matching the pattern have an index lower than index+1.
  */
-int findHighestFileEnumeration(const char* path, const char* nameFormat, const char *extension, bool allowTrailingString = true);
+int findHighestFileEnumeration(const char* path, const char* nameFormat, const char *extension);
 
 std::optional<ErrorMessage> touchFile(const std::string &path);
 
@@ -290,7 +290,7 @@ HANDLE_ERROR storeTrackerConfigurations(const std::string &folder, std::vector<T
 HANDLE_ERROR parseTrackerConfigurationsLegacy(const std::string &path, std::vector<TrackerConfig> &trackerConfig);
 
 HANDLE_ERROR parseRecording(const std::string &path, std::vector<CameraConfigRecord> &cameras, std::vector<int> &cameraIndices, TrackingRecord &record, std::size_t &frameOffset, bool separate);
-HANDLE_ERROR saveRecording(const std::string &path, const std::vector<CameraConfigRecord> &cameras, const TrackingRecord &record, std::size_t begin, std::size_t end);
+HANDLE_ERROR saveRecording(const std::string &path, const std::string &images, const std::vector<CameraConfigRecord> &cameras, const TrackingRecord &record, std::size_t begin, std::size_t end);
 
 HANDLE_ERROR parseTrackingResults(std::string &path, TrackingRecord &record, std::size_t frameOffset);
 HANDLE_ERROR saveTrackingResults(std::string &path, const TrackingRecord &record, std::size_t begin, std::size_t end, std::size_t frameOffset);

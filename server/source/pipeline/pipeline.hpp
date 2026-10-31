@@ -168,6 +168,7 @@ struct PipelineState
 		// Add information which cluster async detection handles to interrupt it should that cluster disappear or be detected
 		// Currently we only check for which target ID is being attempted to be detected, to abort when that target has been found 
 		uint32_t ongoingMarkerID = 1;
+		OptFrameNum lastTrackedFrame;
 	} tracking = {};
 
 	// Point calibration state

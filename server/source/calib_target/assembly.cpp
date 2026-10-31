@@ -909,6 +909,7 @@ void expandFrameObservations(const std::vector<CameraCalib> &calibs, const Block
 			}
 			refFrame = target.frames.size();
 			target.frames.push_back(obsFrameFromTracked(*frameIt->get(), targetMatch2D));
+			target.totalSamples += target.frames.back().samples.size();
 			filledFrameCount++;
 		}
 	}
@@ -928,6 +929,7 @@ void expandFrameObservations(const std::vector<CameraCalib> &calibs, const Block
 		}
 		refFrame = target.frames.size();
 		target.frames.push_back(obsFrameFromTracked(*frameIt->get(), targetMatch2D));
+		target.totalSamples += target.frames.back().samples.size();
 		prependFrameCount++;
 	}
 	refFrame = prevFrames-1;
@@ -944,6 +946,7 @@ void expandFrameObservations(const std::vector<CameraCalib> &calibs, const Block
 		}
 		refFrame = target.frames.size();
 		target.frames.push_back(obsFrameFromTracked(*frameIt->get(), targetMatch2D));
+		target.totalSamples += target.frames.back().samples.size();
 		appendFrameCount++;
 	}
 

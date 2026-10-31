@@ -78,12 +78,15 @@ void updateTargetObservations(ObsTarget &target, const std::vector<MarkerSequenc
 	for (auto &frame : target.frames)
 	{
 		if (frame.tracked) continue;
-		frame.samples.clear();
 		blockBegin = std::min(blockBegin, frame.frame);
 		blockEnd = std::max(blockEnd, frame.frame);
 	}
 	if (blockBegin >= blockEnd)
 		return;
+
+	for (auto &frame : target.frames)
+		if (!frame.tracked)
+			frame.samples.clear();
 
 	for (auto &map : target.markerMap)
 	{
@@ -125,6 +128,7 @@ void addTargetObservations(ObsTarget &target, const std::vector<MarkerSequences>
 	if (target.markerMap.empty())
 		return;
 
+	target.totalSamples = 0;
 	target.frames.clear();
 	target.frames.resize(frames.size());
 	for (int f = 0; f < frames.size(); f++)

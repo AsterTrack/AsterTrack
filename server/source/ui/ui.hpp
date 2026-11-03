@@ -657,7 +657,7 @@ struct CameraVisState
 		struct {
 			bool maskAll, maskEdge, maskCenter;
 			bool blobCam = false, blobEmulated = true;
-			bool blobRefined, edgeRefined;
+			bool blobRefined, edgeRefined, edgeOriginal;
 			bool blobResegmented, maximaHints, peripheralCenters, resegmentationMask;
 			bool labels;
 			std::vector<bool> showBlobsMaximaStages;

@@ -35,6 +35,7 @@ struct BlobEmulationVis
 	unsigned int maskCenterVBO, maskCenterSize;
 	unsigned int maskEdgeVBO, maskEdgeSize;
 	unsigned int edgeRefinedVBO, edgeRefinedCount;
+	unsigned int edgeOriginalVBO, edgeOriginalCount;
 	struct BlobEmulTexture
 	{
 		unsigned int texID;
@@ -63,6 +64,8 @@ void updateEmulationVis(std::shared_ptr<BlobEmulationVis> &vis, const std::share
 	vis->maskEdgeSize = result->maskEdgeVerts.size();
 	updatePointsVBO(vis->edgeRefinedVBO, result->edgeRefinedVerts);
 	vis->edgeRefinedCount = result->edgeRefinedVerts.size();
+	updatePointsVBO(vis->edgeOriginalVBO, result->edgeOriginalVerts);
+	vis->edgeOriginalCount = result->edgeOriginalVerts.size();
 
 	// Update image textures
 	vis->baseImages.resize(result->tempImages.size());
@@ -90,7 +93,7 @@ void updateEmulationVis(std::shared_ptr<BlobEmulationVis> &vis, const std::share
 	}
 }
 
-void updateEmulationVisUI(CameraVisState &visCamera)
+void showCameraEmulationUI(CameraVisState &visCamera)
 {
 	auto &emul = visCamera.emulation;
 	auto &opt = emul.options;
@@ -153,6 +156,7 @@ void updateEmulationVisUI(CameraVisState &visCamera)
 
 	ImGui::SeparatorText("Refinement");
 
+	ImGui::Checkbox("Show original edge", &opt.edgeOriginal);
 	ImGui::Checkbox("Show refined edge", &opt.edgeRefined);
 	ImGui::Checkbox("Show refined blobs", &opt.blobRefined);
 
@@ -175,126 +179,141 @@ void updateEmulationVisUI(CameraVisState &visCamera)
 	}
 }
 
-void updateEmulationVisualisation(const TrackingCameraState &camera, CameraVisState &visCamera, const CameraFrameRecord &frame, Eigen::Vector2i viewSize)
+void updateCameraEmulation(const std::shared_ptr<TrackingCameraState> &camera, CameraVisState &visCamera)
 {
-	Eigen::Vector2f size = camera.pipeline->mode.size.cast<float>();
-	float pixelSize = camera.pipeline->mode.PixelSize;
-	float blobAlpha = visCamera.image && visCamera.imageVis.show? 0.6f : 1.0f;
 	auto &emul = visCamera.emulation;
 
 	if (emul.update && visCamera.image && threadPool.n_idle() > 1)
 	{ // Need to use n_idle, an updating boolean flag wasn't enough, would sometimes get stuck with no threads running - weird
 		emul.update = false;
 
-		threadPool.push([&camera, &emul](int, std::shared_ptr<const CameraImage> frame)
+		threadPool.push([&emul](int, std::shared_ptr<TrackingCameraState> camera, std::shared_ptr<const CameraImage> frame)
 		{
 			// TODO: Verify camera still exists, technically it might be disconnected since we don't hold a shared_ptr
-			emul.newResults = performCameraEmulation(camera, frame);
+			emul.newResults = performCameraEmulation(*camera, frame);
 			GetUI().RequestUpdates();
-		}, visCamera.image); // new shared_ptr 
+		}, camera, visCamera.image); // new shared_ptr 
 	}
 
-	if (emul.result && emul.vis)
+	// Fetch new result and update cached visualisation resources
+	auto result = std::move(emul.newResults);
+	if (result)// && vis.image && result->frameID == vis.image->frameID)
 	{
-		// Display image in appropriate part of the frame
-		Eigen::Affine3f bgProjMat = Eigen::Affine3f(
-			// 3. Correct for aspect ratio already applied in projection matrix (from 1,1 to 1,aspect)
-			Eigen::AlignedScaling3f(size.homogeneous())
-			// 2. Move image
-			* Eigen::Translation3f(
-				+(emul.result->boundsRel.center().x()-0.5f)*2.0f,
-				-(emul.result->boundsRel.center().y()-0.5f)*2.0f,
-				0.0f)
-			// 1. Scale image (flip y axis from pixel coordinates to image coordinates)
-			* Eigen::AlignedScaling3f(
-				+emul.result->boundsRel.extends().x(),
-				-emul.result->boundsRel.extends().y(),
-				1.0f)
-		);
-		for (auto &tmp : emul.vis->baseImages)
+		emul.result = std::move(result);
+		updateEmulationVis(emul.vis, emul.result, emul.labels);
+	}
+}
+
+void visualiseCameraEmulation(const TrackingCameraState &camera, CameraVisState &visCamera, const CameraFrameRecord &frame, Eigen::Vector2i viewSize)
+{
+	auto &emul = visCamera.emulation;
+	if (!emul.result || !emul.vis)
+		return;
+
+	Eigen::Vector2f size = camera.pipeline->mode.size.cast<float>();
+	float pixelSize = camera.pipeline->mode.PixelSize;
+	float blobAlpha = visCamera.image && visCamera.imageVis.show? 0.6f : 1.0f;
+
+	// Display image in appropriate part of the frame
+	Eigen::Affine3f bgProjMat = Eigen::Affine3f(
+		// 3. Correct for aspect ratio already applied in projection matrix (from 1,1 to 1,aspect)
+		Eigen::AlignedScaling3f(size.homogeneous())
+		// 2. Move image
+		* Eigen::Translation3f(
+			+(emul.result->boundsRel.center().x()-0.5f)*2.0f,
+			-(emul.result->boundsRel.center().y()-0.5f)*2.0f,
+			0.0f)
+		// 1. Scale image (flip y axis from pixel coordinates to image coordinates)
+		* Eigen::AlignedScaling3f(
+			+emul.result->boundsRel.extends().x(),
+			-emul.result->boundsRel.extends().y(),
+			1.0f)
+	);
+	for (auto &tmp : emul.vis->baseImages)
+	{
+		if (!tmp.show) continue;
+		showGrayscaleFrame(tmp.texID, bgProjMat);
+	}
+	for (auto &tmp : emul.vis->ssrImages)
+	{
+		if (!tmp.show) continue;
+		showGrayscaleFrame(tmp.texID, bgProjMat);
+	}
+	for (auto &tmp : emul.vis->floodfillStages)
+	{
+		if (!tmp.show) continue;
+		showGrayscaleFrame(tmp.texID, bgProjMat, {1,0,1,1}, 0.0f);
+	}
+	if (emul.options.resegmentationMask)
+	{
+		int i = 0;
+		for (auto &msk : emul.vis->resegmentationMasks)
 		{
-			if (!tmp.show) continue;
-			showGrayscaleFrame(tmp.texID, bgProjMat);
+			ImU32 col = ImPlot::GetColormapColorU32(i++, ImPlotColormap_Dark);
+			Color tint = Color8{
+				(uint8_t)((col >> IM_COL32_R_SHIFT) & 0xFF),
+				(uint8_t)((col >> IM_COL32_G_SHIFT) & 0xFF),
+				(uint8_t)((col >> IM_COL32_B_SHIFT) & 0xFF),
+				128
+			};
+			showGrayscaleFrame(msk.texID, bgProjMat, tint, 0.0f);
 		}
-		for (auto &tmp : emul.vis->ssrImages)
-		{
-			if (!tmp.show) continue;
-			showGrayscaleFrame(tmp.texID, bgProjMat);
-		}
-		for (auto &tmp : emul.vis->floodfillStages)
-		{
-			if (!tmp.show) continue;
-			showGrayscaleFrame(tmp.texID, bgProjMat, {1,0,1,1}, 0.0f);
-		}
-		if (emul.options.resegmentationMask)
-		{
-			int i = 0;
-			for (auto &msk : emul.vis->resegmentationMasks)
-			{
-				ImU32 col = ImPlot::GetColormapColorU32(i++, ImPlotColormap_Dark);
-				Color tint = Color8{
-					(uint8_t)((col >> IM_COL32_R_SHIFT) & 0xFF),
-					(uint8_t)((col >> IM_COL32_G_SHIFT) & 0xFF),
-					(uint8_t)((col >> IM_COL32_B_SHIFT) & 0xFF),
-					128
-				};
-				showGrayscaleFrame(msk.texID, bgProjMat, tint, 0.0f);
-			}
-		}
+	}
 
-		if (emul.options.maskAll)
-			visualisePointsVBOSprites(emul.vis->maskVBO, emul.vis->maskSize, false, viewSize.x());
-		if (emul.options.maskCenter)
-			visualisePointsVBOSprites(emul.vis->maskCenterVBO, emul.vis->maskCenterSize, false, viewSize.x());
-		if (emul.options.maskEdge)
-			visualisePointsVBOSprites(emul.vis->maskEdgeVBO, emul.vis->maskEdgeSize, false, viewSize.x());
-		if (emul.options.edgeRefined)
-			visualisePointsVBOSprites(emul.vis->edgeRefinedVBO, emul.vis->edgeRefinedCount, true, viewSize.x());
+	if (emul.options.maskAll)
+		visualisePointsVBOSprites(emul.vis->maskVBO, emul.vis->maskSize, false, viewSize.x());
+	if (emul.options.maskCenter)
+		visualisePointsVBOSprites(emul.vis->maskCenterVBO, emul.vis->maskCenterSize, false, viewSize.x());
+	if (emul.options.maskEdge)
+		visualisePointsVBOSprites(emul.vis->maskEdgeVBO, emul.vis->maskEdgeSize, false, viewSize.x());
+	if (emul.options.edgeRefined)
+		visualisePointsVBOSprites(emul.vis->edgeRefinedVBO, emul.vis->edgeRefinedCount, true, viewSize.x());
+	if (emul.options.edgeOriginal)
+		visualisePointsVBOSprites(emul.vis->edgeOriginalVBO, emul.vis->edgeOriginalCount, true, viewSize.x());
 
-		if (emul.options.blobCam)
-		{ // Show blobs from camera normally
-			visualiseBlobs2D(frame.rawPoints2D, frame.properties, Color{ 1, 1, 0.2, blobAlpha }, viewSize.x(), pixelSize);
-		}
+	if (emul.options.blobCam)
+	{ // Show blobs from camera normally
+		visualiseBlobs2D(frame.rawPoints2D, frame.properties, Color{ 1, 1, 0.2, blobAlpha }, viewSize.x(), pixelSize);
+	}
 
-		if (emul.options.blobEmulated)
-		{ // Show emulated blobs using blob circle
-			for (const auto &blob : emul.result->emulatedBlobs)
-				visualiseBlobCircle(blob.pos.head<2>(), blob.size, Color8 { blob.color.r, blob.color.g, blob.color.b, 200 }, pixelSize);
-			visualisePointsSprites(emul.result->emulatedBlobs, true, viewSize.x());
-		}
+	if (emul.options.blobEmulated)
+	{ // Show emulated blobs using blob circle
+		for (const auto &blob : emul.result->emulatedBlobs)
+			visualiseBlobCircle(blob.pos.head<2>(), blob.size, Color8 { blob.color.r, blob.color.g, blob.color.b, 200 }, pixelSize);
+		visualisePointsSprites(emul.result->emulatedBlobs, true, viewSize.x());
+	}
 
-		if (emul.options.blobRefined)
-		{ // Show refined blobs using blob circle
-			for (const auto &blob : emul.result->refinedBlobs)
-				visualiseBlobCircle(blob.pos.head<2>(), blob.size, blob.color, pixelSize);
-		}
+	if (emul.options.blobRefined)
+	{ // Show refined blobs using blob circle
+		for (const auto &blob : emul.result->refinedBlobs)
+			visualiseBlobCircle(blob.pos.head<2>(), blob.size, blob.color, pixelSize);
+	}
 
-		if (emul.options.blobResegmented)
-		{ // Show resegmented blobs using blob circle
-			for (const auto &blob : emul.result->resegmentedBlobs)
-				visualiseBlobCircle(blob.pos.head<2>(), blob.size, blob.color, pixelSize);
-		}
+	if (emul.options.blobResegmented)
+	{ // Show resegmented blobs using blob circle
+		for (const auto &blob : emul.result->resegmentedBlobs)
+			visualiseBlobCircle(blob.pos.head<2>(), blob.size, blob.color, pixelSize);
+	}
 
-		if (emul.options.maximaHints)
-		{ // Show emulated blobs using blob circle
-			for (const auto &blob : emul.result->maximaHints)
-				visualiseBlobCircle(blob.head<2>(), blob.z(), Color{ 1, 0, 0, 1 }, pixelSize);
-		}
+	if (emul.options.maximaHints)
+	{ // Show emulated blobs using blob circle
+		for (const auto &blob : emul.result->maximaHints)
+			visualiseBlobCircle(blob.head<2>(), blob.z(), Color{ 1, 0, 0, 1 }, pixelSize);
+	}
 
-		if (emul.options.peripheralCenters)
-		{ // Show debug peripheral centers blobs using blob circle
-			for (const auto &blob : emul.result->peripheralCenters)
-				visualiseBlobCircle(blob.head<2>(), blob.z(), Color{ 1, 0, 0, 1 }, 0);
-		}
+	if (emul.options.peripheralCenters)
+	{ // Show debug peripheral centers blobs using blob circle
+		for (const auto &blob : emul.result->peripheralCenters)
+			visualiseBlobCircle(blob.head<2>(), blob.z(), Color{ 1, 0, 0, 1 }, 0);
+	}
 
-		if (emul.options.showBlobsMaximaStages.size() < emul.result->maximaHintStages.size())
-			emul.options.showBlobsMaximaStages.resize(emul.result->maximaHintStages.size());
-		for (int i = 0; i < emul.result->maximaHintStages.size(); i++)
-		{ // Show debug maximal hint stages using blob circle
-			if (!emul.options.showBlobsMaximaStages[i]) continue;
-			for (const auto &blob : emul.result->maximaHintStages[i])
-				visualiseBlobCircle(blob.head<2>(), blob.z(), Color{ 1, 0, 0, 1 }, 0);
-		}
+	if (emul.options.showBlobsMaximaStages.size() < emul.result->maximaHintStages.size())
+		emul.options.showBlobsMaximaStages.resize(emul.result->maximaHintStages.size());
+	for (int i = 0; i < emul.result->maximaHintStages.size(); i++)
+	{ // Show debug maximal hint stages using blob circle
+		if (!emul.options.showBlobsMaximaStages[i]) continue;
+		for (const auto &blob : emul.result->maximaHintStages[i])
+			visualiseBlobCircle(blob.head<2>(), blob.z(), Color{ 1, 0, 0, 1 }, 0);
 	}
 }
 

@@ -422,8 +422,6 @@ static std::vector<Cluster> ResegmentCluster(
 		// Reset temporary status for this iteration
 		state.handled.clear();
 		state.handled.resize(bounds.size(), false);
-		state.conflicts = 0;
-		state.claims = 0;
 		state.hitAreaLimit = false;
 		state.hitDisabled = false;
 		// It's fine to reset it only here, since any OTHER clusterStates accessed here has been reset in their iterativeFloodfill before
@@ -512,8 +510,29 @@ static std::vector<Cluster> ResegmentCluster(
 		}
 	};
 
-	auto consumeClaims = [&](int scale, int target)
+	auto consumeClaims = [&](int scale, int target, bool substep)
 	{
+		if constexpr (DEBUG)
+		{ // Report all new claims as stage (may still be rolled back if !substep)
+			auto conflicted = ffStages;
+			for (auto &claim : claims)
+			{
+				int index = getIndex(claim);
+				int i = claimed[index];
+				if (!substep && !clusterState[i].needsSubsteps) continue;
+				int px = getImgIndex(claim);
+				conflicted[i][px] = clusterState[i].frozen? 150 : 200;
+			}
+			for (int i = 0; i < clusterState.size(); i++)
+			{
+				if (!clusterState[i].claims) continue;
+				if (!substep && !clusterState[i].needsSubsteps) continue;
+				floodfillStages.emplace_back(conflicted[i], asprintf_s("%s Target %d Cluster %d (%s) with %d conflicts%s%s##%d",
+					substep? "->" : "!!", target, i, clusterState[i].disabled? "Disabled" : (clusterState[i].frozen? "Frozen" : "Active"), clusterState[i].conflicts,
+					clusterState[i].hitAreaLimit? ", hit area limit" : "", clusterState[i].hitDisabled? ", hit disabled" : "", clusterState[i].centroidWeight));
+			}
+		}
+
 		for (auto &claim : claims)
 		{
 			int index = getIndex(claim);
@@ -555,6 +574,11 @@ static std::vector<Cluster> ResegmentCluster(
 			}
 		}
 		claims.clear();
+		for (int i = 0; i < clusterState.size(); i++)
+		{
+			clusterState[i].claims = 0;
+			clusterState[i].conflicts = 0;
+		}
 	};
 
 	int prevTarget = image[getImgIndex(hints[0].peak)];
@@ -593,14 +617,7 @@ static std::vector<Cluster> ResegmentCluster(
 		if (curTarget+params.floodfilling.threshold.acceptableLoss > prevTarget)
 			break; // Not worth it, only going to get a few more pixels
 
-		// Iteratively floodfill all blobs down to curTarget
-		for (int i = 0; i < clusterState.size(); i++)
-		{
-			if (!clusterState[i].disabled)
-				iterativeFloodfill(i, curTarget, subClusters[i].dots.empty()? 255 : prevTarget);
-		}
-
-		// Update debug images
+		// Update debug images with previously assigned pixels
 		if constexpr (DEBUG)
 		{
 			for (auto &ffStage : ffStages)
@@ -616,6 +633,13 @@ static std::vector<Cluster> ResegmentCluster(
 				if (i != InvalidCluster)
 					ffStages[i][getImgIndex(pos)] = 255; // Assigned in previous step
 			}
+		}
+
+		// Iteratively floodfill all blobs down to curTarget
+		for (int i = 0; i < clusterState.size(); i++)
+		{
+			if (!clusterState[i].disabled)
+				iterativeFloodfill(i, curTarget, subClusters[i].dots.empty()? 255 : prevTarget);
 		}
 
 		// Pick clusters for conflict resolution by floodfilling in finer sub-steps
@@ -643,7 +667,7 @@ static std::vector<Cluster> ResegmentCluster(
 		}
 
 		// Accept claims of clusters !disabled && !needsSubsteps
-		consumeClaims(it, curTarget);
+		consumeClaims(it, curTarget, false);
 
 		// Gather clusters with for conflict resolution
 		std::vector<int> conflictedClusters; // All of them will be frozen or disabled by the end of this loop
@@ -660,6 +684,12 @@ static std::vector<Cluster> ResegmentCluster(
 			}
 			if (curTarget < state.minTarget)
 				state.disabled = true;
+			if constexpr (DEBUG)
+			{
+				if (subClusters[i].dots.empty()) continue;
+				floodfillStages.emplace_back(ffStages[i], asprintf_s("Target %d Cluster %d (%s)##%d",
+					curTarget, i, clusterState[i].disabled? "Disabled" : (clusterState[i].frozen? "Frozen" : "Active"), clusterState[i].centroidWeight));
+			}
 		}
 
 		// Apply floodfilling substep if there are conflicted clusters
@@ -691,7 +721,7 @@ static std::vector<Cluster> ResegmentCluster(
 			}
 
 			// Update all clusters of substep, and clear claims
-			consumeClaims(it, subTarget); // Same iteration, only used for non-conflicted data anyway
+			consumeClaims(it, subTarget, true); // Same iteration, only used for non-conflicted data anyway
 
 			bool continueSub = false, finishSub = false;
 			for (int i : conflictedClusters)
@@ -713,29 +743,6 @@ static std::vector<Cluster> ResegmentCluster(
 				subTarget = curTarget; // Finish frozen ones to latest step
 			else // Only disabled clusters left or already at latest step
 			 	break;
-
-			if constexpr (DEBUG)
-			{
-				if (subTarget >= curTarget)
-				{
-					for (int i : conflictedClusters)
-					{
-						if (subClusters[i].dots.empty()) continue;
-						floodfillStages.emplace_back(ffStages[i], asprintf_s("Target %d (x) Cluster %d (%s)##%d",
-							subTarget, i, clusterState[i].disabled? "Disabled" : (clusterState[i].frozen? "Frozen" : "Active"), clusterState[i].centroidWeight));
-					}
-				}
-			}
-		}
-
-		if constexpr (DEBUG)
-		{
-			for (int i = 0; i < clusterState.size(); i++)
-			{
-				if (subClusters[i].dots.empty()) continue;
-				floodfillStages.emplace_back(ffStages[i], asprintf_s("Target %d Cluster %d (%s)##%d",
-					curTarget, i, clusterState[i].disabled? "Disabled" : (clusterState[i].frozen? "Frozen" : "Active"), clusterState[i].centroidWeight));
-			}
 		}
 
 		prevTarget = curTarget;

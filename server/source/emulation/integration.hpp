@@ -20,12 +20,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "ui/ui.hpp"
 
+void showCameraEmulationUI(CameraVisState &visCamera);
 
-void updateEmulationVis(std::shared_ptr<BlobEmulationVis> &vis, const std::shared_ptr<BlobEmulationResults> &result, std::vector<SceneLabel> &labels);
+void visualiseCameraEmulation(const TrackingCameraState &camera, CameraVisState &visCamera, const CameraFrameRecord &frame, Eigen::Vector2i viewSize);
 
-void updateEmulationVisUI(CameraVisState &visCamera);
-
-void updateEmulationVisualisation(const TrackingCameraState &camera, CameraVisState &visCamera, const CameraFrameRecord &frame, Eigen::Vector2i viewSize);
+void updateCameraEmulation(const std::shared_ptr<TrackingCameraState> &camera, CameraVisState &visCamera);
 
 Bounds2i getValidMaskRect(uint32_t width, uint32_t height);
 

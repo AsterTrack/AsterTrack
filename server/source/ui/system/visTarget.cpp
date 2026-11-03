@@ -504,6 +504,7 @@ void visualiseTarget2DMatchingStages(VisualisationState &visState, const CameraC
 		SceneLabel label;
 		label.position.head<2>() = (frame.points2D[match.index] + projected)/2;
 		label.radius = 1.0f*PixelSize;
+		label.id = rand();
 		label.text = asprintf_s("Value: %.3f\nDiff: %.3f (dist: %.3f)\nMis: %.3f (sim: %.3f, infl: %.3f)",
 			match.value,
 			match.difference, std::sqrt(match.distSq)*PixelFactor,

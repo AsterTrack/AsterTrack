@@ -213,18 +213,23 @@ void InterfaceState::UpdateCameraUI(CameraView &view)
 			center = (center * view.vis.view.zoom).cwiseProduct(view.camera->pipeline->mode.factor.cast<float>());
 			outside = (outside * view.vis.view.zoom).cwiseProduct(view.camera->pipeline->mode.factor.cast<float>());
 
-			ImGui::PushID(label.text.c_str());
+			ImGui::PushID(label.id);
 			if (!alwaysShow)
 			{
 				float size = ImGui::GetFrameHeight()/2;
 				ImGui::SetCursorPos(posToUI(center) - ImVec2(size/2, size/2));
+				ImGuiStorage* storage = ImGui::GetStateStorage();
+				label.toggle = storage->GetBool(ImGui::GetID(1), label.toggle);
 				if (CircularButton("#Label", size, ImVec4(2*label.color.r, 2*label.color.g, 2*label.color.b, 2*label.color.a)))
+				{
 					label.toggle = !label.toggle;
+					storage->SetBool(ImGui::GetID(1), label.toggle);
+				}
 				if (!label.toggle && (ImGui::IsItemHovered() || ImGui::IsItemActive()))
 				{
 					ImGuiWindowFlags flags = ImGuiWindowFlags_Tooltip | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDocking;
 					ImGui::SetNextWindowPos(ImGui::GetWindowPos() + posToUI(outside));
-					ImGui::Begin(label.text.c_str(), NULL, flags);
+					ImGui::Begin("##Popup", NULL, flags);
 					ImGui::TextUnformatted(label.text.c_str());
 					ImGui::End();
 				}
@@ -262,13 +267,7 @@ void InterfaceState::UpdateCameraUI(CameraView &view)
 
 	if (view.vis.visMode == VIS_EMULATION)
 	{
-		// Fetch new result and update cached visualisation resources
-		auto result = std::move(view.vis.emulation.newResults);
-		if (result)// && vis.image && result->frameID == vis.image->frameID)
-		{
-			view.vis.emulation.result = std::move(result);
-			updateEmulationVis(view.vis.emulation.vis, view.vis.emulation.result, view.vis.emulation.labels);
-		}
+		updateCameraEmulation(view.camera, view.vis);
 
 		if (view.vis.emulation.result && view.vis.emulation.options.labels)
 		{
@@ -294,6 +293,7 @@ void InterfaceState::UpdateCameraUI(CameraView &view)
 				SceneLabel label;
 				label.position.head<2>() = trkVis.debug.targetBounds[camera].center() - trkVis.debug.targetBounds[camera].extends();
 				label.radius = 1.0f*PixelSize;
+				label.id = rand();
 				label.text = targetMatch.label;
 				label.color = Color{ 1.0f, 1.0f, 1.0f, 1 };
 				std::vector<SceneLabel> labels = { label };
@@ -723,7 +723,7 @@ void InterfaceState::UpdateCameraUI(CameraView &view)
 	{ // Insert into new window shared between all cameras
 		ImGui::Begin("Emulation Visualisation");
 		BeginSection(asprintf_s("Camera %u", view.camera->id).c_str());
-		updateEmulationVisUI(view.vis);
+		showCameraEmulationUI(view.vis);
 		EndSection();
 		ImGui::End();
 	}
@@ -1397,7 +1397,7 @@ static void visualiseCamera(const ServerState &state, VisualisationState &visSta
 	}
 	else if (visCamera.visMode == VIS_EMULATION)
 	{
-		updateEmulationVisualisation(camera, visCamera, camFrame, viewSize);
+		visualiseCameraEmulation(camera, visCamera, camFrame, viewSize);
 	}
 }
 

@@ -108,6 +108,7 @@ struct SceneLabel
 {
 	Eigen::Vector3f position;
 	float radius;
+	int id;
 	std::string text;
 	Color color;
 	bool toggle = false;

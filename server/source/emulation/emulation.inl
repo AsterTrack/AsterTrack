@@ -25,8 +25,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 #include "blob/blob.hpp" // Exact copy of the blob refinement subsystem
 #include "blob/detail.hpp" // Internals of blob processing
 #include "blob/blur_kernels.inl" // Kernels used for blurring image
-#include "blob/refinement.inl" // Refining large clusters using their edge
-#include "blob/resegmentation.inl" // Resegmenting clusters to make sure only peaks are included
 
 #include "server/server.hpp"
 #include "pipeline/record.hpp"
@@ -81,6 +79,10 @@ static int boxBlurIterations = 3;
 static bool forceHoughParams = false;
 static HoughParameters forcedHoughParams = {};
 
+// Version of handleCluster that optionally populates debug data if DEBUG is true
+template<bool DEBUG>
+std::vector<Cluster> handleClusterInternal(Cluster &&cluster, const uint8_t *frame, uint32_t stride, uint32_t width, uint32_t height,
+	const BlobProcessingParameters &params, const PrecomputedKernels &kernels, BlobProcessingTimes &times, InternalBlobProcessingData &data);
 
 static std::shared_ptr<BlobEmulationResults> performCameraEmulation(const TrackingCameraState &camera, std::shared_ptr<const CameraImage> &frame)
 {
@@ -143,7 +145,6 @@ static std::shared_ptr<BlobEmulationResults> performCameraEmulation(const Tracki
 	// Base image with optional blurring
 	PrecomputedKernels kernels = precomputeKernels(params);
 	std::vector<uint8_t> fullBaseImage(frame->image.size());
-	std::vector<uint8_t> partialBaseImage(frame->image.size());
 	std::vector<uint8_t> tempImage(frame->image.size());
 	std::vector<float> baseKernel;
 	Bounds2i baseBounds = imageRect;
@@ -181,7 +182,6 @@ static std::shared_ptr<BlobEmulationResults> performCameraEmulation(const Tracki
 	else
 	{
 		fullBaseImage = frame->image;
-		partialBaseImage = frame->image;
 		result->tempImages.emplace_back(fullBaseImage, "Base Gaussian Blur###BaseGaussian");
 		result->tempImages.emplace_back(fullBaseImage, "Base Box Blur###BaseBox");
 		result->tempImages.emplace_back(fullBaseImage, "Base Gaussian Blur (Partial)###BasePart");
@@ -251,15 +251,14 @@ static std::shared_ptr<BlobEmulationResults> performCameraEmulation(const Tracki
 	}
 
 	// Temporary output for debug
-	std::vector<std::vector<ScaleCenter>> maximaStages;
-	std::vector<ScaleCenter> iterativeCenters;
+	InternalBlobProcessingData debugData = {};
+	debugData.tempImage = std::move(tempImage); // Reuse allocation
+	debugData.debugOverrideHoughParams = forceHoughParams;
+	debugData.explicitHoughParams = forcedHoughParams;
 
 	// Stats for debug
-	int blurTimeUS = 0, maximaHintTimeUS = 0;
-	int localMaxTimeUS = 0, maxIterTimeUS = 0, finalCheckTimeUS = 0;
-	int localMaxTimeUSDbg = 0, maxIterTimeUSDbg = 0, finalCheckTimeUSDbg = 0;
-	int resegmentationTimeUS = 0;
-	int resegmentedClusterCount = 0;
+	BlobProcessingTimes times = {};
+	int resegCount = 0, refineCount = 0;
 
 	// Precalculated SSR gaussian images
 	auto queryGaussian = [&ssrGaussians, stride](int scale, Eigen::Vector2i dot) -> uint8_t
@@ -267,140 +266,77 @@ static std::shared_ptr<BlobEmulationResults> performCameraEmulation(const Tracki
 		return ssrGaussians[scale][dot.y()*stride + dot.x()];
 	};
 
-	// Calculating gaussians on-demand
-	auto calcGaussian = [&](int scale, Eigen::Vector2i dot) -> uint8_t
-	{
-		return (uint8_t)calcKernelBorder(frame->image.data(), stride, width, height, dot, kernels.ssr[scale]);
-	};
-	for (int b = 0; b < result->clusters.size(); b++)
-	{
-		const auto &cluster = result->clusters[b];
-		if (cluster.dots.size() <= params.filtering.blobTinyThreshold)
-		{ // Almost certainly a single, tiny blob
-			continue;
+	for (auto originalCluster : result->clusters)
+	{ // Copy cluster
+		// Not necessary, but used as markers for resegmentation/refinement
+		debugData.maximaHints.clear();
+		debugData.edgeRefined.clear();
+
+		std::vector<Cluster> subClusters = handleClusterInternal<true>(std::move(originalCluster),
+			frame->image.data(), stride, width, height, params, kernels,
+			times, debugData);
+
+		if (debugData.maximaHints.size() > 0)
+		{ // Was resegmented
+			resegCount++;
+
+			for (auto &hint : debugData.maximaHints)
+			{
+				Eigen::Vector2f blob2D = emulPix2Cam(hint.peak.cast<float>());
+				float size = (hint.scale+1) * ImgPixelSize/3;
+				result->maximaHints.push_back(Eigen::Vector3f(blob2D.x(), blob2D.y(), size));
+			}
+
+			for (auto &cluster : subClusters)
+			{ // Update point visualisation
+				VisPoint vert;
+				vert.pos.head<2>() = emulPix2Cam(cluster.centroid);
+				vert.pos.z() = 0.1f;
+				vert.size = cluster.size * 2 * ImgPixelSize;
+				vert.color = Color{ 1, 0, 0, 1 };
+				result->resegmentedBlobs.push_back(vert);
+			}
 		}
 
-		TimePoint_t dt0, dt1;
+		if (debugData.edgeRefined.size() > 0)
+		{ // was refined
+			refineCount++;
 
-		if (cluster.dots.size() > params.classification.resegmentationUpper)
-		{ // Don't even try to resegment, too large
-			result->resegmentedClusters.push_back(cluster);
-			continue;
+			for (int e = 0; e < debugData.edgeRefined.size(); e++)
+			{ // Update visualisation using temporary edgeRefined
+				VisPoint vert;
+				vert.pos.head<2>() = emulPix2Cam(debugData.edgeRefined[e]);
+				vert.pos.z() = 0.1f;
+				vert.size = ImgPixelSize/3;
+				if (debugData.edgeOutliers[e])
+					vert.color = Color{ 0.2f, 0.8f, 0.8f, 1.0f };
+				else
+					vert.color = Color{ 0.8f, 0.8f, 0.2f, 1.0f };
+				result->edgeRefinedVerts.push_back(vert);
+			}
+
+			for (auto &cluster : subClusters)
+			{ // Update point visualisation
+				VisPoint vert;
+				vert.pos.head<2>() = emulPix2Cam(cluster.centroid);
+				vert.pos.z() = 0.1f;
+				vert.size = cluster.size * 2 * ImgPixelSize;
+				vert.color = Color{ 1, 0, 0, 1 };
+				result->refinedBlobs.push_back(vert);
+			}
 		}
 
-		Bounds2i bounds = result->clusters[b].bounds.cast<int>();
-		if (bounds.size() < params.filtering.minContributingPixels*2)
-			bounds.extendBy(params.floodfilling.blob.allowBoundsExpansion);
-		bounds.overlapWith(baseBounds);
-		// TODO: may connect clusters for resegmentation even though they aren't competing, meaning one blob may consume area of another - bad!
-		// made some attempts to mitigate, but didn't work so well
-
-		/**
-		* Find peaks in clusters to detect merged blobs
-		* Follow local maximas up the scale tree to determine if they are real blobs or noise
-		* Applies per previously segmented cluster, expecting one or more real blobs in that cluster
-		*/
-
-		// Debug run
-		FindMaximaHints<true>(
-			fullBaseImage.data(), stride, width, height,
-			kernels.ssr.size(), queryGaussian, bounds,
-			params.maximaHints,
-			cluster, maximaStages,
-			localMaxTimeUSDbg, maxIterTimeUSDbg, finalCheckTimeUSDbg);
-
-		// Optimised run
-		dt0 = sclock::now();
-
-		if (params.base.blur)
-		{ // Calculate partial blur (and store for resegmentation)
-			applySeparableKernel(frame->image.data(), partialBaseImage.data(), tempImage.data(), stride, bounds, baseKernel);
-		}
-
-		dt1 = sclock::now();
-		blurTimeUS += dtUS(dt0, dt1);
-
-		// Find maxima hints
-		dt0 = sclock::now();
-		std::vector<ClusterPeakHint> hints = FindMaximaHints<false>(
-			partialBaseImage.data(), stride, width, height,
-			kernels.ssr.size(), calcGaussian, bounds,
-			params.maximaHints,
-			cluster, maximaStages,
-			localMaxTimeUS, maxIterTimeUS, finalCheckTimeUS);
-
-		dt1 = sclock::now();
-		maximaHintTimeUS += dtUS(dt0, dt1);
-
-		// For debug only
-		for (auto &hint : hints)
-		{
-			Eigen::Vector2f blob2D = emulPix2Cam(hint.peak.cast<float>());
-			float size = (hint.scale+1) * ImgPixelSize/3;
-			result->maximaHints.push_back(Eigen::Vector3f(blob2D.x(), blob2D.y(), size));
-		}
-
-		if (hints.size() <= 1 && (hints.empty() || !params.classification.resegmentSingleClusters))
-		{
-			if (cluster.ptCnt >= params.filtering.minContributingPixels)
-				result->resegmentedClusters.push_back(cluster);
-			continue;
-		}
-
-		/**
-		* Re-segment clusters based on hints for local peaks
-		* Use competitive floodfilling from those peaks to find maximum area without conflicts with nearby merged blobs
-		*/
-
-		// Debug run
-		ResegmentCluster<true>(
-			partialBaseImage.data(), stride, width, height,
-			bounds, cluster, hints, params,
-			result->floodfillStages, result->resegmentationMasks, iterativeCenters);
-
-		// Optimised run
-		dt0 = sclock::now();
-		std::vector<Cluster> resegmentedClusters = ResegmentCluster<false>(
-			partialBaseImage.data(), stride, width, height,
-			bounds, cluster, hints, params,
-			result->floodfillStages, result->resegmentationMasks, iterativeCenters);
-		dt1 = sclock::now();
-		resegmentationTimeUS += dtUS(dt0, dt1);
-		resegmentedClusterCount++;
-
-		for (auto &cluster : resegmentedClusters)
-		{ // Update point visualisation
-			VisPoint vert;
-			vert.pos.head<2>() = emulPix2Cam(cluster.centroid);
-			vert.pos.z() = 0.1f;
-			vert.size = cluster.size * 2 * ImgPixelSize;
-			vert.color = Color{ 1, 0, 0, 1 };
-			result->resegmentedBlobs.push_back(vert);
-		}
-
-		for (auto &cluster : resegmentedClusters)
-		{
-			SceneLabel label;
-			label.position = emulPix2Cam(cluster.centroid).homogeneous();
-			label.radius = cluster.size * ImgPixelSize * 2; // -1 to 1 space
-			label.text = asprintf_s("Value %.2f\nSize %.2fpx\nWeight %.1f\nContrast %.1f\nReliability %.1f",
-				cluster.value, cluster.size*2, cluster.weight/20, cluster.contrast, cluster.reliability);
-			label.color = Color{ 1, 0, 0, 1 };
-			result->labels.push_back(label);
-		}
-
-		std::move(std::begin(resegmentedClusters), std::end(resegmentedClusters), std::back_inserter(result->resegmentedClusters));
+		std::move(std::begin(subClusters), std::end(subClusters), std::back_inserter(result->resegmentedClusters));
 	}
 
-	result->tempImages.emplace_back(partialBaseImage, asprintf_s("Base Gaussian Blur (Partial) - Sigma %f, Radius %d###BasePart", kernels.sigmas[0], params.base.radius));
-	LOG(LCameraBlob, LInfo, "Base blurring took %dus, finding maximas took %dus (%d+%d+%d), resegmenting %d/%d clusters into %d took %dus", 
-		blurTimeUS, maximaHintTimeUS, localMaxTimeUS, maxIterTimeUS, finalCheckTimeUS, resegmentedClusterCount, (int)result->clusters.size(), (int)result->resegmentedClusters.size(), resegmentationTimeUS);
+	result->floodfillStages = std::move(debugData.floodfillStages);
+	result->resegmentationMasks = std::move(debugData.resegmentationMasks);
 
 	// Update debug visualisation
-	result->maximaHintStages.resize(maximaStages.size());
-	for (int s = 0; s < maximaStages.size(); s++)
+	result->maximaHintStages.resize(debugData.maximaStages.size());
+	for (int s = 0; s < debugData.maximaStages.size(); s++)
 	{
-		auto &stage = maximaStages[s];
+		auto &stage = debugData.maximaStages[s];
 		for (auto &peaks : stage)
 		{
 			Eigen::Vector2f blob2D = emulPix2Cam(peaks.center.cast<float>());
@@ -409,72 +345,11 @@ static std::shared_ptr<BlobEmulationResults> performCameraEmulation(const Tracki
 		}
 	}
 
-	for (auto &itCenter : iterativeCenters)
+	for (auto &itCenter : debugData.iterativeCenters)
 	{
 		Eigen::Vector2f blob2D = emulPix2Cam(itCenter.center);
 		float size = (itCenter.scale+1) * ImgPixelSize/3;
 		result->peripheralCenters.push_back(Eigen::Vector3f(blob2D.x(), blob2D.y(), size));
-	}
-
-
-	/**
-	 * Refinement methods for large clusters assuming them to be one blob
-	 */
-
-	TimePoint_t t_refinement = sclock::now();
-
-	thread_local std::vector<Vector2<float>> edgeRefined;
-	thread_local std::vector<bool> edgeOutliers;
-	for (auto it = result->resegmentedClusters.begin(); it != result->resegmentedClusters.end();)
-	{
-		auto &cluster = *it;
-		if (cluster.dots.size() <= params.classification.refinementLower || cluster.dots.size() > params.classification.refinementUpper || cluster.edge.empty())
-		{ // Don't refine small cluster, already resegmented and refined using grayscale averaging
-			if (cluster.value == 0)
-			{ // Has not been resegmented
-				if (handleClusterSingle(cluster, frame->image.data(), stride, params))
-					it++;
-				else // Filtered
-					it = result->resegmentedClusters.erase(it);
-			}
-			else it++;
-			continue;
-		}
-
-		edgeRefined.clear();
-		bool refined = refineCluster(cluster, frame->image.data(), stride, params.refinement, estimateHoughParameters1(cluster), edgeRefined, edgeOutliers);
-
-		// Update visualisation using temporary edgeRefined
-		for (int e = 0; e < edgeRefined.size(); e++)
-		{
-			VisPoint vert;
-			vert.pos.head<2>() = emulPix2Cam(cluster.centroid);
-			vert.pos.z() = 0.1f;
-			vert.size = ImgPixelSize/3;
-			if (edgeOutliers[e])
-				vert.color = Color{ 0.2f, 0.8f, 0.8f, 1.0f };
-			else
-				vert.color = Color{ 0.8f, 0.8f, 0.2f, 1.0f };
-			result->edgeRefinedVerts.push_back(vert);
-		}
-
-		if (!refined)
-		{ // Failed to refine
-			handleClusterSingle(cluster, frame->image.data(), stride, params);
-			it++;
-			continue;
-		}
-
-		{ // Update point visualisation
-			VisPoint vert;
-			vert.pos.head<2>() = emulPix2Cam(cluster.centroid);
-			vert.pos.z() = 0.1f;
-			vert.size = cluster.size * 2 * ImgPixelSize;
-			vert.color = Color{ 1, 0, 0, 1 };
-			result->refinedBlobs.push_back(vert);
-		}
-
-		it++;
 	}
 
 	// Update point visualisation
@@ -492,10 +367,27 @@ static std::shared_ptr<BlobEmulationResults> performCameraEmulation(const Tracki
 		result->emulatedBlobs.push_back(vert);
 	}
 
+	for (auto &cluster : result->resegmentedClusters)
+	{
+		SceneLabel label;
+		label.position = emulPix2Cam(cluster.centroid).homogeneous();
+		label.radius = cluster.size * ImgPixelSize * 2; // -1 to 1 space
+		label.text = asprintf_s("Value %.2f\nSize %.2fpx\nWeight %.1f\nContrast %.1f\nCircularity %.1f",
+			cluster.value, cluster.size*2, cluster.weight/20, cluster.contrast, cluster.circularity);
+		label.color = Color{ 1, 0, 0, 1 };
+		result->labels.push_back(label);
+	}
+
+	result->tempImages.emplace_back(debugData.baseImage, asprintf_s("Base Gaussian Blur (Partial) - Sigma %f, Radius %d###BasePart", kernels.sigmas[0], params.base.radius));
+
 	TimePoint_t t_end = sclock::now();
 
-	LOG(LCameraBlob, LInfo, "Took %fms to refine %d large blobs!",
-		dtMS(t_refinement, t_end), (int)result->refinedBlobs.size());
+	LOG(LCameraBlob, LInfo, "Base blurring took %dus, finding maximas took %dus (%d+%d+%d), resegmenting %d/%d clusters into %d took %dus", 
+		times.blurTimeUS, times.maximaTimeUS, times.localMaxTimeUS, times.maxIterTimeUS, times.finalCheckTimeUS,
+		resegCount, (int)result->clusters.size(), (int)result->resegmentedClusters.size(), times.resegTimeUS);
+
+	LOG(LCameraBlob, LInfo, "Took %dus to refine %d large blobs!",
+		times.refineTimeUS, refineCount);
 
 	LOG(LCameraBlob, LInfo, "Took %fms to emulate camera frame in total, with %fms of preparation, and %fms of blurring/SSR!",
 		dtMS(t_prep, t_end), dtMS(t_prep, t_base), dtMS(t_base, t_masking));

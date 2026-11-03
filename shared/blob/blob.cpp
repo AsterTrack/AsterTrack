@@ -29,6 +29,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <cmath>
 
 
+static bool handleClusterSingle(Cluster &blob, const uint8_t *frame, uint32_t stride, const BlobProcessingParameters &params);
+
+static HoughParameters estimateHoughParameters1(Cluster &blob);
+static HoughParameters estimateHoughParameters2(Cluster &blob);
+
+static bool refineCluster(Cluster &blob, const uint8_t *frame, uint32_t stride,
+	const RefinementParameters params, const HoughParameters &hough,
+	std::vector<Vector2<float>> &edgeRefined, std::vector<bool> &edgeOutliers);
+
 PrecomputedKernels precomputeKernels(const BlobProcessingParameters &params)
 {
 	PrecomputedKernels kernels;
@@ -54,8 +63,9 @@ PrecomputedKernels precomputeKernels(const BlobProcessingParameters &params)
 	return kernels;
 }
 
-std::vector<Cluster> handleCluster(Cluster &&cluster, const uint8_t *frame, uint32_t stride, uint32_t width, uint32_t height,
-	const BlobProcessingParameters &params, const PrecomputedKernels &kernels, BlobProcessingTimes &times)
+template<bool DEBUG>
+std::vector<Cluster> handleClusterInternal(Cluster &&cluster, const uint8_t *frame, uint32_t stride, uint32_t width, uint32_t height,
+	const BlobProcessingParameters &params, const PrecomputedKernels &kernels, BlobProcessingTimes &times, InternalBlobProcessingData &data)
 {
 	std::vector<Cluster> subClusters;
 
@@ -79,19 +89,20 @@ std::vector<Cluster> handleCluster(Cluster &&cluster, const uint8_t *frame, uint
 		}
 		// Limit bounds by baseBounds, accounting for range
 		bounds.overlapWith(baseBounds.extendedBy(-range));
+		// TODO: may connect clusters for resegmentation even though they aren't competing, meaning one blob may consume area of another - bad!
+		// made some attempts to mitigate, but didn't work so well
 
 		dt0 = sclock::now();
 
 		if (params.base.blur)
-		{ // Blur base image in bounds of cluster
-			thread_local std::vector<uint8_t> image, temp;
-			image.resize(stride*height);
-			temp.resize(stride*height);
+		{ // Calculate partial blur (and store for resegmentation)
+			data.baseImage.resize(stride*height);
+			data.tempImage.resize(stride*height);
 			// Update bounds to be blurred
 			bounds.extendBy(range); // Add range since it needs to be blurred
 			bounds.overlapWith(baseBounds.extendedBy(-params.base.radius));
-			applySeparableKernel(frame, image.data(), temp.data(), stride, bounds, kernels.base);
-			baseImage = image.data();
+			applySeparableKernel(frame, data.baseImage.data(), data.tempImage.data(), stride, bounds, kernels.base);
+			baseImage = data.baseImage.data();
 			bounds.extendBy(-range); // Remove range to make it implicit
 		}
 
@@ -112,19 +123,17 @@ std::vector<Cluster> handleCluster(Cluster &&cluster, const uint8_t *frame, uint
 		};
 
 		// Find maxima hints
-		std::vector<std::vector<ScaleCenter>> maximaStages; // Unused
-		std::vector<ClusterPeakHint> maximaHints;
-		maximaHints = FindMaximaHints<false>(
+		data.maximaHints = FindMaximaHints<DEBUG>(
 			baseImage, stride, width, height,
 			kernels.ssr.size(), calcGaussian, bounds,
 			params.maximaHints,
-			cluster, maximaStages,
+			cluster, data.maximaStages,
 			times.localMaxTimeUS, times.maxIterTimeUS, times.finalCheckTimeUS);
 
 		dt1 = sclock::now();
 		times.maximaTimeUS += dtUS(dt0, dt1);
 
-		if (maximaHints.size() > 1 || (!maximaHints.empty() && params.classification.resegmentSingleClusters))
+		if (data.maximaHints.size() > 1 || (!data.maximaHints.empty() && params.classification.resegmentSingleClusters))
 		{
 			/**
 			* Re-segment clusters based on hints for local peaks
@@ -133,13 +142,10 @@ std::vector<Cluster> handleCluster(Cluster &&cluster, const uint8_t *frame, uint
 
 			dt0 = sclock::now();
 
-			std::vector<BlobEmulImage> floodfillStages; // Unused
-			std::vector<BlobEmulImage> resegmentationMasks; // Unused
-			std::vector<ScaleCenter> iterativeCenters; // Unused
-			subClusters = ResegmentCluster<false>(
+			subClusters = ResegmentCluster<DEBUG>(
 				baseImage, stride, width, height,
-				bounds, cluster, maximaHints, params,
-				floodfillStages, resegmentationMasks, iterativeCenters);
+				bounds, cluster, data.maximaHints, params,
+				data.floodfillStages, data.resegmentationMasks, data.iterativeCenters);
 
 			dt1 = sclock::now();
 			times.resegTimeUS += dtUS(dt0, dt1);
@@ -175,10 +181,6 @@ std::vector<Cluster> handleCluster(Cluster &&cluster, const uint8_t *frame, uint
 	 * Refinement methods for large clusters assuming them to be one blob
 	 */
 
-	TimePoint_t t_refinement = sclock::now();
-
-	thread_local std::vector<Vector2<float>> edgeRefined;
-	thread_local std::vector<bool> edgeOutliers;
 	for (auto &subCluster : subClusters)
 	{
 		if (subCluster.dots.size() < params.classification.refinementLower || subCluster.dots.size() > params.classification.refinementUpper)
@@ -188,7 +190,10 @@ std::vector<Cluster> handleCluster(Cluster &&cluster, const uint8_t *frame, uint
 
 		dt0 = sclock::now();
 
-		if (!refineCluster(subCluster, frame, stride, params.refinement, estimateHoughParameters1(subCluster), edgeRefined, edgeOutliers))
+		HoughParameters hough = estimateHoughParameters1(cluster);
+		if (DEBUG && data.debugOverrideHoughParams)
+			hough = data.explicitHoughParams;
+		if (!refineCluster(subCluster, frame, stride, params.refinement, hough, data.edgeRefined, data.edgeOutliers))
 		{ // Failed to refine
 			handleClusterSingle(subCluster, frame, stride, params);
 		}
@@ -200,7 +205,19 @@ std::vector<Cluster> handleCluster(Cluster &&cluster, const uint8_t *frame, uint
 	return subClusters;
 }
 
-bool handleClusterSingle(Cluster &blob, const uint8_t *frame, uint32_t stride, const BlobProcessingParameters &params)
+// Only used in emulation
+template std::vector<Cluster> handleClusterInternal<true>(Cluster &&cluster, const uint8_t *frame, uint32_t stride, uint32_t width, uint32_t height,
+	const BlobProcessingParameters &params, const PrecomputedKernels &kernels, BlobProcessingTimes &times, InternalBlobProcessingData &data);
+
+std::vector<Cluster> handleCluster(Cluster &&cluster, const uint8_t *frame, uint32_t stride, uint32_t width, uint32_t height,
+	const BlobProcessingParameters &params, const PrecomputedKernels &kernels, BlobProcessingTimes &times)
+{
+	// No debug, only images and refined edge/outliers are actually written and reused each frame, plus temporary maximaHints
+	thread_local InternalBlobProcessingData data = {};
+	return handleClusterInternal<false>(std::move(cluster), frame, stride, width, height, params, kernels, times, data);
+}
+
+static bool handleClusterSingle(Cluster &blob, const uint8_t *frame, uint32_t stride, const BlobProcessingParameters &params)
 {
 	blob.centroid.setZero();
 	unsigned int totalWeight = 0;
@@ -231,7 +248,7 @@ bool handleClusterSingle(Cluster &blob, const uint8_t *frame, uint32_t stride, c
 /**
  * Refine cluster using edge-based optimisation
  */
-bool refineCluster(Cluster &cluster, const uint8_t *frame, uint32_t stride,
+static bool refineCluster(Cluster &cluster, const uint8_t *frame, uint32_t stride,
 	const RefinementParameters params, const HoughParameters &hough,
 	std::vector<Vector2<float>> &edgeRefined, std::vector<bool> &edgeOutliers)
 {
@@ -306,7 +323,7 @@ bool refineCluster(Cluster &cluster, const uint8_t *frame, uint32_t stride,
 	return true;
 }
 
-HoughParameters estimateHoughParameters1(Cluster &blob)
+static HoughParameters estimateHoughParameters1(Cluster &blob)
 {
 	HoughParameters hough;
 	hough.boundsMid = blob.bounds.center<float>();
@@ -329,7 +346,7 @@ HoughParameters estimateHoughParameters1(Cluster &blob)
 	return hough;
 }
 
-HoughParameters estimateHoughParameters2(Cluster &blob)
+static HoughParameters estimateHoughParameters2(Cluster &blob)
 {
 	HoughParameters hough;
 	hough.boundsMid = blob.bounds.center<float>();

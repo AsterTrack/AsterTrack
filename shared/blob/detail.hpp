@@ -53,17 +53,27 @@ struct BlobEmulImage
 	std::vector<uint8_t> image;
 	std::string label;
 };
+// Exclusively used for debug output
+struct InternalBlobProcessingData
+{
+	std::vector<uint8_t> baseImage;
+	std::vector<uint8_t> tempImage;
 
-struct Cluster;
-struct BlobProcessingParameters;
-struct RefinementParameters;
-struct HoughParameters;
+	std::vector<Vector2<float>> edgeRefined;
+	std::vector<bool> edgeOutliers;
 
-bool handleClusterSingle(Cluster &blob, const uint8_t *frame, uint32_t stride, const BlobProcessingParameters &params);
+	// Image debug data (only written in emulation)
+	std::vector<BlobEmulImage> tempImages;
+	std::vector<BlobEmulImage> ssrImages;
+	std::vector<BlobEmulImage> floodfillStages;
+	std::vector<BlobEmulImage> resegmentationMasks;
 
-HoughParameters estimateHoughParameters1(Cluster &blob);
-HoughParameters estimateHoughParameters2(Cluster &blob);
+	// Point debug data (only written in emulation)
+	std::vector<ClusterPeakHint> maximaHints;
+	std::vector<std::vector<ScaleCenter>> maximaStages;
+	std::vector<ScaleCenter> iterativeCenters;
 
-bool refineCluster(Cluster &blob, const uint8_t *frame, uint32_t stride,
-	const RefinementParameters params, const HoughParameters &hough,
-	std::vector<Vector2<float>> &edgeRefined, std::vector<bool> &edgeOutliers);
+	// Override automatic parameter selection (only used in emulation)
+	bool debugOverrideHoughParams = false;
+	HoughParameters explicitHoughParams;
+};

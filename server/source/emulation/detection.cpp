@@ -92,18 +92,18 @@ void performBlobDetection(const CameraConfig &config, Bounds2i bounds,
 			blob.bounds.include(Bounds2<uint16_t>(x, y, x+1, y+1));
 			blob.dots.push_back(dot);
 			// Test surrounding members (combined blob-detection and connected-component labelling step)
-			int outsideCount = 0;
-			outsideCount += test(blob, x-1, y-1, test);
+			int outsideCount = 0, cornerCount = 0;
+			cornerCount += test(blob, x-1, y-1, test);
 			outsideCount += test(blob, x+0, y-1, test);
-			outsideCount += test(blob, x+1, y-1, test);
+			cornerCount += test(blob, x+1, y-1, test);
 			outsideCount += test(blob, x-1, y+0, test);
 			//test(blob, x+0, y+0, test);
 			outsideCount += test(blob, x+1, y+0, test);
-			outsideCount += test(blob, x-1, y+1, test);
+			cornerCount += test(blob, x-1, y+1, test);
 			outsideCount += test(blob, x+0, y+1, test);
-			outsideCount += test(blob, x+1, y+1, test);
+			cornerCount += test(blob, x+1, y+1, test);
 			// Add as edge point if one surrounding member is not part of the blob 
-			if (outsideCount < 8)
+			if (outsideCount < 4)
 				blob.edge.push_back(dot);
 			return true;
 		};

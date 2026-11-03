@@ -43,6 +43,7 @@ typedef std::bitset<16384> BGBitset; // 1280/8 x 800/8 = 16000, rounded up for h
 struct BlobDetection
 {
 	bool initialised;
+	BlobProcessingParameters params;
 
 	// Sizes
 	uint32_t maskIndexSize;
@@ -65,12 +66,12 @@ struct BlobDetection
 	std::vector<uint32_t> vpuBGBitmaskBackup;
 	uint32_t *vpuBGBitmask;
 
-	BlobDetection(Vector2<int> maskSize, Vector2<int> maskOffset, uint32_t *bgBitmask, ClassificationParameters params);
+	BlobDetection(Vector2<int> maskSize, Vector2<int> maskOffset, uint32_t *bgBitmask, const BlobProcessingParameters &params);
 	~BlobDetection();
 
 	inline operator bool() { return initialised; }
 
-	void updateParams(ClassificationParameters params);
+	void updateParams(const BlobProcessingParameters &newParams);
 
 	/* Read map and extract mask tiles with dots (1s) as blob tiles and enter them in a list */
 	template<bool CPU_BG = true>
@@ -92,6 +93,8 @@ struct BlobDetection
 
 	/* Analyses the regions detected in the last GPU step and outputs detected blobs into target array */
 	void performCCL(std::vector<Cluster> &blobs);
+	void mergeSatellites(const std::vector<Cluster> &tempBlobs, std::vector<Cluster> &blobs);
+	void postProcessBlobs(std::vector<Cluster> &blobs);
 
 	/* Background Calibration */
 	void initBackgroundCalibration();

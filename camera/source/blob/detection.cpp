@@ -29,12 +29,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 //#define BLOB_TRACE
 
 #define CALCULATE_BOUNDS_EARLY
-#define BLOB_MERGE_SATELLITES
-#define BLOB_POST_PASS
-
-#if !defined(BLOB_POST_PASS) && !defined(CALCULATE_BOUNDS_EARLY)
-#error "If bounds aren't calculated as blobs are built, and there's no post-pass on all dots, no bounds will be generated!"
-#endif
 
 // Component data config
 typedef uint8_t CompID; // Lower -> significantly better performance (cache size?), but limits MaxCompID
@@ -42,10 +36,6 @@ const CompID MaxCompID = 255; // Max intermediate component ID - higher than fin
 typedef uint32_t TileIndex; // Index into all tiles of an image, 16bit may not be enough for high resolutions
 typedef uint16_t TileID; // ID for stored tiles, limits MaxTileCount. Lower->better performance (cache size?)
 TileID InvalidTile = (TileID)-1;
-
-ClassificationParameters limits = {};
-
-const int minPtCnt = 2;
 
 /* Structures  */
 
@@ -72,7 +62,7 @@ struct Comp
 #endif
 };
 
-BlobDetection::BlobDetection(Vector2<int> maskSize, Vector2<int> maskOffset, uint32_t *bgBitmask, ClassificationParameters params)
+BlobDetection::BlobDetection(Vector2<int> maskSize, Vector2<int> maskOffset, uint32_t *bgBitmask, const BlobProcessingParameters &params)
 {
 	initialised = (cpuBGTileMaskStore.size() >= (maskSize.x()/8*maskSize.y()/8));
 	if (!initialised) return;
@@ -91,9 +81,9 @@ BlobDetection::BlobDetection(Vector2<int> maskSize, Vector2<int> maskOffset, uin
 	// Mask doesn't span the full image due to processing margins, offset blob output into image space
 	blobOffset = maskOffset;
 
+	updateParams(params);
+
 	// Setup resources used during blob detection
-	limits = params;
-	blobTiles.reserve(limits.maxTileCount);
 	blobCompMerge = new CompID[MaxCompID+1];
 	blobCompData = new Comp[MaxCompID+1];
 	blobMerge = new CompID[MaxCompID+1];
@@ -114,10 +104,10 @@ BlobDetection::~BlobDetection()
 	printf("-- Blob Detection Cleaned --\n");
 }
 
-void BlobDetection::updateParams(ClassificationParameters params)
+void BlobDetection::updateParams(const BlobProcessingParameters &newParams)
 {
-	limits = params;
-	blobTiles.reserve(limits.maxTileCount);
+	params = newParams;
+	blobTiles.reserve(params.classification.maxTileCount);
 }
 
 /* Blob Detection */
@@ -189,7 +179,7 @@ void BlobDetection::registerBlobTile(const uint32_t *bitmask, TileIndex tile)
 		}
 	}
 #ifdef BLOB_TRACE
-	printf("  Added region %d (%d, %d) with top %d and left %d\n", bgIndex, x, y, t, l);
+	printf("  Added region %d (%d, %d) with top %d and left %d\n", bgIndex, tX, tY, t, l);
 #endif
 	blobTiles.emplace_back(tX, tY, t, l, InvalidTile, InvalidTile, maskTiles[tile]);
 }
@@ -214,7 +204,7 @@ void BlobDetection::fetchMaskRegionsCPU(const uint32_t *bitmask)
 				registerBlobTile<true>(maskTiles, (tile+0)-maskTiles);
 			if (*(tile+1))
 				registerBlobTile<true>(maskTiles, (tile+1)-maskTiles);
-			if (blobTiles.size()+2 > limits.maxTileCount)
+			if (blobTiles.size()+2 > params.classification.maxTileCount)
 				break;
 		}
 	}
@@ -242,7 +232,7 @@ void BlobDetection::fetchMaskRegionsVPU(const uint32_t *bitmask, const void *vpu
 			if (maskTiles[tileIndex])
 				registerBlobTile<false>(maskTiles, tileIndex);
 		}
-		if (blobTiles.size()+1 > limits.maxTileCount)
+		if (blobTiles.size()+1 > params.classification.maxTileCount)
 			break;
 	}
 #ifdef BLOB_DEBUG
@@ -448,7 +438,6 @@ void BlobDetection::performCCL(std::vector<Cluster> &blobs)
 					{ // Two connected dots, assign and make sure both are merged
 						CompID topComp = resolveComponentMerge(blobCompMerge, top);
 						CompID leftComp = resolveComponentMerge(blobCompMerge, left);
-						compID = topComp;
 
 						if (leftComp != topComp)
 						{ // Separated components connected through this dot, merge components
@@ -461,6 +450,8 @@ void BlobDetection::performCCL(std::vector<Cluster> &blobs)
 							printf("Merging %d (%d) into %d (%d) at pos %d/%d!\n", left, leftComp, top, topComp, x, y);
 #endif
 						}
+						else
+							compID = topComp;
 					}
 					else if (top == 0 && left == 0)
 					{ // No connected components from top or left, assign new component
@@ -543,20 +534,46 @@ void BlobDetection::performCCL(std::vector<Cluster> &blobs)
 	printf("Found %d initial merged components, with max %d, list %d!\n", compNum, compIndex, (int)blobs.size());
 #endif
 
-#ifdef BLOB_MERGE_SATELLITES
-	// Create sorted mapping
-	std::vector<int> sortOrder;
-	sortOrder.reserve(tempBlobs.size());
-	for (int i = 0; i < tempBlobs.size(); i++)
-		sortOrder.push_back(i);
-	std::partial_sort(sortOrder.begin(), sortOrder.begin() + std::min(100, (int)sortOrder.size()), sortOrder.end(), [](const int &a, const int &b) -> bool {
-		return tempBlobs[a].ptCnt > tempBlobs[b].ptCnt;
-	});
+	blobs.clear();
+	mergeSatellites(tempBlobs, blobs);
 
-	const int mergePasses = 1;
-	const int satelliteMaxPtCnt = 5, mainMinPtCnt = 5;
-	const int minSatelliteAdvantage = 5;
-	const float extendFac = 1.2f, extendBase = 0.0f;
+	postProcessBlobs(blobs);
+
+#ifdef BLOB_DEBUG
+	printf("Found %d blobs from %d initial blobs!\n", blobs.size(), tempBlobs.size());
+#endif
+}
+
+void BlobDetection::mergeSatellites(const std::vector<Cluster> &tempBlobs, std::vector<Cluster> &blobs)
+{
+	auto &sat = params.ccl.satellites;
+	if (!sat.merge)
+	{
+		blobs.clear();
+		blobs.reserve(tempBlobs.size());
+		for (int i = 0; i < tempBlobs.size(); i++)
+		{
+			auto &blob = tempBlobs[i];
+			if (blob.ptCnt < params.filtering.blobTinyThreshold) continue; // Too small to be a reasonable blob
+
+	#ifdef BLOB_TRACE
+			printf("Cluster %d has size %f around %f / %f  with %d dots!\n",
+				i, blob.size, blob.centroid.x(), blob.centroid.y(), (int)blob.ptCnt);
+	#endif
+
+			// Setup as actual blob
+			blobMerge[i] = blobs.size();
+			blobs.push_back(blob);
+		}
+	}
+
+	// Create sorted mapping
+	std::vector<int> sortOrder(tempBlobs.size());
+	for (int i = 0; i < tempBlobs.size(); i++)
+		sortOrder[i] = i;
+	std::partial_sort(sortOrder.begin(), sortOrder.begin() + std::min(100, (int)sortOrder.size()), sortOrder.end(),
+		[&](const int &a, const int &b) -> bool { return tempBlobs[a].ptCnt > tempBlobs[b].ptCnt; });
+
 	
 	// Finalize clusters
 	blobs.clear();
@@ -565,8 +582,8 @@ void BlobDetection::performCCL(std::vector<Cluster> &blobs)
 	{
 		int index = sortOrder[i];
 		if (index < 0) continue; // Already claimed
-		if (tempBlobs[index].ptCnt < minPtCnt) 
-		{ // Too small to be a reasonable blob
+		if (tempBlobs[index].ptCnt < params.filtering.blobTinyThreshold) 
+		{ // Too small to be a reasonable blob, may still be merged as satellite
 			blobMerge[index] = 0;
 			continue;
 		}
@@ -576,7 +593,7 @@ void BlobDetection::performCCL(std::vector<Cluster> &blobs)
 		blobMerge[index] = blobs.size();
 		Cluster &cluster = blobs[blobMerge[index]-1];
 
-		if (tempBlobs[index].ptCnt < mainMinPtCnt) continue; // Too small to have satellites
+		if (tempBlobs[index].ptCnt < sat.minPointsMain) continue; // Too small to have satellites
 
 #ifdef CALCULATE_BOUNDS_EARLY
 		Bounds2<float> bounds;
@@ -586,7 +603,7 @@ void BlobDetection::performCCL(std::vector<Cluster> &blobs)
 		auto updateArea = [&]()
 		{
 			// Extend range factor
-			float s = extendFac * (1.0f + extendBase/cluster.ptCnt);
+			float s = sat.extendFac * (1.0f + sat.extendBase/cluster.ptCnt);
 
 #ifdef CALCULATE_BOUNDS_EARLY
 			bounds = cluster.bounds.cast<float>();
@@ -604,14 +621,13 @@ void BlobDetection::performCCL(std::vector<Cluster> &blobs)
 
 		// Attempt to merge with smaller blobs (later in sort order) that are closeby (satellite artifacts)
 		int mergeCnt = 0;
-		for (int n = 0; n < mergePasses; n++)
 		for (int j = i+1; j < sortOrder.size(); j++)
 		{
 			int candIndex = sortOrder[j];
 			if (candIndex < 0) continue; // Already claimed
 
 			const Cluster &cand = tempBlobs[candIndex];
-			if (cand.ptCnt > satelliteMaxPtCnt || cand.ptCnt*minSatelliteAdvantage > cluster.ptCnt)
+			if (cand.ptCnt > sat.maxPointsSatellite || cand.ptCnt*sat.minAdvantage > cluster.ptCnt)
 				continue; // Not small enough to be a satellite
 
 #ifdef CALCULATE_BOUNDS_EARLY
@@ -642,27 +658,10 @@ void BlobDetection::performCCL(std::vector<Cluster> &blobs)
 			i, cluster.size, cluster.centroid.x(), cluster.centroid.y(), (int)cluster.ptCnt, mergeCnt);
 #endif
 	}
+}
 
-#else // BLOB_MERGE_SATELLITES
-
-	blobs.clear();
-	blobs.reserve(tempBlobs.size());
-	for (int i = 0; i < tempBlobs.size(); i++)
-	{
-		if (tempBlobs[i].ptCnt < minPtCnt) continue; // Too small to be a reasonable blob
-
-		// Setup as actual blob
-		blobs.push_back(tempBlobs[i]);
-		blobMerge[i] = blobs.size();
-
-#ifdef BLOB_TRACE
-		printf("Cluster %d has size %f around %f / %f  with %d dots!\n",
-			i, cluster.size, cluster.centroid.x(), cluster.centroid.y(), (int)cluster.ptCnt);
-#endif
-	}
-
-#endif
-
+void BlobDetection::postProcessBlobs(std::vector<Cluster> &blobs)
+{
 	for (Cluster &cluster : blobs)
 	{
 		// Offset blob coordinates by mask offset
@@ -680,12 +679,11 @@ void BlobDetection::performCCL(std::vector<Cluster> &blobs)
 #endif
 	}
 
-#ifdef BLOB_POST_PASS
 	// Fill clusters dots and edge arrays (and bounds if not CALCULATE_BOUNDS_EARLY)
 	for (Cluster &cluster : blobs)
 	{
 		cluster.dots.reserve(cluster.ptCnt);
-		if (cluster.ptCnt >= limits.refinementLower && cluster.ptCnt < limits.refinementUpper)
+		if (cluster.ptCnt >= params.classification.refinementLower && cluster.ptCnt < params.classification.refinementUpper)
 		{ // Approximation for roughly circular objects, slightly overestimated
 			cluster.edge.reserve(std::min(cluster.ptCnt, cluster.ptCnt/2 + 15));
 		}
@@ -707,28 +705,28 @@ void BlobDetection::performCCL(std::vector<Cluster> &blobs)
 				Vector2<uint16_t> dot(tile->x * 8 + x + blobOffset.x(), tile->y * 4 + y + blobOffset.y());
 				cluster->dots.push_back(dot);
 
-				if (cluster->ptCnt >= limits.refinementLower && cluster->ptCnt < limits.refinementUpper)
+				if (cluster->ptCnt >= params.classification.refinementLower && cluster->ptCnt < params.classification.refinementUpper)
 				{ // Test for edge case
 					bool isEdge = false;
 					if (!isEdge)
 					{
-						if (x == 0) isEdge = (tile->l == InvalidTile) || (!blobTiles[tile->l].compMap[7][y]);
-						else isEdge = !tile->compMap[x-1][y];
+						if (x > 0) isEdge = !tile->compMap[x-1][y];
+						else isEdge = (tile->l == InvalidTile) || (!blobTiles[tile->l].compMap[7][y]);
 					}
 					if (!isEdge)
 					{
-						if (x == 7) isEdge = (tile->r == InvalidTile) || (!blobTiles[tile->r].compMap[0][y]);
-						else isEdge = !tile->compMap[x+1][y];
+						if (x < 7) isEdge = !tile->compMap[x+1][y];
+						else isEdge = (tile->r == InvalidTile) || (!blobTiles[tile->r].compMap[0][y]);
 					}
 					if (!isEdge)
 					{
-						if (y == 0) isEdge = (tile->t == InvalidTile) || (!blobTiles[tile->t].compMap[x][3]);
-						else isEdge = !tile->compMap[x][y-1];
+						if (y > 0) isEdge = !tile->compMap[x][y-1];
+						else isEdge = (tile->t == InvalidTile) || (!blobTiles[tile->t].compMap[x][3]);
 					}
 					if (!isEdge)
 					{
-						if (y == 3) isEdge = (tile->b == InvalidTile) || (!blobTiles[tile->b].compMap[x][0]);
-						else isEdge = !tile->compMap[x][y+1];
+						if (y < 3) isEdge = !tile->compMap[x][y+1];
+						else isEdge = (tile->b == InvalidTile) || (!blobTiles[tile->b].compMap[x][0]);
 					}
 					if (isEdge)
 					{ // Add to edges array
@@ -742,11 +740,6 @@ void BlobDetection::performCCL(std::vector<Cluster> &blobs)
 			}
 		}
 	}
-#endif
-
-#ifdef BLOB_DEBUG
-	printf("Found %d blobs from %d initial blobs!\n", blobs.size(), tempBlobs.size());
-#endif
 }
 
 static inline CompID resolveComponentMerge(CompID *blobCompMerge, CompID compID)

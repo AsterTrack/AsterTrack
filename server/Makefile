@@ -268,7 +268,7 @@ INTERFACE_CPP = \
 	ui/util/nfd.cpp \
 	emulation/detection.cpp emulation/integration.cpp
 
-INTERFACE_SHARED_CPP = blob/blob.cpp blob/refinement.cpp
+INTERFACE_SHARED_CPP = blob/blob.cpp
 INTERFACE_SHARED_C =
 
 INTERFACE_DEP_CPP = \

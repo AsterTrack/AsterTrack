@@ -82,7 +82,7 @@ void performBlobDetection(const CameraConfig &config, Bounds2i bounds,
 	{
 		auto test_impl = [&](Cluster &blob, int x, int y, auto &test)
 		{
-			if (blob.ptCnt > 10000) return false; // Blob will be split up
+			if (blob.dots.size() > 10000) return false; // Blob will be split up
 			if (x < bounds.min.x() || y < bounds.min.y() || x >= bounds.max.x() || y >= bounds.max.y()) return false;
 			if (mask.test(y*width+x)) return true; // Already part of blob
 			if (!TestPixel(x, y, true)) return false;
@@ -91,7 +91,6 @@ void performBlobDetection(const CameraConfig &config, Bounds2i bounds,
 			blob.centroid += dot.cast<float>();
 			blob.bounds.include(Bounds2<uint16_t>(x, y, x+1, y+1));
 			blob.dots.push_back(dot);
-			blob.ptCnt++;
 			// Test surrounding members (combined blob-detection and connected-component labelling step)
 			int outsideCount = 0;
 			outsideCount += test(blob, x-1, y-1, test);
@@ -120,12 +119,12 @@ void performBlobDetection(const CameraConfig &config, Bounds2i bounds,
 		// Recursively build blob
 		Cluster blob = {};
 		TestJoinBlob(blob, x, y);
-		if (blob.ptCnt == 0) continue;
+		if (blob.dots.empty()) continue;
 
 		// Finalise centroid
-		blob.centroid /= blob.ptCnt;
+		blob.centroid /= blob.dots.size();
 		// No better estimation of size
-		blob.size = std::sqrt((float)blob.ptCnt / PI);
+		blob.size = std::sqrt<float>(blob.dots.size() / PI);
 
 		blobs.push_back(std::move(blob));
 	}

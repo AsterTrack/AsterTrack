@@ -18,12 +18,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 #ifndef EMULATION_H
 #define EMULATION_H
 
-
 #include "emulation/detection.hpp" // Simplified replacement for the blob detection subsystem
-#include "blob/parameters.hpp" // Parameters for all blob detection algorithms
-#include "blob/blob.hpp" // Exact copy of the blob refinement subsystem
+
 #include "blob/qpu_blob_tiled.hpp" // To re-evaluate blob detection program layout and coverage
-#include "blob/resegmentation.hpp" // Resegmenting clusters to make sure only peaks are included
+
+#include "blob/blob.hpp" // Exact copy of the blob refinement subsystem
+#include "blob/detail.hpp" // Internals of blob processing
+#include "blob/blur_kernels.inl" // Kernels used for blurring image
+#include "blob/refinement.inl" // Refining large clusters using their edge
+#include "blob/resegmentation.inl" // Resegmenting clusters to make sure only peaks are included
 
 #include "server/server.hpp"
 #include "pipeline/record.hpp"
@@ -35,7 +38,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 #include "util/log.hpp"
 
 #include <vector>
-#include <cstdint>
 
 // Immediate results and debug data of emulated blob detection 
 struct BlobEmulationResults
@@ -139,6 +141,7 @@ static std::shared_ptr<BlobEmulationResults> performCameraEmulation(const Tracki
 	TimePoint_t t_base = sclock::now();
 
 	// Base image with optional blurring
+	PrecomputedKernels kernels = precomputeKernels(params);
 	std::vector<uint8_t> fullBaseImage(frame->image.size());
 	std::vector<uint8_t> partialBaseImage(frame->image.size());
 	std::vector<uint8_t> tempImage(frame->image.size());
@@ -150,9 +153,8 @@ static std::shared_ptr<BlobEmulationResults> performCameraEmulation(const Tracki
 
 		// Real gaussian blur
 		TimePoint_t dt0 = sclock::now();
-		baseKernel = discreteGaussianKernel(params.base.sigma, params.base.radius);
 		auto bounds = imageRect.extendedBy(-params.base.radius);
-		applySeparableKernel(frame->image.data(), fullBaseImage.data(), tempImage.data(), stride, bounds, baseKernel);
+		applySeparableKernel(frame->image.data(), fullBaseImage.data(), tempImage.data(), stride, bounds, kernels.base);
 		TimePoint_t dt1 = sclock::now();
 		baseGaussianTime = dtMS(dt0, dt1);
 		result->tempImages.emplace_back(fullBaseImage, 
@@ -187,22 +189,17 @@ static std::shared_ptr<BlobEmulationResults> performCameraEmulation(const Tracki
 
 	TimePoint_t t_ssr = sclock::now();
 
-	// Precalculate SSR gaussian parameters
-	std::vector<float> ssrSigmas;
-	std::vector<std::vector<float>> ssrKernels;
-	generateSSR(params.ssr, ssrSigmas, ssrKernels);
-
 	// Precalculate full SSR (Scale Space Representation) of image
-	std::vector<std::vector<uint8_t>> ssrGaussians(ssrKernels.size(), frame->image);
+	std::vector<std::vector<uint8_t>> ssrGaussians(kernels.ssr.size(), frame->image);
 	float ssrGaussianTimes = 0;
-	for (int s = 0; s < ssrKernels.size(); s++)
+	for (int s = 0; s < kernels.ssr.size(); s++)
 	{
-		int radius = (ssrKernels[s].size()-1)/2;
+		int radius = (kernels.ssr[s].size()-1)/2;
 		TimePoint_t dt0 = sclock::now();
-		applySeparableKernel(fullBaseImage.data(), ssrGaussians[s].data(), tempImage.data(), stride, baseBounds.extendedBy(-radius), ssrKernels[s]);
+		applySeparableKernel(fullBaseImage.data(), ssrGaussians[s].data(), tempImage.data(), stride, baseBounds.extendedBy(-radius), kernels.ssr[s]);
 		TimePoint_t dt1 = sclock::now();
 		ssrGaussianTimes += dtMS(dt0, dt1);
-		result->ssrImages.emplace_back(ssrGaussians[s], asprintf_s("Gaussian %d - Sigma %f, Radius %d - %fms", s, ssrSigmas[s], radius, dtMS(dt0, dt1)));
+		result->ssrImages.emplace_back(ssrGaussians[s], asprintf_s("Gaussian %d - Sigma %f, Radius %d - %fms", s, kernels.sigmas[s], radius, dtMS(dt0, dt1)));
 	}
 
 	LOG(LCameraBlob, LInfo, "Calculating base image took %fms (%fms for box blur), full gaussian SSR took %fms",
@@ -273,7 +270,7 @@ static std::shared_ptr<BlobEmulationResults> performCameraEmulation(const Tracki
 	// Calculating gaussians on-demand
 	auto calcGaussian = [&](int scale, Eigen::Vector2i dot) -> uint8_t
 	{
-		return (uint8_t)calcKernelBorder(frame->image.data(), stride, width, height, dot, ssrKernels[scale]);
+		return (uint8_t)calcKernelBorder(frame->image.data(), stride, width, height, dot, kernels.ssr[scale]);
 	};
 	for (int b = 0; b < result->clusters.size(); b++)
 	{
@@ -307,7 +304,7 @@ static std::shared_ptr<BlobEmulationResults> performCameraEmulation(const Tracki
 		// Debug run
 		FindMaximaHints<true>(
 			fullBaseImage.data(), stride, width, height,
-			ssrKernels.size(), queryGaussian, bounds,
+			kernels.ssr.size(), queryGaussian, bounds,
 			params.maximaHints,
 			cluster, maximaStages,
 			localMaxTimeUSDbg, maxIterTimeUSDbg, finalCheckTimeUSDbg);
@@ -327,7 +324,7 @@ static std::shared_ptr<BlobEmulationResults> performCameraEmulation(const Tracki
 		dt0 = sclock::now();
 		std::vector<ClusterPeakHint> hints = FindMaximaHints<false>(
 			partialBaseImage.data(), stride, width, height,
-			ssrKernels.size(), calcGaussian, bounds,
+			kernels.ssr.size(), calcGaussian, bounds,
 			params.maximaHints,
 			cluster, maximaStages,
 			localMaxTimeUS, maxIterTimeUS, finalCheckTimeUS);
@@ -395,7 +392,7 @@ static std::shared_ptr<BlobEmulationResults> performCameraEmulation(const Tracki
 		std::move(std::begin(resegmentedClusters), std::end(resegmentedClusters), std::back_inserter(result->resegmentedClusters));
 	}
 
-	result->tempImages.emplace_back(partialBaseImage, asprintf_s("Base Gaussian Blur (Partial) - Sigma %f, Radius %d###BasePart", ssrSigmas[0], params.base.radius));
+	result->tempImages.emplace_back(partialBaseImage, asprintf_s("Base Gaussian Blur (Partial) - Sigma %f, Radius %d###BasePart", kernels.sigmas[0], params.base.radius));
 	LOG(LCameraBlob, LInfo, "Base blurring took %dus, finding maximas took %dus (%d+%d+%d), resegmenting %d/%d clusters into %d took %dus", 
 		blurTimeUS, maximaHintTimeUS, localMaxTimeUS, maxIterTimeUS, finalCheckTimeUS, resegmentedClusterCount, (int)result->clusters.size(), (int)result->resegmentedClusters.size(), resegmentationTimeUS);
 
@@ -445,7 +442,7 @@ static std::shared_ptr<BlobEmulationResults> performCameraEmulation(const Tracki
 		}
 
 		edgeRefined.clear();
-		bool refined = refineCluster(cluster, frame->image.data(), stride, params.refinement, estimateHoughParameters1(cluster), 10, edgeRefined, edgeOutliers);
+		bool refined = refineCluster(cluster, frame->image.data(), stride, params.refinement, estimateHoughParameters1(cluster), edgeRefined, edgeOutliers);
 
 		// Update visualisation using temporary edgeRefined
 		for (int e = 0; e < edgeRefined.size(); e++)

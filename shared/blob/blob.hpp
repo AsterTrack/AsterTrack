@@ -19,7 +19,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 #define BLOB_H
 
 #include "parameters.hpp"
-#include "refinement.hpp"
 
 #include "util/eigendef.hpp"
 
@@ -33,7 +32,6 @@ struct Cluster
 	std::vector<Vector2<uint16_t>> edge;
 	float size = 0;			// Estimate of the radius in pixels, doesn't scale well with small blobs
 	float contrast = 0;		// Contrast between base and peak, derived value
-	float certainty = 0;	// Rough measure for scale*peak value, from maxima hint stage
 	float reliability = 0;	// Measure of how much data supports the accuracy of the centroid
 	float circularity = 0;	// Measure of how circular the blob is
 	float weight = 0;		// Weight, as in the sum of the pixel value 
@@ -46,23 +44,19 @@ struct Cluster
 struct PrecomputedKernels
 {
     std::vector<float> base;
+	std::vector<float> sigmas;
     std::vector<std::vector<float>> ssr;
+};
+
+struct BlobProcessingTimes
+{
+	int blurTimeUS, maximaTimeUS, localMaxTimeUS, maxIterTimeUS;
+	int finalCheckTimeUS, resegTimeUS, refineTimeUS;
 };
 
 PrecomputedKernels precomputeKernels(const BlobProcessingParameters &params);
 
 std::vector<Cluster> handleCluster(Cluster &&cluster, const uint8_t *frame, uint32_t stride, uint32_t width, uint32_t height,
-	const BlobProcessingParameters &params, const PrecomputedKernels &kernels,
-	int &blurTimeUS, int &maximaTimeUS, int &localMaxTimeUS, int &maxIterTimeUS,
-	int &finalCheckTimeUS, int &resegTimeUS, int &refineTimeUS);
-
-bool handleClusterSingle(Cluster &blob, const uint8_t *frame, uint32_t stride, const BlobProcessingParameters &params);
-
-HoughParameters estimateHoughParameters1(Cluster &blob);
-HoughParameters estimateHoughParameters2(Cluster &blob);
-
-bool refineCluster(Cluster &blob, const uint8_t *frame, uint32_t stride,
-	const RefinementParameters params, const HoughParameters &hough, int refineIt,
-	std::vector<Vector2<float>> &edgeRefined, std::vector<bool> &edgeOutliers);
+	const BlobProcessingParameters &params, const PrecomputedKernels &kernels, BlobProcessingTimes &times);
 
 #endif // BLOB_H

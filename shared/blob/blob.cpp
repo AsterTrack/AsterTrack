@@ -15,10 +15,14 @@ You should have received a copy of the GNU General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-#include "blob.hpp"
-#include "resegmentation.hpp"
-
 //#define LOG_MAX_LEVEL LDebug
+
+#include "blob.hpp"
+#include "detail.hpp"
+#include "blur_kernels.inl"
+#include "resegmentation.inl"
+#include "refinement.inl"
+
 #include "util/log.hpp"
 #include "util/util.hpp"
 
@@ -28,21 +32,34 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 PrecomputedKernels precomputeKernels(const BlobProcessingParameters &params)
 {
 	PrecomputedKernels kernels;
+	// Generate filter kernel for base blur
 	kernels.base = discreteGaussianKernel(params.base.sigma, params.base.radius);
 	normaliseKernel(kernels.base);
-	std::vector<float> ssrSigmas;
-	generateSSR(params.ssr, ssrSigmas, kernels.ssr);
+	// Generate filter kernels for Scale Space Representation
+	int ssrScales = params.ssr.sigmaSteps;
+	float ssrCurve = params.ssr.sigmaCurve;
+	float sigmaMinCurved = std::pow(params.ssr.sigmaMin, ssrCurve);
+	float sigmaStepCurved = (std::pow(params.ssr.sigmaMax, ssrCurve) - sigmaMinCurved)/std::max(1, ssrScales-1);
+	float ssrGaussianTimes = 0;
+	kernels.sigmas.resize(params.ssr.sigmaSteps);
+	kernels.ssr.resize(params.ssr.sigmaSteps);
+	for (int s = 0; s < ssrScales; s++)
+	{
+		float sigma = std::pow(sigmaMinCurved + s*sigmaStepCurved, 1.0f/ssrCurve);
+		int radius = std::ceil(params.ssr.sigmaTrunc * sigma);
+		kernels.sigmas[s] = sigma;
+		kernels.ssr[s] = discreteGaussianKernel(sigma, radius);
+		normaliseKernel(kernels.ssr[s]);
+	}
 	return kernels;
 }
 
 std::vector<Cluster> handleCluster(Cluster &&cluster, const uint8_t *frame, uint32_t stride, uint32_t width, uint32_t height,
-	const BlobProcessingParameters &params, const PrecomputedKernels &kernels,
-	int &blurTimeUS, int &maximaTimeUS, int &localMaxTimeUS, int &maxIterTimeUS,
-	int &finalCheckTimeUS, int &resegTimeUS, int &refineTimeUS)
+	const BlobProcessingParameters &params, const PrecomputedKernels &kernels, BlobProcessingTimes &times)
 {
 	std::vector<Cluster> subClusters;
 
-	if (cluster.dots.size() <= params.filtering.blobTinyThreshold)
+	if (cluster.dots.size() < params.filtering.blobTinyThreshold)
 	{ // Almost certainly a single, tiny blob
 		return subClusters;
 	}
@@ -79,7 +96,7 @@ std::vector<Cluster> handleCluster(Cluster &&cluster, const uint8_t *frame, uint
 		}
 
 		dt1 = sclock::now();
-		blurTimeUS += dtUS(dt0, dt1);
+		times.blurTimeUS += dtUS(dt0, dt1);
 
 		/**
 		* Find peaks in clusters to detect merged blobs
@@ -96,17 +113,18 @@ std::vector<Cluster> handleCluster(Cluster &&cluster, const uint8_t *frame, uint
 
 		// Find maxima hints
 		std::vector<std::vector<ScaleCenter>> maximaStages; // Unused
-		std::vector<ClusterPeakHint> hints = FindMaximaHints<false>(
+		std::vector<ClusterPeakHint> maximaHints;
+		maximaHints = FindMaximaHints<false>(
 			baseImage, stride, width, height,
 			kernels.ssr.size(), calcGaussian, bounds,
 			params.maximaHints,
 			cluster, maximaStages,
-			localMaxTimeUS, maxIterTimeUS, finalCheckTimeUS);
+			times.localMaxTimeUS, times.maxIterTimeUS, times.finalCheckTimeUS);
 
 		dt1 = sclock::now();
-		maximaTimeUS += dtUS(dt0, dt1);
+		times.maximaTimeUS += dtUS(dt0, dt1);
 
-		if (hints.size() > 1 || (!hints.empty() && params.classification.resegmentSingleClusters))
+		if (maximaHints.size() > 1 || (!maximaHints.empty() && params.classification.resegmentSingleClusters))
 		{
 			/**
 			* Re-segment clusters based on hints for local peaks
@@ -120,11 +138,11 @@ std::vector<Cluster> handleCluster(Cluster &&cluster, const uint8_t *frame, uint
 			std::vector<ScaleCenter> iterativeCenters; // Unused
 			subClusters = ResegmentCluster<false>(
 				baseImage, stride, width, height,
-				bounds, cluster, hints, params,
+				bounds, cluster, maximaHints, params,
 				floodfillStages, resegmentationMasks, iterativeCenters);
 
 			dt1 = sclock::now();
-			resegTimeUS += dtUS(dt0, dt1);
+			times.resegTimeUS += dtUS(dt0, dt1);
 		}
 		else
 		{ // Not resegmenting, handle normally
@@ -170,13 +188,13 @@ std::vector<Cluster> handleCluster(Cluster &&cluster, const uint8_t *frame, uint
 
 		dt0 = sclock::now();
 
-		if (!refineCluster(subCluster, frame, stride, params.refinement, estimateHoughParameters1(subCluster), 10, edgeRefined, edgeOutliers))
+		if (!refineCluster(subCluster, frame, stride, params.refinement, estimateHoughParameters1(subCluster), edgeRefined, edgeOutliers))
 		{ // Failed to refine
 			handleClusterSingle(subCluster, frame, stride, params);
 		}
 
 		dt1 = sclock::now();
-		refineTimeUS += dtUS(dt0, dt1);
+		times.refineTimeUS += dtUS(dt0, dt1);
 	}
 
 	return subClusters;
@@ -199,37 +217,37 @@ bool handleClusterSingle(Cluster &blob, const uint8_t *frame, uint32_t stride, c
 	float contrast = maxValue-minValue;
 	if (contrast < params.filtering.minContrastValue)
 		return false; // Probably just insignificant peak in bright area - ignore
-	blob.ptCnt = blob.dots.size();
 	blob.centroid /= totalWeight;
-	blob.size = std::sqrt((float)blob.ptCnt / PI);
+	blob.size = std::sqrt((float)blob.dots.size() / PI);
 	blob.contrast = contrast;
-	blob.certainty = NAN;
 	blob.reliability = blob.dots.size();
 	blob.circularity = 0; // TODO
 	blob.weight = totalWeight;
 	blob.value = blob.contrast + blob.weight/20;
-	// NOTE: More or less mirrored with resegmentation.hpp;;ResegmentCluster
+	// NOTE: More or less mirrored with resegmentation.inl::ResegmentCluster
 	return true;
 }
 
-
-bool refineCluster(Cluster &blob, const uint8_t *frame, uint32_t stride,
-	const RefinementParameters params, const HoughParameters &hough, int refineIt,
+/**
+ * Refine cluster using edge-based optimisation
+ */
+bool refineCluster(Cluster &cluster, const uint8_t *frame, uint32_t stride,
+	const RefinementParameters params, const HoughParameters &hough,
 	std::vector<Vector2<float>> &edgeRefined, std::vector<bool> &edgeOutliers)
 {
 	auto t1 = sclock::now();
 
-	// Refine the blob edge using the grayscale gradient
-	refineBlobEdge(blob.edge, frame, stride, edgeRefined, params.targetEdgeVal, params.maxEdgeOffsetPX);
+	// Refine the cluster edge using the grayscale gradient
+	refineBlobEdge(cluster.edge, frame, stride, edgeRefined, params.targetEdgeVal, params.maxEdgeOffsetPX);
 
 	auto t2 = sclock::now();
 	
-    // Vote on best parameters using a hough transform
+	// Vote on best parameters using a hough transform
 	int radiusStep = -1;
 	Vector2<float> center;
 	if (!getRefinementEstimate(edgeRefined, hough, radiusStep, center))
-	{ // No better estimation of blob
-		LOG(LCameraBlob, LDebug, "Failed to refine blob of %d edge points!", (int)blob.edge.size());
+	{ // No better estimation of cluster
+		LOG(LCameraBlob, LDebug, "Failed to refine cluster of %d edge points!", (int)cluster.edge.size());
 		return false;
 	}
 
@@ -247,8 +265,8 @@ bool refineCluster(Cluster &blob, const uint8_t *frame, uint32_t stride,
 		if (!edgeOutliers[i]) perimeterCnt++;
 	}
 	if (perimeterCnt == 0)
-	{ // No better estimation of blob
-		LOG(LCameraBlob, LDebug, "Failed to refine blob of %d edge points after best estimate had no inlier edge!", (int)blob.edge.size());
+	{ // No better estimation of cluster
+		LOG(LCameraBlob, LDebug, "Failed to refine cluster of %d edge points after best estimate had no inlier edge!", (int)cluster.edge.size());
 		return false;
 	}
 
@@ -256,33 +274,31 @@ bool refineCluster(Cluster &blob, const uint8_t *frame, uint32_t stride,
 
 	// Iteratively refine parameters to fit a set of inlier edge points
 	Vector2<float> houghCenter = center;
-	perimeterCnt = iterativeRefinement(center, radius, edgeRefined, edgeOutliers, refineIt);
+	perimeterCnt = iterativeRefinement(center, radius, edgeRefined, edgeOutliers, params.iterations);
 	if (perimeterCnt == 0)
-	{ // No better estimation of blob
-		LOG(LCameraBlob, LDebug, "Failed to refine blob of %d edge points after iterative refinement left no inlier edge!", (int)blob.edge.size());
+	{ // No better estimation of cluster
+		LOG(LCameraBlob, LDebug, "Failed to refine cluster of %d edge points after iterative refinement left no inlier edge!", (int)cluster.edge.size());
 		return false;
 	}
 
 	auto t5 = sclock::now();
 
-	// Re-assign blob parameters (may have already been set in ResegmentCluster)
-	blob.ptCnt = blob.dots.size();
-	blob.centroid = center;
-	blob.size = radius;
-	blob.reliability = blob.dots.size() * ((float)perimeterCnt/blob.edge.size());
-	blob.circularity = (float)perimeterCnt/blob.edge.size(); // TODO
-	if (blob.weight == 0)
+	// Re-assign cluster parameters (may have already been set in ResegmentCluster)
+	cluster.centroid = center;
+	cluster.size = radius;
+	cluster.reliability = cluster.dots.size() * ((float)perimeterCnt/cluster.edge.size());
+	cluster.circularity = (float)perimeterCnt/cluster.edge.size(); // TODO
+	if (cluster.weight == 0)
 	{ // Overwrite only if not already set in ResegmentCluster
-		blob.contrast = 230; // 255-params.floodfilling.threshold.min;
-		blob.certainty = NAN;
-		blob.weight = NAN;
-		blob.value = blob.contrast + blob.ptCnt * 230/20.0f;
+		cluster.contrast = 230; // 255-params.floodfilling.threshold.min;
+		cluster.weight = NAN;
+		cluster.value = cluster.contrast + cluster.dots.size() * 230/20.0f;
 	}
-	// NOTE: More or less mirrored with resegmentation.hpp;;ResegmentCluster
+	// NOTE: More or less mirrored with resegmentation.inl::ResegmentCluster
 
 	LOG(LCameraBlob, LDebug, "Refined point from (%fpx, %fpx) to (%fpx, %fpx) (%fpx), reliability %.2f",
-		houghCenter.x(), houghCenter.y(), blob.centroid.x(), blob.centroid.y(), 
-		(blob.centroid - houghCenter).norm(), blob.reliability);
+		houghCenter.x(), houghCenter.y(), cluster.centroid.x(), cluster.centroid.y(), 
+		(cluster.centroid - houghCenter).norm(), cluster.reliability);
 
 	LOG(LCameraBlob, LDebug, "Took a total of %fms! Refining: %fms - Hough: %fms - Optimising: %fm",
 		dtMS(t1, sclock::now()), dtMS(t1, t2), dtMS(t2, t3), dtMS(t4, t5));

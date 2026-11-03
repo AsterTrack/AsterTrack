@@ -205,7 +205,7 @@ bool ProcessingStage(TrackingCameraState &state, VC_BASE &base)
 	if (!state.noVPU && !fetching)
 		printf("-- Failed to setup VPU fetching program! Falling back to CPU only! --\n");
 
-	BlobDetection detect(layout.maskSize, layout.maskOffset, bgBitmask, state.blobParams.classification);
+	BlobDetection detect(layout.maskSize, layout.maskOffset, bgBitmask, state.blobParams);
 	if (!detect)
 	{ // Shouldn't actually fail, just basic init
 		printf("-- Failed to initialize blob detection! --\n");
@@ -677,7 +677,7 @@ bool ProcessingStage(TrackingCameraState &state, VC_BASE &base)
 			acceptCPUConfig(state);
 			if (state.blobParams.base.blur)
 				kernels = precomputeKernels(state.blobParams);
-			detect.updateParams(state.blobParams.classification);
+			detect.updateParams(state.blobParams);
 		}
 
 		if (state.updateMode.exchange(false))
@@ -891,21 +891,20 @@ bool ProcessingStage(TrackingCameraState &state, VC_BASE &base)
 					nice(-10); // Medium-High priority
 					TimePoint_t t0 = sclock::now();
 
-					int blurTimeUS = 0, maximaTimeUS = 0, localMaxTimeUS = 0, maxIterTimeUS = 0, finalCheckTimeUS = 0, resegTimeUS = 0, refineTimeUS = 0;
+					BlobProcessingTimes times = {};
 					std::vector<Cluster> subClusters = handleCluster(std::move(oldClusters[index]), 
 						curFrame->memory, srcStride, camera.config.width, camera.config.height,
-						state.blobParams, kernels,
-						blurTimeUS, maximaTimeUS, localMaxTimeUS, maxIterTimeUS, finalCheckTimeUS, resegTimeUS, refineTimeUS);
+						state.blobParams, kernels, times);
 
 					std::unique_lock lock(syncClusters);
 					std::move(std::begin(subClusters), std::end(subClusters), std::back_inserter(clusters));
-					curTimes.blur += blurTimeUS;
-					curTimes.maxima += maximaTimeUS;
-					curTimes.local += localMaxTimeUS;
-					curTimes.iter += maxIterTimeUS;
-					curTimes.check += finalCheckTimeUS;
-					curTimes.reseg += resegTimeUS;
-					curTimes.refine += refineTimeUS;
+					curTimes.blur += times.blurTimeUS;
+					curTimes.maxima += times.maximaTimeUS;
+					curTimes.local += times.localMaxTimeUS;
+					curTimes.iter += times.maxIterTimeUS;
+					curTimes.check += times.finalCheckTimeUS;
+					curTimes.reseg += times.resegTimeUS;
+					curTimes.refine += times.refineTimeUS;
 					if (--remaining == 0)
 						done.unlock();
 				}, i);

@@ -64,7 +64,6 @@ set(SOURCES
 	../shared/util/timesync.cpp
 	../shared/comm/serial.cpp
 	../shared/comm/protocol_stream.cpp
-	../shared/blob/refinement.cpp
 	../shared/blob/blob.cpp
 	../shared/hash/crc32.cpp
 	../shared/hash/sha256.cpp

@@ -78,7 +78,7 @@ set(INTERFACE
 	emulation/detection.cpp
 )
 set(INTERFACE_SHARED
-	blob/blob.cpp blob/refinement.cpp
+	blob/blob.cpp
 )
 set(INTERFACE_DEP
 	imgui/imgui.cpp imgui/imgui_draw.cpp

@@ -15,16 +15,16 @@ You should have received a copy of the GNU General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-#include "refinement.hpp"
+#pragma once
 
-#define LOG_MAX_LEVEL LInfo
+#include "detail.hpp"
+
 #include "util/log.hpp"
 
-#include <cmath>
-#include <cstring>
-#include <cstdint>
-
-void refineBlobEdge(const std::vector<Vector2<uint16_t>> &edge, const uint8_t *frame, uint32_t stride, std::vector<Vector2<float>> &refinedEdge, int target, float maxOffsetPX)
+/**
+ * Refines the blob edge using the grayscale gradient
+ */
+static void refineBlobEdge(const std::vector<Vector2<uint16_t>> &edge, const uint8_t *frame, uint32_t stride, std::vector<Vector2<float>> &refinedEdge, int target, float maxOffsetPX)
 {
 	// Parameters for gradient calibration
 	const int n = 162, c = 47; // Neighbours and corner numbers for sobel filter - chosen to be close to true derivative
@@ -66,7 +66,12 @@ void refineBlobEdge(const std::vector<Vector2<uint16_t>> &edge, const uint8_t *f
 	}
 }
 
-bool getRefinementEstimate(const std::vector<Vector2<float>> &edge, const HoughParameters &params, int &radiusStep, Vector2<float> &center)
+/**
+ * Finds the best estimate for a range of radii and positions for a blob given the edge points
+ * Accumulates votes for all parameter combinations from edge points (Hough Transform)
+ * Supply with desired parameters tuned for accuracy or performance
+ */
+static bool getRefinementEstimate(const std::vector<Vector2<float>> &edge, const HoughParameters &params, int &radiusStep, Vector2<float> &center)
 {
 	radiusStep = -1;
 	center = Vector2<float>(0,0);
@@ -180,7 +185,10 @@ bool getRefinementEstimate(const std::vector<Vector2<float>> &edge, const HoughP
 	return max > 0 && bestSum > 0;
 }
 
-int iterativeRefinement(Vector2<float> &center, float &radius, const std::vector<Vector2<float>> &edge, std::vector<bool> &outliers, int iterations)
+/**
+ * Iteratively refines the center given a set of refined edge points and a good estimate of the center and radius
+ */
+static int iterativeRefinement(Vector2<float> &center, float &radius, const std::vector<Vector2<float>> &edge, std::vector<bool> &outliers, int iterations)
 {
 	// Iteratively adjust to average distance, discard edge points that significantly increased in distance
 

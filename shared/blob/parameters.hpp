@@ -26,7 +26,19 @@ struct ThresholdingParameters
 	int edge = 10;
 };
 
-struct ClassificationParameters 
+struct CCLParameters
+{
+	struct
+	{
+		bool merge = true;
+		int minPointsMain = 5;
+		int maxPointsSatellite = 5;
+		int minAdvantage = 5;
+		float extendFac = 1.2f, extendBase = 0.0f;
+	} satellites;
+};
+
+struct ClassificationParameters
 {
 	int maxTileCount = 384;
 
@@ -39,6 +51,13 @@ struct ClassificationParameters
 	// Classification 2: Whether to refine the cluster or not
 	int refinementLower = 200;
 	int refinementUpper = 0; // Effectively disabled
+};
+
+struct BlobFilteringParameters 
+{
+	int blobTinyThreshold = 1;
+	int minContributingPixels = 5;
+	float minContrastValue = 10;
 };
 
 struct BaseParameters
@@ -84,28 +103,27 @@ struct FloodfillingParameters
 	} blob;
 };
 
-struct BlobFilteringParameters 
-{
-	int blobTinyThreshold = 1;
-	int minContributingPixels = 5;
-	float minContrastValue = 10;
-};
-
 struct RefinementParameters 
 {
 	int targetEdgeVal = 100;
 	float maxEdgeOffsetPX = 2.0f;
+	int iterations = 10;
 };
 
 struct BlobProcessingParameters 
 {
+	// Blob Detection
 	ThresholdingParameters thresholds;
+	CCLParameters ccl;
+	// Preprocessing
 	ClassificationParameters classification;
+	BlobFilteringParameters filtering;
+	// Resegmentation
 	BaseParameters base;
 	SSRParameters ssr;
 	MaximaHintParameters maximaHints;
 	FloodfillingParameters floodfilling;
-	BlobFilteringParameters filtering;
+	// Refinement
 	RefinementParameters refinement;
 };
 

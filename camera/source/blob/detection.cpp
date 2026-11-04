@@ -667,8 +667,8 @@ void BlobDetection::mergeSatellites(std::vector<Cluster> &tempBlobs, std::vector
 		}
 
 #ifdef BLOB_TRACE
-		printf("Cluster %d has size %f around %f / %f  with %d dots, had %d satellites!\n",
-			i, cluster.size, cluster.centroid.x(), cluster.centroid.y(), (int)cluster.ptCnt, satellites);
+		printf("Cluster %d has %d dots around %f / %f, had %d satellites!\n",
+			i, (int)cluster.ptCnt, cluster.centroid.x(), cluster.centroid.y(), satellites);
 #endif
 	}
 	tempBlobs.clear();
@@ -684,23 +684,14 @@ void BlobDetection::postProcessBlobs(std::vector<Cluster> &blobs)
 		cluster.bounds.min += blobOffset.cast<uint16_t>();
 		cluster.bounds.max += blobOffset.cast<uint16_t>();
 #endif
-
-		// Approximate blob size if it was a circle
-#ifdef CALCULATE_BOUNDS_EARLY
-		cluster.size = cluster.bounds.extends().maxCoeff()/2.0f;
-#else
-		cluster.size = std::sqrt((float)cluster.ptCnt / M_PI);
-#endif
 	}
 
 	// Fill clusters dots and edge arrays (and bounds if not CALCULATE_BOUNDS_EARLY)
 	for (Cluster &cluster : blobs)
 	{
 		cluster.dots.reserve(cluster.ptCnt);
-		if (cluster.ptCnt >= params.classification.refinementLower && cluster.ptCnt < params.classification.refinementUpper)
-		{ // Overestimate, have plenty of memory but no time to reallocate
-			cluster.edge.reserve(cluster.ptCnt*2 + 20);
-		}
+		// Overestimate, have plenty of memory but no time to reallocate
+		cluster.edge.reserve(cluster.ptCnt*2 + 20);
 	}
 	for (int i = 0; i < blobTiles.size(); i++)
 	{
@@ -719,7 +710,6 @@ void BlobDetection::postProcessBlobs(std::vector<Cluster> &blobs)
 				Vector2<uint16_t> dot(tile->x * 8 + x + blobOffset.x(), tile->y * 4 + y + blobOffset.y());
 				cluster->dots.push_back(dot);
 
-				if (cluster->ptCnt >= params.classification.refinementLower && cluster->ptCnt < params.classification.refinementUpper)
 				{ // Test for edge case
 					bool isEdge = false;
 					if (!isEdge)

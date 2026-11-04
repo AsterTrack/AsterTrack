@@ -42,6 +42,9 @@ struct ClassificationParameters
 {
 	int maxTileCount = 384;
 
+	int smallThreshold = 200;
+	int mediumThreshold = 600;
+
 	// Classification 1: Whether to resegment first, or just accept cluster as-is
 	// Goal: Smaller clusters that might have multiple merged blobs should be resegmented
 	//       Larger ones likely to only contain one blob should not
@@ -49,17 +52,26 @@ struct ClassificationParameters
 	int alwaysResegmentBelow = 5;
 	int resegmentationLower = 1;
 	int resegmentationUpper = 200;
+	float resegmentMaxCircularity = 0.6f;
 
 	// Classification 2: Whether to refine the cluster or not
-	int refinementLower = 200;
+	int refinementLower = 400;
 	int refinementUpper = 0; // Effectively disabled
+	float refinementMaxCircularity = 0.9f;
 };
 
 struct BlobFilteringParameters 
 {
 	int blobTinyThreshold = 1;
 	int minContributingPixels = 5;
-	float minContrastValue = 10;
+	float minContrastValue = 5;
+};
+
+struct BlobMetricsParameters 
+{
+	int weightFloor = 15;
+	float resegCenterCertainMix = 0.6f;
+	float resegShapeCertainMix = 0.2f;
 };
 
 struct BaseParameters
@@ -122,6 +134,7 @@ struct BlobProcessingParameters
 	// Preprocessing
 	ClassificationParameters classification;
 	BlobFilteringParameters filtering;
+	BlobMetricsParameters metrics;
 	// Resegmentation
 	BaseParameters base;
 	SSRParameters ssr;

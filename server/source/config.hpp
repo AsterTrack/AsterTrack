@@ -62,7 +62,7 @@ struct CameraConfig
 	int strobeOffsetUS = 0;
 	int strobeLengthUS = 200;
 
-	ClassificationParameters limitsWeak = { 256, false };
+	ClassificationParameters limitsWeak = { 256, 100, 300 };
 
 	BlobProcessingParameters blobProcessing = {};
 	bool shareBlobProcessing = true;

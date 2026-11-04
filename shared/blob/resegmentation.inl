@@ -19,6 +19,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "blob.hpp"
 #include "detail.hpp"
+#include "cluster_metrics.inl"
 
 #include "util/util.hpp"
 #include "util/eigendef.hpp"
@@ -367,19 +368,14 @@ static std::vector<Cluster> ResegmentCluster(
 		bool frozen;	// Stage at which further dots don't affect the accuracy of the blob center
 		bool disabled;	// Stage at which cluster doesn't take part in competitive floodfilling anymore
 
-		// Range of pixel values added to the cluster in total
-		int maxValue, minValue;
+		ClusterMetrics metrics = {};
+		ClusterMetrics certainMetrics;
 
 		// Number of pixels allowed to claim
 		int remainingBudget;
 
 		// Min target before it's disabled
 		int minTarget;
-
-		// Calculating center accurately
-		int totalWeight; // Weight of pixels contributing to center
-		int centroidWeight; // Weight of pixels contributing to center
-		int centroidPixels; // Number of pixels contributing to center
 
 		struct ScaleCircumference
 		{
@@ -517,7 +513,7 @@ static std::vector<Cluster> ResegmentCluster(
 				if (!substep && !clusterState[i].needsSubsteps) continue;
 				floodfillStages.emplace_back(conflicted[i], asprintf_s("%s Target %d Cluster %d (%s) with %d conflicts%s##%d",
 					substep? "->" : "!!", target, i, clusterState[i].disabled? "Disabled" : (clusterState[i].frozen? "Frozen" : "Active"), clusterState[i].conflicts,
-					clusterState[i].hitAreaLimit? ", hit area limit" : "", clusterState[i].centroidWeight));
+					clusterState[i].hitAreaLimit? ", hit area limit" : "", clusterState[i].metrics.weight));
 			}
 		}
 
@@ -533,28 +529,21 @@ static std::vector<Cluster> ResegmentCluster(
 			if (state.disabled) continue;
 			// Update new sub-cluster stats
 			auto &subCluster = subClusters[i];
-			subCluster.dots.push_back(claim.cast<uint16_t>());
-			subCluster.bounds.include(Bounds2<uint16_t>(claim.x(), claim.y(), claim.x()+1, claim.y()+1));
+			auto dot = claim.cast<uint16_t>();
+			subCluster.dots.push_back(dot);
+			subCluster.bounds.include(Bounds2<uint16_t>(dot.x(), dot.y(), dot.x()+1, dot.y()+1));
 			int px = getImgIndex(claim);
 			int value = image[px];
-			state.minValue = std::min(state.minValue, value);
-			value = std::max(0, value-params.floodfilling.threshold.min);
-			if constexpr (DEBUG)
-			{
-				ffStages[i][px] = state.frozen? 150 : 200;
-				if (state.frozen) resegmentationMasks[i+1].image[px] = 255;
-				else resegmentationMasks[0].image[px] = 255;
-			}
-			state.totalWeight += value;
-			if (state.frozen)
-			{ // Don't affect centroid when frozen
-				continue;
-			}
-			subCluster.centroid += (claim * value).cast<float>();
-			state.centroidWeight += value;
-			state.centroidPixels++;
-			if constexpr (DEBUG)
-			{
+			// Updated metrics of new subcluster
+			state.metrics.add(dot, value, params.metrics.weightFloor);
+
+			if constexpr (!DEBUG) continue;
+			ffStages[i][px] = state.frozen? 150 : 200;
+			if (state.frozen) resegmentationMasks[i+1].image[px] = 255;
+			else resegmentationMasks[0].image[px] = 255;
+
+			if (!state.frozen)
+			{ // Iterative center for each stage
 				state.scaleCircumferences.resize(scale+1);
 				auto &scaleCirc = state.scaleCircumferences[scale];
 				scaleCirc.count++;
@@ -579,10 +568,8 @@ static std::vector<Cluster> ResegmentCluster(
 	{ // Init cluster state
 		auto &state = clusterState[i];
 		state.border = { hints[i].peak };
-		state.maxValue = image[getImgIndex(hints[i].peak)];
-		// TODO: Slightly wrong - peak position is at a higher scale in the pyramid, so this might not be the actual max value
-		// Maybe store max value as peaks get moved/merged on different levels
-		state.minValue = state.maxValue;
+		// Peak is in blurred image, so this may not be the true max - but it will be reevaluated later anyway
+		state.metrics.maxValue = image[getImgIndex(hints[i].peak)];
 		// Adaptive minimum threshold for each cluster
 		const int lerpArea = 10;
 		if (hints[i].area >= lerpArea)
@@ -592,12 +579,12 @@ static std::vector<Cluster> ResegmentCluster(
 		else
 		{ // Need to grab as much as needed, but don't expand into surrounding background
 			auto &ff = params.floodfilling;
-			state.minTarget = ff.threshold.min + std::max(0, (int)((state.maxValue-ff.threshold.min)/ff.blob.peakMinimumRatio));
+			state.minTarget = ff.threshold.min + std::max(0, (int)((state.metrics.maxValue-ff.threshold.min)/ff.blob.peakMinimumRatio));
 			state.minTarget = (hints[i].area*params.refinement.targetEdgeVal + (lerpArea-hints[i].area)*state.minTarget) / lerpArea;
 		}
 		minTarget = std::min(minTarget, state.minTarget);
 		// Limit area to expand into
-		state.remainingBudget = hints[i].area*params.floodfilling.blob.limitExpansionFactor + state.maxValue*params.floodfilling.blob.limitExpansionBase;
+		state.remainingBudget = hints[i].area*params.floodfilling.blob.limitExpansionFactor + state.metrics.maxValue*params.floodfilling.blob.limitExpansionBase;
 	}
 
 	for (int it = 0;; it++)
@@ -675,7 +662,7 @@ static std::vector<Cluster> ResegmentCluster(
 			{
 				if (subClusters[i].dots.empty()) continue;
 				floodfillStages.emplace_back(ffStages[i], asprintf_s("Target %d Cluster %d (%s)##%d",
-					curTarget, i, clusterState[i].disabled? "Disabled" : (clusterState[i].frozen? "Frozen" : "Active"), clusterState[i].centroidWeight));
+					curTarget, i, clusterState[i].disabled? "Disabled" : (clusterState[i].frozen? "Frozen" : "Active"), clusterState[i].metrics.weight));
 			}
 		}
 
@@ -699,7 +686,11 @@ static std::vector<Cluster> ResegmentCluster(
 			{
 				auto &state = clusterState[i];
 				if (state.conflicts)
+				{
+					if (!state.frozen)
+						state.certainMetrics = state.metrics;
 					state.frozen = true;
+				}
 				if (state.hitAreaLimit)
 					state.disabled = true;
 			}
@@ -764,27 +755,23 @@ static std::vector<Cluster> ResegmentCluster(
 	{
 		auto &state = clusterState[i];
 		auto &blob = subClusters[i];
-		if (state.centroidPixels < params.filtering.minContributingPixels)
-			continue; // Not enough unconflicted pixels to support this blob accurately
-		float contrast = state.maxValue-state.minValue - (state.minValue-state.minTarget) + state.minTarget-params.floodfilling.threshold.min;
+		if (state.metrics.number < params.filtering.blobTinyThreshold)
+			continue; // Not enough pixels
+		float contrast = state.metrics.maxValue-state.metrics.minValue - (state.metrics.minValue-state.minTarget) + state.minTarget-params.floodfilling.threshold.min;
 		if (contrast < params.filtering.minContrastValue)
 			continue; // Probably just insignificant peak in bright area - ignore
-		blob.centroid /= state.centroidWeight;
-		blob.size = std::sqrt((float)blob.dots.size() / PI);
-		blob.contrast = contrast;
-		blob.reliability = state.centroidPixels;
-		blob.circularity = 0; // TODO
-		blob.weight = state.totalWeight;
-		blob.value = blob.contrast + blob.weight/20;
-		// NOTE: More or less mirrored with blob.cpp::handleClusterSingle
-		if (blob.dots.size() >= params.classification.refinementLower && blob.dots.size() < params.classification.refinementUpper)
+		if (!state.frozen)
+			state.certainMetrics = state.metrics;
+		if (!handleClusterResegmented(blob, state.metrics, state.certainMetrics, params))
+			continue;
+		/* if (blob.dots.size() >= params.classification.refinementLower && blob.dots.size() < params.classification.refinementUpper)
 		{ // Want to fetch edges
 			fetchArea.include(blob.bounds.cast<int>());
 			indices[i] = resegmentedClusters.size();
-		}
+		} */
 		resegmentedClusters.push_back(std::move(blob));
 	}
-	if (fetchArea.size() > 0)
+	/* if (fetchArea.size() > 0)
 	{
 		fetchArea.overlapWith(bounds.extendedBy(-1));
 		for (int y = fetchArea.min.y(); y < fetchArea.max.y(); y++)
@@ -802,7 +789,7 @@ static std::vector<Cluster> ResegmentCluster(
 				resegmentedClusters[indices[id]].edge.emplace_back(x, y);
 			}
 		}
-	}
+	} */
 
 	return resegmentedClusters;
 }

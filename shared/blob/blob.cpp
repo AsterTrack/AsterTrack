@@ -22,14 +22,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 #include "blur_kernels.inl"
 #include "resegmentation.inl"
 #include "refinement.inl"
+#include "cluster_metrics.inl"
 
 #include "util/log.hpp"
 #include "util/util.hpp"
 
 #include <cmath>
 
-
-static bool handleClusterSingle(Cluster &blob, const uint8_t *frame, uint32_t stride, const BlobProcessingParameters &params);
 
 static HoughParameters estimateHoughParameters1(Cluster &blob);
 static HoughParameters estimateHoughParameters2(Cluster &blob);
@@ -78,26 +77,29 @@ std::vector<Cluster> handleClusterInternal(Cluster &&cluster, const uint8_t *fra
 		return {}; // Filtered out
 	}
 
-	if (cluster.dots.size() >= params.classification.resegmentationLower && cluster.dots.size() <= params.classification.resegmentationUpper)
-	{
-		std::vector<Cluster> subClusters;
-		if (tryResegmentation<DEBUG>(std::move(cluster), frame, stride, width, height, params, kernels, times, data, subClusters))
-			return subClusters;
+	if (cluster.dots.size() <= params.classification.smallThreshold)
+	{ // Compute weighted dense metrics for small clusters
+		if (!handleClusterSmall(cluster, frame, stride, params))
+			return {}; // Filtered out
 	}
-
-	if (cluster.dots.size() >= params.classification.refinementLower && cluster.dots.size() <= params.classification.refinementUpper)
-	{
-		HoughParameters hough = estimateHoughParameters1(cluster);
-		if (DEBUG && data.debugOverrideHoughParams)
-			hough = data.explicitHoughParams;
-		if (tryRefinement<DEBUG>(cluster, frame, stride, params.refinement, hough, times, data))
-			return { std::move(cluster) };
+	else if (cluster.dots.size() <= params.classification.mediumThreshold)
+	{ // Compute simplified dense metrics for medium clusters
+		if (!handleClusterMedium(cluster, frame, stride, params))
+			return {}; // Filtered out
+	}
+	else
+	{ // Compute edge-based metrics for large clusters
+		if (!handleClusterLarge(cluster, frame, stride, params))
+			return {}; // Filtered out
 	}
 
 	bool resegment = cluster.dots.size() < params.classification.alwaysResegmentBelow;
 	if (cluster.dots.size() >= params.classification.resegmentationLower && cluster.dots.size() <= params.classification.resegmentationUpper)
 	{
-		resegment = true;
+		if (cluster.circularity < params.classification.resegmentMaxCircularity || cluster.dots.size() < params.classification.alwaysResegmentBelow)
+		{ // Small cluster is not perfectly circular, try resegmentation
+			resegment = true;
+		}
 	}
 	if (resegment)
 	{
@@ -111,7 +113,10 @@ std::vector<Cluster> handleClusterInternal(Cluster &&cluster, const uint8_t *fra
 	bool refine = false;
 	if (cluster.dots.size() >= params.classification.refinementLower && cluster.dots.size() <= params.classification.refinementUpper)
 	{
-		refine = true;
+		if (cluster.circularity < params.classification.refinementMaxCircularity)
+		{ // Large cluster is not perfectly circular, try refinement
+			refine = true;
+		}
 	}
 	if (refine)
 	{
@@ -124,11 +129,8 @@ std::vector<Cluster> handleClusterInternal(Cluster &&cluster, const uint8_t *fra
 			return { std::move(cluster) };
 	}
 
-	// Approximate metrics from edge points for large clusters
-	if (handleClusterSingle(cluster, frame, stride, params))
-		return { std::move(cluster) };
-
-	return {}; // Filtered out
+	// No additional processing was done
+	return { std::move(cluster) };
 }
 
 // Only used in emulation
@@ -226,35 +228,6 @@ static bool tryResegmentation(Cluster &&cluster, const uint8_t *frame, uint32_t 
 	dt1 = sclock::now();
 	times.resegTimeUS += dtUS(dt0, dt1);
 
-	return true;
-}
-
-static bool handleClusterSingle(Cluster &blob, const uint8_t *frame, uint32_t stride, const BlobProcessingParameters &params)
-{
-	Vector2<uint64_t> moment(0, 0);
-	uint32_t weightCentroid = 0;
-	uint8_t minValue = 255, maxValue = 0;
-	for (int i = 0; i < blob.dots.size(); i++)
-	{
-		Vector2<uint64_t> pt = blob.dots[i].cast<uint64_t>();
-		uint8_t value = frame[pt.y()*stride + pt.x()];
-		minValue = std::min(minValue, value);
-		maxValue = std::max(maxValue, value);
-		uint32_t weight = std::max(0, value-params.floodfilling.threshold.min);
-		moment += pt * weight;
-		weightCentroid += weight;
-	}
-	blob.contrast = maxValue - minValue;
-	if (blob.contrast < params.filtering.minContrastValue)
-		return false; // Probably just insignificant peak in bright area - ignore
-	blob.centroid = (moment.cast<double>() / weightCentroid).cast<float>();
-
-	// Use approximation of area and circumference
-	blob.size = std::sqrt(blob.dots.size() / PI);
-	blob.reliability = blob.dots.size();
-	blob.circularity = 0; // TODO
-	blob.weight = weightCentroid;
-	blob.value = blob.contrast + blob.weight/20;
 	return true;
 }
 

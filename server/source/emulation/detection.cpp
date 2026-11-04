@@ -123,8 +123,6 @@ void performBlobDetection(const CameraConfig &config, Bounds2i bounds,
 
 		// Finalise centroid
 		blob.centroid /= blob.dots.size();
-		// No better estimation of size
-		blob.size = std::sqrt<float>(blob.dots.size() / PI);
 
 		blobs.push_back(std::move(blob));
 	}

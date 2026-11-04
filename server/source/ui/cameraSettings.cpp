@@ -106,6 +106,7 @@ void InterfaceState::UpdateCameraSettings(InterfaceWindow &window)
 		updateConfig |= ScalarInput<int>("Gain", "x", &config.gain, 1, 16);
 		EndSection();
 
+		const BlobProcessingParameters standard = {};
 		auto &proc = config.blobProcessing;
 		bool updateProc = false;
 		if (CheckboxInput("Share Blob Processing Parameters", &config.shareBlobProcessing))
@@ -133,6 +134,8 @@ void InterfaceState::UpdateCameraSettings(InterfaceWindow &window)
 		auto limitsUI = [&](auto &limits)
 		{
 			updateProc |= ScalarInput<int>("Max Tile Count", "", &limits.maxTileCount, 1, (1<<16)-1);
+			updateProc |= ScalarInput<int>("Small Blob Threshold", "", &proc.classification.smallThreshold, 0, 10000);
+			updateProc |= ScalarInput<int>("Medium Blob Threshold", "", &proc.classification.mediumThreshold, 0, 10000);
 			updateProc |= ScalarInput<int>("Always Resegment Below", "", &limits.alwaysResegmentBelow, 1, 1000, 1);
 			ImGui::SetItemTooltip("Always resegment blobs with pixel count below this thrshold.\n"
 				"This may allow feint blobs to gain more pixels if they are on dark background.");
@@ -142,6 +145,9 @@ void InterfaceState::UpdateCameraSettings(InterfaceWindow &window)
 			updateProc |= ScalarInput<int>("Resegmentation Upper Threshold", "", &limits.resegmentationUpper, 1, 100000, 10);
 			ImGui::SetItemTooltip("Blobs with pixel count at or below this threshold may be resegmented\n"
 				"using a somewhat expensive iterative floodfilling method to counter merged blobs.");
+			updateProc |= SliderInput<float>("Resegmentation Max Circularity", &limits.resegmentMaxCircularity, 0, 1);
+			ImGui::SetItemTooltip("Blobs with circularity below this are eligible for resegmentation.\n"
+				"Used as an early out to not waste resources resegmenting clearly circular small-ish blobs.");
 			updateProc |= CheckboxInput("Resegment Single Clusters", &limits.resegmentSingleClusters);
 			ImGui::SetItemTooltip("Always resegment blobs with pixel count above given threshold,\n"
 				"even if metrics indicate they are not merged from two markers.\n"
@@ -152,6 +158,9 @@ void InterfaceState::UpdateCameraSettings(InterfaceWindow &window)
 			updateProc |= ScalarInput<int>("Refinement Upper Threshold", "", &limits.refinementUpper, 1, 100000, 10);
 			ImGui::SetItemTooltip("Blobs with pixel count at or below this threshold may be refined\n"
 				"using an expensive edge-circle-fitting method to counter occlusions.");
+			updateProc |= SliderInput<float>("Refinement Max Circularity", &limits.refinementMaxCircularity, 0, 1);
+			ImGui::SetItemTooltip("Blobs with circularity below this are eligible for refinement.\n"
+				"Used as an early out to not waste resources on clearly circular large blobs.");
 		};
 
 		if (BeginCollapsingRegion("Default"))
@@ -225,6 +234,14 @@ void InterfaceState::UpdateCameraSettings(InterfaceWindow &window)
 		{
 			updateProc |= SliderInput<int>("Refining Edge Target Value", &proc.refinement.targetEdgeVal, 0, 255);
 			updateProc |= SliderInput<float>("Max Edge Offset [px]", &proc.refinement.maxEdgeOffsetPX, 0.0f, 10.0f);
+		}
+		EndSection();
+
+		BeginSection("Blob Metrics");
+		{
+			updateProc |= SliderInput<int>("Weight Floor", &proc.metrics.weightFloor, 0, 255);
+			updateProc |= SliderInput<float>("Resegment Center Mix Certain", &proc.metrics.resegCenterCertainMix, 0, 1);
+			updateProc |= SliderInput<float>("Resegment Shape Mix Certain", &proc.metrics.resegShapeCertainMix, 0, 1);
 		}
 		EndSection();
 

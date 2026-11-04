@@ -963,7 +963,8 @@ bool ProcessingStage(TrackingCameraState &state, VC_BASE &base)
 			int reportLength = STREAM_PACKET_HEADER_SIZE + STREAM_PACKET_BLOB_SIZE * clusters.size();
 			if (packetBuffer.size() < reportLength)
 				packetBuffer.resize(reportLength*3/2);
-			static_assert(STREAM_PACKET_HEADER_SIZE == 0);
+			packetBuffer[0] = STREAM_POINTS_PRECISE;
+			static_assert(STREAM_PACKET_HEADER_SIZE == 1);
 
 			// Fill in blob data
 			uint8_t *blobData = &packetBuffer[STREAM_PACKET_HEADER_SIZE];
@@ -973,20 +974,14 @@ bool ProcessingStage(TrackingCameraState &state, VC_BASE &base)
 				int base = i*STREAM_PACKET_BLOB_SIZE;
 				uint16_t blobX = (blob->centroid.x()+0.5f) * std::numeric_limits<uint16_t>::max() / camera.config.width;
 				uint16_t blobY = (blob->centroid.y()+0.5f) * std::numeric_limits<uint16_t>::max() / camera.config.height;
-				uint8_t blobSz = std::min<int>(blob->size * 2, std::numeric_limits<uint8_t>::max());
-				uint8_t blobVal = std::min<int>(clusters[i].value/4, std::numeric_limits<uint8_t>::max());
+				uint8_t radius8 = std::min<int>(blob->radius * 8, ((1<<8)-1)); // Blob radius up to 32, precision 0.125, could do 7bit
+				uint8_t circularity5 = std::min<int>(blob->circularity * blob->circularity * 32, ((1<<5)-1)); // Precision 0.03 is good if squared
+				uint8_t metrics3 = blob->method & 0b111;
 				*(uint16_t*)&blobData[base+0] = blobX;
 				*(uint16_t*)&blobData[base+2] = blobY;
-				*(uint8_t*)&blobData[base+4] = blobSz;
-				*(uint8_t*)&blobData[base+5] = blobVal;
+				*(uint8_t*)&blobData[base+4] = radius8;
+				*(uint8_t*)&blobData[base+5] = circularity5 | (metrics3 << 5);
 				static_assert(STREAM_PACKET_BLOB_SIZE == 6);
-		//		int blobX = (int)((double)blob->centroid.x() * 16383 / camera.config.width);
-		//		int blobY = (int)((double)blob->centroid.y() * 16383 / camera.config.height);
-		//		int blobS = std::min((int)(blob->centroid.S * 2), 255);
-		//		uint32_t data = (blobX << 0) | (blobY << 14)
-		//				|  << 22
-		//				| (blobColor & ((1<<4)-1)) << 28;
-		//		blobData[i] = data;
 			}
 
 			if (comm_packet(rtComm, PacketHeader(PACKET_STREAM, reportLength, curFrame->ID&0xFF)))

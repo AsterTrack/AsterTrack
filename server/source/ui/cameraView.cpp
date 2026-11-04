@@ -1438,7 +1438,7 @@ static bool updateAutoZoom(const VisualisationState &visState, const TrackingCam
 			for (int p = 0; p < clusters2D[i].size(); p++)
 				center += points[clusters2D[i][p]];
 			center /= clusters2D[i].size();
-			float dist = (center-visCamera.view.center).norm() * PixelFactor;
+			float dist = (center - visCamera.view.center).norm();
 			float score = clusters2D[i].size() / dist;
 			if (bestScore < score)
 			{
@@ -1463,7 +1463,7 @@ static bool updateAutoZoom(const VisualisationState &visState, const TrackingCam
 		for (int i = 0; i < points.size(); i++)
 		{
 			float dist = (points[i] - visCamera.view.center).norm();
-			float score = frame.properties[i].value / dist;
+			float score = frame.properties[i].size / dist;
 			if (bestScore < score)
 			{
 				bestScore = score;

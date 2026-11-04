@@ -289,6 +289,14 @@ static std::shared_ptr<BlobEmulationResults> performCameraEmulation(const Tracki
 			frame->image.data(), stride, width, height, params, kernels,
 			times, debugData);
 
+		for (auto &cluster : subClusters)
+		{
+			BlobProperty properties(cluster.radius * camera.pipeline->mode.PixelFactor, cluster.circularity, cluster.method);
+			correctBlobProperties(properties, camera.pipeline->mode);
+			cluster.radius = properties.size * camera.pipeline->mode.PixelSize;
+			cluster.circularity = properties.circularity;
+		}
+
 		if (debugData.maximaHints.size() > 0)
 		{ // Was resegmented
 			resegCount++;
@@ -305,7 +313,7 @@ static std::shared_ptr<BlobEmulationResults> performCameraEmulation(const Tracki
 				VisPoint vert;
 				vert.pos.head<2>() = emulPix2Cam(cluster.centroid);
 				vert.pos.z() = 0.1f;
-				vert.size = cluster.size * 2 * ImgPixelSize;
+				vert.size = cluster.radius * 2 * ImgPixelSize;
 				vert.color = Color{ 1, 0, 0, 1 };
 				result->resegmentedBlobs.push_back(vert);
 			}
@@ -313,10 +321,10 @@ static std::shared_ptr<BlobEmulationResults> performCameraEmulation(const Tracki
 			{
 				SceneLabel label;
 				label.position = emulPix2Cam(originalCluster.centroid).homogeneous();
-				label.radius = originalCluster.size * ImgPixelSize * 2; // -1 to 1 space
+				label.radius = originalCluster.radius * ImgPixelSize * 2; // -1 to 1 space
 				label.id = 457865 * (originalCluster.centroid * PixelFactor * 5).cast<int>().prod(); // Attempt to retain ID across slight parameter changes
-				label.text = asprintf_s("Resegmented:\nValue %.1f\nSize %.2fpx\nWeight %.1f\nContrast %.1f\nCircularity %.2f",
-					originalCluster.value, originalCluster.size*2, originalCluster.weight/20, originalCluster.contrast, originalCluster.circularity);
+				label.text = asprintf_s("Resegmented:\nDots: %d\nRadius %.2fpx\nCircularity %.2f",
+					(int)originalCluster.dots.size(), originalCluster.radius, originalCluster.circularity);
 				label.color = Color{ 1, 0, 0, 1 };
 				result->labels.push_back(label);
 			}
@@ -344,7 +352,7 @@ static std::shared_ptr<BlobEmulationResults> performCameraEmulation(const Tracki
 				VisPoint vert;
 				vert.pos.head<2>() = emulPix2Cam(cluster.centroid);
 				vert.pos.z() = 0.1f;
-				vert.size = cluster.size * 2 * ImgPixelSize;
+				vert.size = cluster.radius * 2 * ImgPixelSize;
 				vert.color = Color{ 1, 0, 0, 1 };
 				result->refinedBlobs.push_back(vert);
 			}
@@ -382,12 +390,12 @@ static std::shared_ptr<BlobEmulationResults> performCameraEmulation(const Tracki
 		VisPoint vert;
 		vert.pos.head<2>() = emulPix2Cam(cluster.centroid);
 		vert.pos.z() = 0.1f;
-		vert.size = cluster.size * 2 * ImgPixelSize;
+		vert.size = cluster.radius * 2 * ImgPixelSize;
 		vert.color = Color{ 
-			std::min(1.0f, 0.4f + cluster.value/800*0.6f), 
+			std::min(1.0f, 0.4f + cluster.circularity*0.6f), 
 			0.0f, 
 			0, 
-			std::min(0.6f, 0.2f + cluster.value/800*0.4f) };
+			std::min(0.6f, 0.2f + cluster.circularity*0.4f) };
 		result->emulatedBlobs.push_back(vert);
 	}
 
@@ -395,10 +403,10 @@ static std::shared_ptr<BlobEmulationResults> performCameraEmulation(const Tracki
 	{
 		SceneLabel label;
 		label.position = emulPix2Cam(cluster.centroid).homogeneous();
-		label.radius = cluster.size * ImgPixelSize * 2; // -1 to 1 space
+		label.radius = cluster.radius * ImgPixelSize * 2; // -1 to 1 space
 		label.id = 457865 * (cluster.centroid * PixelFactor * 5).cast<int>().prod(); // Attempt to retain ID across slight parameter changes
-		label.text = asprintf_s("Value %.1f\nSize %.2fpx\nWeight %.1f\nContrast %.1f\nCircularity %.2f",
-			cluster.value, cluster.size*2, cluster.weight/20, cluster.contrast, cluster.circularity);
+		label.text = asprintf_s("%s\nDots: %d\nRadius %.2fpx\nCircularity %.2f",
+			ClusterMetricsLabel[cluster.method], (int)cluster.dots.size(), cluster.radius, cluster.circularity);
 		label.color = Color{ 1, 0, 0, 1 };
 		result->labels.push_back(label);
 	}

@@ -86,9 +86,6 @@ static inline void calculateForwardPacketChecksum(const uint8_t *data, uint16_t 
  * Writing/Parsing is in respective code, this is just for sanity-checks
  */
 
-#define STREAM_PACKET_HEADER_SIZE		0
-#define STREAM_PACKET_BLOB_SIZE			6
-
 #define CAMERA_INFO_MIN_LENGTH			52
 #define CAMERA_INFO_BASE_LENGTH			62
 

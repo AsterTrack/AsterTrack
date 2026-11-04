@@ -45,11 +45,11 @@ void InterfaceState::UpdateSequenceParameters(InterfaceWindow &window)
 
 		if (BeginCollapsingRegion("Matching of points each frame"))
 		{
-			ScalarProperty<float>("Max Acceleration", "px", &setting.maxAcceleration, &standard.maxAcceleration, 0, 200, 1.0f, PixelFactor, "%.1f");
-			ScalarProperty<float>("Max Value Difference", "", &setting.maxValueDiff, &standard.maxValueDiff, 0, 1000, 10.0f, 1, "%.0f");
-			ScalarProperty<float>("Value Factor", "", &setting.valueDiffFactor, &standard.valueDiffFactor, 0, 10, 0.05f, 1000*PixelFactor, "%.2f");
-			ScalarProperty<int>("Value Flowing Average", "", &setting.valueFlowingAverage, &standard.valueFlowingAverage, 1, 1000);
-			
+			ScalarProperty<float>("Max 2D Acceleration", "px", &setting.maxAcceleration, &standard.maxAcceleration, 0, 200, 1.0f, PixelFactor, "%.1f");
+			ScalarProperty<float>("Max Size Difference", "px", &setting.maxSizeDiff, &standard.maxSizeDiff, 0, 100, 0.5f, PixelFactor, "%.1f");
+			ScalarProperty<float>("Size Diff Factor", "x", &setting.sizeDiffFactor, &standard.sizeDiffFactor, 0, 100, 0.1f);
+			ScalarProperty<int>("Size Floating Average", "", &setting.sizeFloatingAverage, &standard.sizeFloatingAverage, 1, 1000);
+
 			BeginSection("Matching Algorithm");
 			ScalarProperty<float>("Primary Advantage", "", &setting.match.primAdvantage, &standard.match.primAdvantage, 0, 10, 0.1f);
 			ScalarProperty<float>("Competitive Advantage", "", &setting.match.compAdvantage, &standard.match.compAdvantage, 0, 10, 0.1f);

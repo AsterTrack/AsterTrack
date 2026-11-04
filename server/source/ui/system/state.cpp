@@ -76,7 +76,7 @@ void InterfaceState::UpdateSequences(bool reset)
 					label.position.head<2>() = cam.points2D[p];
 					label.radius = 1 * PixelSize;
 					label.id = rand();
-					label.text = asprintf_s("Size: %.2fpx, Value: %d", cam.properties[p].size*PixelFactor, cam.properties[p].value);
+					label.text = asprintf_s("Size: %.2fpx, Value: %.3f", cam.properties[p].size*PixelFactor, cam.properties[p].value);
 					label.color = Color{ 0.3, 0.8, 0, 1 };
 					labels[c].push_back(label);
 				}
@@ -350,7 +350,7 @@ void InterfaceState::UpdateIncrementalSequencesVis(const SequenceData &sequences
 				label.position.head<2>() = (rawPoints? seq.rawPoints.back() : seq.points.back()) + Eigen::Vector2f(1, 1) * PixelSize;
 				label.radius = 1 * PixelSize;
 				label.id = 164656 * (m * cameraCount + c);
-				label.text = asprintf_s("Value: %.2f", seq.value);
+				label.text = asprintf_s("Radius: %.2fpx", seq.radius*PixelFactor);
 				label.color = Color{ 0, 0.4f, 0.8f, 1 };
 				labels[c].push_back(label);
 			}
@@ -364,7 +364,7 @@ void InterfaceState::UpdateIncrementalSequencesVis(const SequenceData &sequences
 				label.position.head<2>() = (rawPoints? seq.rawPoints.back() : seq.points.back()) + Eigen::Vector2f(1, 1) * PixelSize;
 				label.radius = 1 * PixelSize;
 				label.id = rand();
-				label.text = asprintf_s("Value: %.2f", seq.value);
+				label.text = asprintf_s("Value: %.2f", seq.radius);
 				label.color = Color{ 0.8f, 0.3f, 0.0f, 1 };
 				labels[c].push_back(label);
 			}

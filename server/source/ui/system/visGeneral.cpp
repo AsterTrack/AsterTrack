@@ -165,7 +165,6 @@ void visualiseBlobs2D(const std::vector<Eigen::Vector2f> &points2D, const std::v
 	if (crossSize > 0.0f)
 		crosses.resize(points2D.size()*2);
 	float alphaBase = std::min(color.a/2, 0.4f);
-	float maxValue = 600.0f; // Technically up to 1000
 	float depth = 1-0.9f;
 	for (int i = 0; i < points2D.size(); i++)
 	{
@@ -173,8 +172,8 @@ void visualiseBlobs2D(const std::vector<Eigen::Vector2f> &points2D, const std::v
 		vert.pos.x() = points2D[i].x();
 		vert.pos.y() = points2D[i].y();
 		vert.pos.z() = depth;
-		float value = std::min(1.0f, 0.4f + properties[i].value/maxValue*0.6f);
-		float alpha = std::min(color.a, alphaBase + properties[i].value/maxValue*(color.a-alphaBase));
+		float value = std::min(1.0f, 0.4f + properties[i].value*0.6f);
+		float alpha = std::min(color.a, alphaBase + properties[i].value*(color.a-alphaBase));
 		vert.color = Color { color.r*value, color.g*value, color.b*value, alpha };
 		vert.size = std::max(std::min(properties[i].size*sizeFactor, pointSizeRange[1]), pointSizeRange[0]);
 

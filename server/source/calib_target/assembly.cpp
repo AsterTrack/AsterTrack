@@ -615,7 +615,6 @@ ObsTarget subsampleTargetObservations(const BlockedQueue<std::shared_ptr<FrameRe
 
 	std::pair<FrameNum, FrameNum> frameRange = { target.frames.front().frame, target.frames.back().frame+1 };
 
-	const int MAX_VALUE = 255*4; 
 	const int BUCKET_SIZE = 100;
 	typedef std::array<unsigned int, BUCKET_SIZE> ValueBuckets;
 	auto getPercentile = [](const ValueBuckets &buckets, float percentile)
@@ -639,11 +638,11 @@ ObsTarget subsampleTargetObservations(const BlockedQueue<std::shared_ptr<FrameRe
 		return 1.0f;
 	};
 
-	auto getBlobValue = [&](int frame, int cam, Eigen::Vector2f raw)
+	auto getBlobFactor = [&](int frame, int cam, Eigen::Vector2f raw) -> float
 	{
 		// Get frame record
 		auto frameRec = frameRecords.getView().pos(frame);
-		if (!frameRec.accessible() || !*frameRec) return -1;
+		if (!frameRec.accessible() || !*frameRec) return 0.0f;
 		auto &camFrameRec = frameRec->get()->cameras[cam];
 		// Find blob in source FrameRecord - no direct link exists
 		int closest = -1;
@@ -657,7 +656,7 @@ ObsTarget subsampleTargetObservations(const BlockedQueue<std::shared_ptr<FrameRe
 				closest = i;
 			}
 		}
-		if (bestDist > 0.1f*PixelSize) return -1;
+		if (bestDist > 0.1f*PixelSize) return 0.0f;
 		return camFrameRec.properties[closest].value;
 	};
 
@@ -670,9 +669,9 @@ ObsTarget subsampleTargetObservations(const BlockedQueue<std::shared_ptr<FrameRe
 	{
 		for (auto &sample : frame.samples)
 		{
-			int value = getBlobValue(frame.frame, sample.camera, sample.point);
-			if (value < 0) continue;
-			int bucket = (int)std::floor((float)value/(MAX_VALUE+1) * BUCKET_SIZE);
+			float factor = getBlobFactor(frame.frame, sample.camera, sample.point);
+			if (factor <= 0) continue;
+			int bucket = (int)std::floor(factor * BUCKET_SIZE);
 			int marker = target.markerMap.at(sample.marker);
 			markerValueBuckets[marker][bucket]++;
 			cameraValueBuckets[sample.camera][bucket]++;
@@ -680,10 +679,10 @@ ObsTarget subsampleTargetObservations(const BlockedQueue<std::shared_ptr<FrameRe
 	}
 	std::vector<float> markerPercentile(target.markers.size());
 	for (int m = 0; m < target.markers.size(); m++)
-		markerPercentile[m] = getPercentile(markerValueBuckets[m], params.percentile) * MAX_VALUE;
+		markerPercentile[m] = getPercentile(markerValueBuckets[m], params.percentile);
 	std::vector<float> cameraPercentile(camCount);
 	for (int c = 0; c < camCount; c++)
-		cameraPercentile[c] = getPercentile(cameraValueBuckets[c], params.percentile) * MAX_VALUE;
+		cameraPercentile[c] = getPercentile(cameraValueBuckets[c], params.percentile);
 
 	// Precalculate fixed inividual sample factors
 	std::vector<std::vector<float>> frameSampleFactors(target.frames.size());
@@ -695,9 +694,9 @@ ObsTarget subsampleTargetObservations(const BlockedQueue<std::shared_ptr<FrameRe
 		frameSampleFactors[f].reserve(frame.samples.size());
 		for (auto &sample : frame.samples)
 		{
-			// Get sample value
-			int value = getBlobValue(frame.frame, sample.camera, sample.point);
-			if (value < 0)
+			// Get relative blob certainty
+			float factor = getBlobFactor(frame.frame, sample.camera, sample.point);
+			if (factor <= 0)
 			{ // Outlier, have no observed blob
 				frameSampleFactors[f].push_back(NAN);
 				continue;
@@ -705,8 +704,8 @@ ObsTarget subsampleTargetObservations(const BlockedQueue<std::shared_ptr<FrameRe
 			// Get marker percentile
 			int marker = target.markerMap.at(sample.marker);
 			// Calculate final sample value
-			float markerDist = std::pow(value/markerPercentile[marker], params.markerValueDist);
-			float cameraDist = std::pow(value/cameraPercentile[sample.camera], params.cameraValueDist);
+			float markerDist = std::pow(factor/markerPercentile[marker], params.markerValueDist);
+			float cameraDist = std::pow(factor/cameraPercentile[sample.camera], params.cameraValueDist);
 			frameSampleFactors[f].push_back(markerDist * cameraDist);
 			// value(sample) = weight(sample) / weight_75th_percentile(marker)
 			markerSamples[marker]++;

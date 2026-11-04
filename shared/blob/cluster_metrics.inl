@@ -105,11 +105,6 @@ static inline float mergeCircularityIndicators(const Cluster &cluster, Vector2<f
 	return circularity;
 }
 
-// Calibrated to match small clusters on well-focused OV9281 /w HSW9D4024 Lens, using only distrib (eigenvalues)
-// But may depend on specific focus, lens and sensor used, as well lighting condition (e.g. halo)
-const float sizeMediumFactor = 0.9685f, sizeLargeFactor = 0.9727f;
-const float sizeMediumOffset = 1.135f, sizeLargeOffset = 0.725f;
-
 static inline float mergeSizeIndicators(const Cluster &cluster, Vector2<float> eigenvalues)
 {
 	float sizeNaiveCircleSq = cluster.dots.size() / PI;
@@ -140,11 +135,13 @@ static bool handleClusterResegmented(Cluster &cluster, const ClusterMetrics &all
 	}
 
 	// Derive stats from major and minor axis (Eigenvalues)
-	cluster.size = std::sqrt(4 * eigenvalues(1));
+	cluster.axis = eigenvalues;
+	cluster.radius = std::sqrt(4 * eigenvalues(1));
 	cluster.circularity = eigenvalues(0) / eigenvalues(1); // square ratio
-	cluster.reliability = certain.number;
-	cluster.weight = all.weight;
-	cluster.value = cluster.contrast + cluster.weight/20;
+	if (certain.number >= params.filtering.minContributingPixels)
+		cluster.method = METRICS_RESEGMENTED_DENSE;
+	else // Not enough unconflicted pixels to support this blob accurately
+		cluster.method = METRICS_RESEGMENTED_UNCERTAIN;
 	return true;
 }
 
@@ -165,11 +162,10 @@ static bool handleClusterSmall(Cluster &cluster, const uint8_t *frame, uint32_t 
 	deriveClusterShape(metrics, cluster.centroid, eigenvalues);
 
 	// Derive size and circularity from dense metrics (eigenvalues)
-	cluster.size = std::sqrt(4 * eigenvalues(1));
+	cluster.axis = eigenvalues;
+	cluster.radius = std::sqrt(4 * eigenvalues(1));
 	cluster.circularity = eigenvalues(0) / eigenvalues(1); // square ratio
-	cluster.reliability = metrics.number;
-	cluster.weight = metrics.weight;
-	cluster.value = cluster.contrast + cluster.weight/20;
+	cluster.method = METRICS_DENSE;
 	return true;
 }
 
@@ -183,11 +179,10 @@ static bool handleClusterMedium(Cluster &cluster, const uint8_t *frame, uint32_t
 	//assert((center - cluster.centroid).norm() < 0.001); // They are exactly the same
 
 	// Approximate size and circularity from rough metrics
+	cluster.axis = eigenvalues;
 	cluster.circularity = mergeCircularityIndicators(cluster, center, eigenvalues);
-	cluster.size = mergeSizeIndicators(cluster, eigenvalues) * sizeMediumFactor - sizeMediumOffset;
-	cluster.reliability = (float)cluster.dots.size() / 2;
-	cluster.weight = weight - cluster.dots.size()*params.metrics.weightFloor;
-	cluster.value = cluster.weight/20;
+	cluster.radius = mergeSizeIndicators(cluster, eigenvalues);
+	cluster.method = METRICS_INTEGER;
 	return true;
 }
 
@@ -203,10 +198,9 @@ static bool handleClusterLarge(Cluster &cluster, const uint8_t *frame, uint32_t 
 	// Use centroid from accumulated integer dots, no contrast check
 
 	// Approximate size and circularity from rough metrics
+	cluster.axis = eigenvalues;
 	cluster.circularity = mergeCircularityIndicators(cluster, center, eigenvalues);
-	cluster.size = mergeSizeIndicators(cluster, eigenvalues) * sizeLargeFactor - sizeLargeOffset;
-	cluster.reliability = (float)cluster.edge.size();
-	cluster.weight = cluster.dots.size()*(100 - params.metrics.weightFloor);
-	cluster.value = cluster.weight/20;
+	cluster.radius = mergeSizeIndicators(cluster, eigenvalues);
+	cluster.method = METRICS_SPARSE;
 	return true;
 }

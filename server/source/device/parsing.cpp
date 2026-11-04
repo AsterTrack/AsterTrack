@@ -31,7 +31,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 #include "util/log.hpp"
 #include "util/image.hpp"
 
-#include "blob/qpu_blob_tiled.hpp"
+#include "blob/report.hpp"
 
 #include "ctpl/ctpl.hpp"
 extern ctpl::thread_pool threadPool;
@@ -441,32 +441,50 @@ CameraFrameRecord ReadStreamingPacket(TrackingCameraState &camera, const PacketH
 	if (erroneous)
 		return frame;
 
+	if (length < STREAM_PACKET_HEADER_SIZE)
+		return frame;
+
+	StreamPacketType type = (StreamPacketType)data[0];
+	if (type != STREAM_POINTS_PRECISE)
+		return frame;
+
 	// Determine packet structure
-	int totalBlobCount = (length-STREAM_PACKET_HEADER_SIZE) / STREAM_PACKET_BLOB_SIZE;
-	if (totalBlobCount*STREAM_PACKET_BLOB_SIZE + STREAM_PACKET_HEADER_SIZE != length)
+	int blobLength = length - STREAM_PACKET_HEADER_SIZE;
+	int blobCount = blobLength / STREAM_PACKET_BLOB_SIZE;
+	if (blobCount*STREAM_PACKET_BLOB_SIZE != blobLength)
 	{
 		LOG(LParsing, LWarn, "Invalid blob packet size of %d not divisible by %d!",
-			(int)length - STREAM_PACKET_HEADER_SIZE, STREAM_PACKET_BLOB_SIZE);
+			blobLength, STREAM_PACKET_BLOB_SIZE);
 		return frame;
 	}
 
 	// Parse array of blobs
-	frame.rawPoints2D.reserve(totalBlobCount);
-	frame.properties.reserve(totalBlobCount);
+	frame.rawPoints2D.reserve(blobCount);
+	frame.properties.reserve(blobCount);
 	const uint8_t *blobData = data+STREAM_PACKET_HEADER_SIZE;
-	for (int b = 0; b < totalBlobCount; b++)
+	for (int b = 0; b < blobCount; b++)
 	{ // Parse all data as blobs
 		int base = b*STREAM_PACKET_BLOB_SIZE;
+		static_assert(STREAM_PACKET_BLOB_SIZE == 6);
+
 		Eigen::Vector2f pt(
 			(float)*(uint16_t*)&blobData[base+0] / std::numeric_limits<uint16_t>::max(), 
 			(float)*(uint16_t*)&blobData[base+2] / std::numeric_limits<uint16_t>::max());
 		pt = npix2cam(camera.pipeline->mode, pt); // Convert from normalised pixel space (0-1) to our coordinate system
+
+		uint8_t aux1 = *(uint8_t*)&blobData[base+4], aux2 = *(uint8_t*)&blobData[base+5];
+		float size = (aux1 / 8.0f) * camera.pipeline->mode.PixelSize;
+		float circularity = std::sqrt((aux2 & 0b11111) / 32.0f);
+		ClusterMetricMethod metrics = (ClusterMetricMethod)(aux2 >> 5);
+
+		// Correct some properties based on metrics method, done server side to allow for calibration
+		// May look different or not be necessary at all with future StreamPacketTypes
+		BlobProperty properties(size, circularity, metrics);
+		correctBlobProperties(properties, camera.pipeline->mode);
+
+		// Add otherwise raw record of blob and its properties
 		frame.rawPoints2D.push_back(pt);
-		frame.properties.emplace_back(
-			(float)*(uint8_t*)&blobData[base+4] / camera.pipeline->mode.frame.x(),
-			*(uint8_t*)&blobData[base+5] * 4
-		);
-		static_assert(STREAM_PACKET_BLOB_SIZE == 6);
+		frame.properties.push_back(properties);
 	}
 	frame.received = true;
 	return frame;

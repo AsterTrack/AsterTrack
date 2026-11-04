@@ -216,6 +216,10 @@ void PreprocessCameraData(const CameraCalib &calib, CameraFrameRecord &record)
 	{ // Initialise with raw points if starting with no calibration
 		record.points2D.insert(record.points2D.begin(), record.rawPoints2D.begin(), record.rawPoints2D.end());
 	}
+	for (auto &properties : record.properties)
+	{ // Evaluate reliability of blobs based on metrics
+		evaluateBlobProperties(properties);
+	}
 }
 
 /**

@@ -1211,10 +1211,12 @@ std::optional<ErrorMessage> parseRecording(const std::string &path, std::vector<
 					for (auto &jsBlob : jsBlobs)
 					{
 						camera.rawPoints2D.emplace_back(jsBlob["x"].get<float>(), jsBlob["y"].get<float>());
-						camera.properties.emplace_back(
-							jsBlob["s"].get<float>(),
-							jsBlob.contains("v")? jsBlob["v"].get<int>() : 1000
-						);
+						if (jsBlob.contains("c"))
+							camera.properties.emplace_back(jsBlob["s"].get<float>(), jsBlob["c"].get<float>(), (ClusterMetricMethod)jsBlob["m"].get<int>());
+						else if (jsBlob.contains("v"))
+							camera.properties.emplace_back(jsBlob["s"].get<float>(), jsBlob["v"].get<uint16_t>());
+						else
+							camera.properties.emplace_back(jsBlob["s"].get<float>(), 1000);
 					}
 				}
 
@@ -1386,7 +1388,8 @@ std::optional<ErrorMessage> saveRecording(const std::string &path, const std::st
 					jsBlob["x"] = camera.rawPoints2D[b].x();
 					jsBlob["y"] = camera.rawPoints2D[b].y();
 					jsBlob["s"] = camera.properties[b].size;
-					jsBlob["v"] = camera.properties[b].value;
+					jsBlob["c"] = camera.properties[b].circularity;
+					jsBlob["m"] = camera.properties[b].method;
 					jsBlobs.push_back(std::move(jsBlob));
 				}
 			}

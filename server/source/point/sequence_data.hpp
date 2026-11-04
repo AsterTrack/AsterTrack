@@ -31,8 +31,8 @@ struct PointSequence
 {
 	FrameNum startFrame;
 	int marker = -1;
-	float value; // Flowing average of value grading of blob sequence
-	Eigen::Vector2f avgPos = Eigen::Vector2f::Zero(); // Flowing average, used as inactive center
+	float radius; // Floating average of size of blob sequence
+	Eigen::Vector2f avgPos = Eigen::Vector2f::Zero(); // Floating average, used as inactive center
 	// Observations
 	std::vector<Eigen::Vector2f> points;
 	std::vector<Eigen::Vector2f> rawPoints;
@@ -43,8 +43,8 @@ struct PointSequence
 	int lastGTMarker = -1; // For debugging only
 
 	PointSequence() {};
-	PointSequence(FrameNum StartFrame, Eigen::Vector2f point2D, Eigen::Vector2f raw2D, float val)
-		: startFrame(StartFrame), avgPos(point2D), points({ point2D }), rawPoints({ raw2D }), marker(-1), value(val) {};
+	PointSequence(FrameNum StartFrame, Eigen::Vector2f point2D, Eigen::Vector2f raw2D, float radius)
+		: startFrame(StartFrame), avgPos(point2D), points({ point2D }), rawPoints({ raw2D }), marker(-1), radius(radius) {};
 
 	inline bool isInactive() const { return inactiveLength > 0; }
 	inline std::size_t length() const { return inactiveLength > 0? inactiveLength : points.size(); }

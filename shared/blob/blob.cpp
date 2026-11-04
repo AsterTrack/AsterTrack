@@ -295,21 +295,16 @@ static bool tryRefinement(Cluster &cluster, const uint8_t *frame, uint32_t strid
 
 	// Determine derivative cluster parameters (see also cluster_metrics.inl)
 	cluster.centroid = center;
-	cluster.size = radius;
-	cluster.reliability = cluster.dots.size() * ((float)perimeterCnt/cluster.edge.size());
-	cluster.circularity = (float)perimeterCnt/cluster.edge.size(); // TODO
-	if (cluster.weight == 0)
-	{ // Overwrite only if not already set in ResegmentCluster
-		cluster.contrast = 230; // 255-params.floodfilling.threshold.min;
-		cluster.weight = NAN;
-		cluster.value = cluster.contrast + cluster.dots.size() * 230/20.0f;
-	}
+	cluster.radius = radius;
+	cluster.circularity = (float)perimeterCnt/cluster.edge.size();
+	cluster.method = METRICS_REFINED_EDGE_FIT;
+	float reliability = cluster.dots.size() * ((float)perimeterCnt/cluster.edge.size());
 
 	times.refineTimeUS += dtUS(t1, t5);
 
 	LOG(LCameraBlob, LDebug, "Refined point from (%fpx, %fpx) to (%fpx, %fpx) (%fpx), reliability %.2f",
 		houghCenter.x(), houghCenter.y(), cluster.centroid.x(), cluster.centroid.y(), 
-		(cluster.centroid - houghCenter).norm(), cluster.reliability);
+		(cluster.centroid - houghCenter).norm(), reliability);
 
 	LOG(LCameraBlob, LDebug, "Took a total of %fms! Refining: %fms - Hough: %fms - Optimising: %fm",
 		dtMS(t1, sclock::now()), dtMS(t1, t2), dtMS(t2, t3), dtMS(t4, t5));

@@ -877,9 +877,9 @@ bool updateSequenceCaptures(const SequenceAquisitionParameters &params,
 			float distSq = (points2D[j] - projPos).squaredNorm();
 			if (distSq < maxIncludeSq)
 			{
-				float valueDiff = std::abs(seq.value - properties[j].value);
-				candidate.value = distSq + valueDiff * params.valueDiffFactor;
-				candidate.context = distSq < maxDistSq;
+				float sizeDiff = seq.radius - properties[j].size;
+				candidate.value = distSq + sizeDiff*sizeDiff * params.sizeDiffFactor;
+				candidate.context = distSq < maxDistSq && std::abs(sizeDiff) < params.maxSizeDiff;
 				recordMatchCandidate(candidates, candidate).index = j;
 			}
 		}
@@ -978,10 +978,6 @@ bool updateSequenceCaptures(const SequenceAquisitionParameters &params,
 
 		PointSequence &seq = *match.context.seq;
 
-		float valueDiff = std::abs(seq.value - properties[p].value);
-		bool outlier = valueDiff > params.maxValueDiff; // Probably temporarily excluded
-		if (outlier) continue;
-
 		int dropped = curFrame - seq.endFrame();
 		if (dropped > 0)
 		{
@@ -1005,11 +1001,8 @@ bool updateSequenceCaptures(const SequenceAquisitionParameters &params,
 			seq.inactiveLength = seq.points.size();
 		if (seq.marker >= 0)
 			sequences.markers[seq.marker].lastFrame = curFrame;
-		if (!outlier)
-		{
-			int floatingLength = std::min<int>(params.valueFlowingAverage, seq.length());
-			seq.value = ((floatingLength-1) * seq.value + properties[p].value) / floatingLength;
-		}
+		int floatingLength = std::min<int>(params.sizeFloatingAverage, seq.length());
+		seq.radius = ((floatingLength-1) * seq.radius + properties[p].size) / floatingLength;
 	}
 
 	TimePoint_t t4 = sclock::now();
@@ -1169,7 +1162,7 @@ bool updateSequenceCaptures(const SequenceAquisitionParameters &params,
 		if (encumberedPoint[i]) continue;
 		// Start a new temporary point sequence
 		LOGC(LTrace, "TEMP %d:%.4" PRIu64 ":%d BEGIN\n", cameraIndex, curFrame, (int)temporaries.size());
-		temporaries.emplace_back(curFrame, points2D[i], rawPoints2D[i], properties[i].value);
+		temporaries.emplace_back(curFrame, points2D[i], rawPoints2D[i], properties[i].size);
 		if (!pt2GTMarker.empty())
 			temporaries.back().lastGTMarker = pt2GTMarker[i];
 	}
@@ -1539,8 +1532,8 @@ const SequenceAquisitionParameters sequenceUncalibrated = {
 	"Uncalibrated",
 	0,
 	20*InvariantPixelSize,
-	200,
-	0.0001f*InvariantPixelSize,
+	2.0f*InvariantPixelSize,
+	10.0f,
 	3,
 	{
 		6.0f*InvariantPixelSize,
@@ -1585,9 +1578,9 @@ const SequenceAquisitionParameters sequenceCalibrated = {
 	"Calibrated",
 	1,
 	10*InvariantPixelSize,
-	200,
-	0.0001f*InvariantPixelSize,
-	3,	
+	2.0f*InvariantPixelSize,
+	10.0f,
+	3,
 	{
 		0.5f*InvariantPixelSize,
 		2,

@@ -20,6 +20,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "parameters.hpp"
 
+#include "report.hpp"
+
 #include "util/eigendef.hpp"
 
 // Cluster of pixel dots with bounds that define a point (centroid)
@@ -30,12 +32,10 @@ struct Cluster
 	Vector2<float> centroid = Vector2<float>::Zero();
 	std::vector<Vector2<uint16_t>> dots;
 	std::vector<Vector2<uint16_t>> edge;
-	float size = 0;			// Estimate of the radius in pixels, doesn't scale well with small blobs
-	float contrast = 0;		// Contrast between base and peak, derived value
-	float reliability = 0;	// Measure of how much data supports the accuracy of the centroid
-	float circularity = 0;	// Measure of how circular the blob is
-	float weight = 0;		// Weight, as in the sum of the pixel value 
-	float value = 0;		// Measure of how pronounced the blob is, derived from size and contrast
+	Vector2<float> axis;		// Eigenvalues estimated from dots or edge (varying accuracy)
+	float radius;				// Estimate of the radius in pixels, doesn't scale well with small blobs
+	float circularity;			// Measure of how circular the cluster is
+	ClusterMetricMethod method;
 
 	Cluster() {}
 	Cluster(float x, float y, Bounds2<uint16_t> b, uint32_t cnt) : ptCnt(cnt), bounds(b), centroid(x,y) {}

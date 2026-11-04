@@ -38,6 +38,7 @@ set(SERVER
 	util/impl.cpp
 )
 set(SERVER_SHARED
+	blob/report.cpp
 	util/timesync.cpp
 	util/image.cpp
 	hash/crc32.cpp

@@ -226,6 +226,7 @@ SERVER_CPP = \
 	util/impl.cpp
 
 SERVER_SHARED_CPP = \
+	blob/report.cpp \
 	util/timesync.cpp \
 	util/image.cpp \
 	hash/crc32.cpp \

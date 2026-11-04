@@ -22,6 +22,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 #include "tracking/cluster.hpp"
 #include "tracking/virtual.hpp"
 #include "point/triangulation.hpp"
+#include "blob/report.hpp"
 
 #include "util/trackdef.hpp"
 #include "util/eigendef.hpp"
@@ -61,14 +62,24 @@ struct CameraImageRecord
 	// Image is subsampled (integer multiple) of a cropped bounds of the source frame
 };
 
+/**
+ * Recorded source data (if available) of blobs
+ */
 struct BlobProperty
 {
-	float size; // (blob diameter in pixels) / (camera width in pixels), or radius in -1 to 1 space - max 255 pixels
-	int value; // Metric derived from contrast and absolute brightness - max 1024
+	float value;					// Derived value of relative accuracy/certainty, 0-1
+	float size;						// (blob diameter in pixels) / (camera width in pixels), or radius in -1 to 1 space
+	// Metrics:
+	float circularity;				// Circularity (0-1)
+	ClusterMetricMethod method;		// Method used to calculate metrics
+	// Legacy:
+	uint16_t weight;				// Metric derived from contrast and absolute brightness - max 1024
 
-	// For MSVC...
 	BlobProperty() {}
-	BlobProperty(float size, int value) : size(size), value(value) {}
+	BlobProperty(float size, int weight) // Legacy
+		: size(size), circularity(1.0f), method(METRICS_NONE), weight(weight) {}
+	BlobProperty(float size, float circularity, ClusterMetricMethod method)
+		: size(size), circularity(circularity), method(method) {}
 };
 
 enum class BlobUsage : uint8_t
@@ -83,9 +94,9 @@ enum class BlobUsage : uint8_t
 struct CameraFrameRecord
 {
 	bool received;
-	std::vector<BlobProperty> properties; // Blob properties and metrics
-	std::vector<Eigen::Vector2f> rawPoints2D; // Points2D input, normalised image coordinates
-	std::vector<Eigen::Vector2f> points2D; // Points2D undistorted, normalised image coordinates
+	std::vector<BlobProperty> properties;		// Blob properties and metrics
+	std::vector<Eigen::Vector2f> rawPoints2D;	// Points2D input, normalised image coordinates
+	std::vector<Eigen::Vector2f> points2D;		// Points2D undistorted, normalised image coordinates
 
 	// TODO: Consider switching to normalised camera coordinates for all systems
 	// We could be working with points2D in normalised camera coordinates

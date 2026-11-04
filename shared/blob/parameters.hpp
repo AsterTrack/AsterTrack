@@ -44,8 +44,10 @@ struct ClassificationParameters
 
 	// Classification 1: Whether to resegment first, or just accept cluster as-is
 	// Goal: Smaller clusters that might have multiple merged blobs should be resegmented
-	//       Larger ones likely to only contain one blob should not 
-	bool resegmentSingleClusters = true;
+	//       Larger ones likely to only contain one blob should not
+	bool resegmentSingleClusters = false;
+	int alwaysResegmentBelow = 5;
+	int resegmentationLower = 1;
 	int resegmentationUpper = 200;
 
 	// Classification 2: Whether to refine the cluster or not
@@ -87,6 +89,8 @@ struct MaximaHintParameters
 
 struct FloodfillingParameters 
 {
+	bool pedantic = true;
+
 	struct
 	{
 		int min = 15;

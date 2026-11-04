@@ -133,6 +133,12 @@ void InterfaceState::UpdateCameraSettings(InterfaceWindow &window)
 		auto limitsUI = [&](auto &limits)
 		{
 			updateProc |= ScalarInput<int>("Max Tile Count", "", &limits.maxTileCount, 1, (1<<16)-1);
+			updateProc |= ScalarInput<int>("Always Resegment Below", "", &limits.alwaysResegmentBelow, 1, 1000, 1);
+			ImGui::SetItemTooltip("Always resegment blobs with pixel count below this thrshold.\n"
+				"This may allow feint blobs to gain more pixels if they are on dark background.");
+			updateProc |= ScalarInput<int>("Resegmentation Lower Threshold", "", &limits.resegmentationLower, 1, 1000, 1);
+			ImGui::SetItemTooltip("Blobs with pixel count at or above this threshold may be resegmented\n"
+				"using a somewhat expensive iterative floodfilling method to counter merged blobs.");
 			updateProc |= ScalarInput<int>("Resegmentation Upper Threshold", "", &limits.resegmentationUpper, 1, 100000, 10);
 			ImGui::SetItemTooltip("Blobs with pixel count at or below this threshold may be resegmented\n"
 				"using a somewhat expensive iterative floodfilling method to counter merged blobs.");
@@ -190,6 +196,8 @@ void InterfaceState::UpdateCameraSettings(InterfaceWindow &window)
 
 		if (ImGui::CollapsingHeader("Floodfilling Parameters"))
 		{
+			updateProc |= CheckboxInput("Pedantic", &proc.floodfilling.pedantic);
+
 			updateProc |= SliderInput<int>("Target Minimum", &proc.floodfilling.threshold.min, 1, 100);
 			updateProc |= SliderInput<int>("Target Step", &proc.floodfilling.threshold.step, 1, 100);
 			updateProc |= SliderInput<int>("Target Min Substep", &proc.floodfilling.threshold.minSubStep, 1, 100);

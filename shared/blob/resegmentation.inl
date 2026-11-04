@@ -651,16 +651,12 @@ static std::vector<Cluster> ResegmentCluster(
 				state.needsSubsteps = true;
 				continue;
 			}
-			if (state.hitAreaLimit)
+			if (state.hitAreaLimit || state.hitDisabled)
 			{ // Re-do in finer substeps
-				state.needsSubsteps = true; // Do substeps for increased accuracy
-				//state.disabled = true; // Alternatively, just ignore
-				continue;
-			}
-			if (state.hitDisabled)
-			{ // Re-do in finer substeps
-				state.needsSubsteps = true; // Do substeps for increased accuracy
-				//state.disabled = true; // Alternatively, just ignore
+				if (params.floodfilling.pedantic)
+					state.needsSubsteps = true; // Do substeps for increased accuracy
+				else
+					state.disabled = true; // Alternatively, just ignore
 				continue;
 			}
 			state.remainingBudget -= state.claims;

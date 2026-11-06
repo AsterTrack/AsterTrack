@@ -315,6 +315,11 @@ static bool tryRefinement(Cluster &cluster, const uint8_t *frame, uint32_t strid
 
 	auto t5 = sclock::now();
 
+	 // TODO: Overhaul refinement
+	 // Can much better estimate hough parameters with circularity for better execution times
+	 // Need to fit ellipse to set axis (with future correction for distortions) and thus circularity
+	 // May want to have reliability measure for future streaming packet types
+
 	// Determine derivative cluster parameters (see also cluster_metrics.inl)
 	cluster.centroid = center;
 	cluster.size = radius;

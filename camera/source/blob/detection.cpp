@@ -32,7 +32,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 // Component data config
 typedef uint8_t CompID; // Lower -> significantly better performance (cache size?), but limits MaxCompID
-const CompID MaxCompID = 255; // Max intermediate component ID - higher than final merged component count, 0 is reserved for none
+const CompID MaxCompID = (CompID)-1; // Max intermediate component ID - higher than final merged component count, 0 is reserved for none
 typedef uint32_t TileIndex; // Index into all tiles of an image, 16bit may not be enough for high resolutions
 typedef uint16_t TileID; // ID for stored tiles, limits MaxTileCount. Lower->better performance (cache size?)
 TileID InvalidTile = (TileID)-1;
@@ -490,18 +490,16 @@ void BlobDetection::performCCL(std::vector<Cluster> &blobs)
 
 	// Compile clusters for merged components
 	// Assumption: blobCompMerge[i] <= i -- e.g. the true ID comes before the merged IDs
-	int clusterID = 0;
-	// Temporary cluster list
+	// NOTE: Moving blobCompMerge from 1-based CompID (mapping into itself) to 0-based index (mapping into blobMerge/tempBlobs)!
 	static std::vector<Cluster> tempBlobs;
 	tempBlobs.clear();
 	tempBlobs.reserve(compNum);
-	for (int i = 1; i < compIndex+1; i++)
+	for (int i = 1; i <= compIndex; i++)
 	{
 		assert(blobCompMerge[i] <= i);
 		if (blobCompMerge[i] == i)
 		{ // Claim cluster index
-			blobCompMerge[i] = clusterID++;
-			blobMerge[blobCompMerge[i]] = blobCompMerge[i];
+			blobCompMerge[i] = tempBlobs.size();
 			tempBlobs.emplace_back(
 				(float)blobCompData[i].x, (float)blobCompData[i].y,
 #ifdef CALCULATE_BOUNDS_EARLY
@@ -514,7 +512,7 @@ void BlobDetection::performCCL(std::vector<Cluster> &blobs)
 		}
 		else
 		{ // Copy cluster index from previous merged components
-			int b = blobCompMerge[i] = blobCompMerge[blobCompMerge[i]];
+			int b = blobCompMerge[i] = blobCompMerge[blobCompMerge[i]]; // NOTE: Moving from 1-based index to 0-based index!
 			tempBlobs[b].centroid.x() += blobCompData[i].x;
 			tempBlobs[b].centroid.y() += blobCompData[i].y;
 			tempBlobs[b].ptCnt += blobCompData[i].ptCnt;
@@ -523,6 +521,7 @@ void BlobDetection::performCCL(std::vector<Cluster> &blobs)
 #endif
 		}
 	}
+	assert(tempBlobs.size() == compNum);
 
 	for (int i = 0; i < tempBlobs.size(); i++)
 	{
@@ -537,17 +536,21 @@ void BlobDetection::performCCL(std::vector<Cluster> &blobs)
 	blobs.clear();
 	mergeSatellites(tempBlobs, blobs);
 
+	// Apply blob merge indirection directly
+	for (int i = 1; i <= compIndex; i++)
+		blobCompMerge[i] = blobMerge[blobCompMerge[i]];
+
 	postProcessBlobs(blobs);
 
 #ifdef BLOB_DEBUG
-	printf("Found %d blobs from %d initial blobs!\n", blobs.size(), tempBlobs.size());
+	printf("Found %d blobs from %d initial blobs!\n", blobs.size(), compNum);
 #endif
 }
 
-void BlobDetection::mergeSatellites(const std::vector<Cluster> &tempBlobs, std::vector<Cluster> &blobs)
+void BlobDetection::mergeSatellites(std::vector<Cluster> &tempBlobs, std::vector<Cluster> &blobs)
 {
 	auto &sat = params.ccl.satellites;
-	if (!sat.merge)
+	if (sat.handle == 0)
 	{
 		blobs.clear();
 		blobs.reserve(tempBlobs.size());
@@ -562,15 +565,19 @@ void BlobDetection::mergeSatellites(const std::vector<Cluster> &tempBlobs, std::
 	#endif
 
 			// Setup as actual blob
+			blobs.push_back(std::move(blob));
 			blobMerge[i] = blobs.size();
-			blobs.push_back(blob);
 		}
+		tempBlobs.clear();
 	}
 
 	// Create sorted mapping
 	std::vector<int> sortOrder(tempBlobs.size());
 	for (int i = 0; i < tempBlobs.size(); i++)
+	{
+		blobMerge[i] = i;
 		sortOrder[i] = i;
+	}
 	std::partial_sort(sortOrder.begin(), sortOrder.begin() + std::min(100, (int)sortOrder.size()), sortOrder.end(),
 		[&](const int &a, const int &b) -> bool { return tempBlobs[a].ptCnt > tempBlobs[b].ptCnt; });
 
@@ -589,7 +596,7 @@ void BlobDetection::mergeSatellites(const std::vector<Cluster> &tempBlobs, std::
 		}
 
 		// Setup as actual blob
-		blobs.push_back(tempBlobs[index]);
+		blobs.push_back(std::move(tempBlobs[index]));
 		blobMerge[index] = blobs.size();
 		Cluster &cluster = blobs[blobMerge[index]-1];
 
@@ -603,7 +610,7 @@ void BlobDetection::mergeSatellites(const std::vector<Cluster> &tempBlobs, std::
 		auto updateArea = [&]()
 		{
 			// Extend range factor
-			float s = sat.extendFac * (1.0f + sat.extendBase/cluster.ptCnt);
+			float s = sat.extendFactor;
 
 #ifdef CALCULATE_BOUNDS_EARLY
 			bounds = cluster.bounds.cast<float>();
@@ -620,7 +627,7 @@ void BlobDetection::mergeSatellites(const std::vector<Cluster> &tempBlobs, std::
 //		printf("Cluster %d searches around %f / %f with circle of size %f!\n", i, circle.x(), circle.y(), circle.z());
 
 		// Attempt to merge with smaller blobs (later in sort order) that are closeby (satellite artifacts)
-		int mergeCnt = 0;
+		int satellites = 0;
 		for (int j = i+1; j < sortOrder.size(); j++)
 		{
 			int candIndex = sortOrder[j];
@@ -637,27 +644,34 @@ void BlobDetection::mergeSatellites(const std::vector<Cluster> &tempBlobs, std::
 			if ((cand.centroid.head<2>() - circle.head<2>()).squaredNorm() > circle.z()*circle.z())
 				continue;
 #endif
-
-			// Peform merge
-			blobMerge[candIndex] = blobMerge[index];
-			sortOrder[j] = -1;
-			mergeCnt++;
-			// Update centroid
-			int totalCnt = cluster.ptCnt + cand.ptCnt;
-			cluster.centroid = (cluster.centroid * cluster.ptCnt + cand.centroid * cand.ptCnt) * (1.0f/totalCnt);
-			cluster.ptCnt = totalCnt;
-#ifdef CALCULATE_BOUNDS_EARLY
-			cluster.bounds.include(cand.bounds);
-#endif
-			// Update search area
-			updateArea();
+			satellites++;
+			if(sat.handle == 1)
+			{ // Discard satellite
+				blobMerge[candIndex] = 0;
+				sortOrder[j] = -1;
+			}
+			else if (sat.handle == 2)
+			{ // Merge satellite
+				blobMerge[candIndex] = blobMerge[index];
+				sortOrder[j] = -1;
+				// Update centroid
+				int totalCnt = cluster.ptCnt + cand.ptCnt;
+				cluster.centroid = (cluster.centroid * cluster.ptCnt + cand.centroid * cand.ptCnt) * (1.0f/totalCnt);
+				cluster.ptCnt = totalCnt;
+	#ifdef CALCULATE_BOUNDS_EARLY
+				cluster.bounds.include(cand.bounds);
+	#endif
+				// Update search area
+				updateArea();
+			}
 		}
 
 #ifdef BLOB_TRACE
-		printf("Cluster %d has size %f around %f / %f  with %d dots, merged with %d satellites!\n",
-			i, cluster.size, cluster.centroid.x(), cluster.centroid.y(), (int)cluster.ptCnt, mergeCnt);
+		printf("Cluster %d has size %f around %f / %f  with %d dots, had %d satellites!\n",
+			i, cluster.size, cluster.centroid.x(), cluster.centroid.y(), (int)cluster.ptCnt, satellites);
 #endif
 	}
+	tempBlobs.clear();
 }
 
 void BlobDetection::postProcessBlobs(std::vector<Cluster> &blobs)
@@ -684,8 +698,8 @@ void BlobDetection::postProcessBlobs(std::vector<Cluster> &blobs)
 	{
 		cluster.dots.reserve(cluster.ptCnt);
 		if (cluster.ptCnt >= params.classification.refinementLower && cluster.ptCnt < params.classification.refinementUpper)
-		{ // Approximation for roughly circular objects, slightly overestimated
-			cluster.edge.reserve(std::min(cluster.ptCnt, cluster.ptCnt/2 + 15));
+		{ // Overestimate, have plenty of memory but no time to reallocate
+			cluster.edge.reserve(cluster.ptCnt*2 + 20);
 		}
 	}
 	for (int i = 0; i < blobTiles.size(); i++)
@@ -697,7 +711,7 @@ void BlobDetection::postProcessBlobs(std::vector<Cluster> &blobs)
 			{
 				CompID compID = tile->compMap[x][y];
 				if (compID == 0) continue; // Not in mask
-				CompID clusterID = blobMerge[blobCompMerge[compID]];
+				CompID clusterID = blobCompMerge[compID];
 				if (clusterID == 0) continue; // Blob was ignored
 				Cluster *cluster = &blobs[clusterID-1];
 

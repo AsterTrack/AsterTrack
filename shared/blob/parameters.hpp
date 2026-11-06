@@ -30,11 +30,11 @@ struct CCLParameters
 {
 	struct
 	{
-		bool merge = true;
+		int handle = 1; // Leave, Discard, Merge
 		int minPointsMain = 5;
 		int maxPointsSatellite = 5;
 		int minAdvantage = 5;
-		float extendFac = 1.2f, extendBase = 0.0f;
+		float extendFactor = 1.2f;
 	} satellites;
 };
 

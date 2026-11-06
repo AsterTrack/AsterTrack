@@ -71,13 +71,14 @@ static void refineBlobEdge(const std::vector<Vector2<uint16_t>> &edge, const uin
  * Accumulates votes for all parameter combinations from edge points (Hough Transform)
  * Supply with desired parameters tuned for accuracy or performance
  */
-static bool getRefinementEstimate(const std::vector<Vector2<float>> &edge, const HoughParameters &params, int &radiusStep, Vector2<float> &center)
+template<typename EDGE = float>
+static bool getRefinementEstimate(const std::vector<Vector2<EDGE>> &edge, const HoughParameters &params, int &radiusStep, Vector2<float> &center)
 {
 	radiusStep = -1;
 	center = Vector2<float>(0,0);
 	if (params.positionStep < 0.001) return false; // no 0 allowed
 
-	static std::vector<uint8_t> votes;
+	thread_local std::vector<uint8_t> votes;
 	int max = 0, bestSum = 0;
 	int r;
 	for (r = 0; r < params.radiusRange; r++)
@@ -112,7 +113,7 @@ static bool getRefinementEstimate(const std::vector<Vector2<float>> &edge, const
 			radius, r, positionMin.x(), positionMin.y(), positionMax.x(), positionMax.y(), positionRange.x(), positionRange.y());
 		for (int i = 0; i < edge.size(); i++)
 		{
-			Vector2<float> edgePt = edge[i];
+			Vector2<EDGE> edgePt = edge[i];
 			for (int y = 0; y < positionRange.y(); y++)
 			{
 				float yPos = positionMin.y()+params.positionStep*y;
@@ -188,11 +189,12 @@ static bool getRefinementEstimate(const std::vector<Vector2<float>> &edge, const
 /**
  * Iteratively refines the center given a set of refined edge points and a good estimate of the center and radius
  */
-static int iterativeRefinement(Vector2<float> &center, float &radius, const std::vector<Vector2<float>> &edge, std::vector<bool> &outliers, int iterations)
+template<typename EDGE = float>
+static int iterativeRefinement(Vector2<float> &center, float &radius, const std::vector<Vector2<EDGE>> &edge, std::vector<bool> &outliers, int iterations)
 {
 	// Iteratively adjust to average distance, discard edge points that significantly increased in distance
 
-	static std::vector<float> edgeDistSq;
+	thread_local std::vector<float> edgeDistSq;
 	edgeDistSq.clear();
 	edgeDistSq.resize(edge.size(), 0.0f);
 
@@ -207,7 +209,7 @@ static int iterativeRefinement(Vector2<float> &center, float &radius, const std:
 		{
 			if (!outliers[i])
 			{
-				edgeDistSq[i] = (edge[i]-center).squaredNorm();
+				edgeDistSq[i] = (edge[i].template cast<float>()-center).squaredNorm();
 				sumRSq += edgeDistSq[i];
 				perimeterCnt++;
 			}
@@ -235,7 +237,7 @@ static int iterativeRefinement(Vector2<float> &center, float &radius, const std:
 			if (!outliers[i] && std::abs(edgeDistSq[i] - radiusSq) < limitSq)
 			{
 				float lerp = edgeDistSq[i]/radiusSq - 1;
-				move += (edge[i]-center) * lerp;
+				move += (edge[i].template cast<float>()-center) * lerp;
 				perimeterCnt++;
 			}
 			else

@@ -360,7 +360,7 @@ static std::vector<Cluster> ResegmentCluster(
 		std::vector<bool> handled; // True: New border or new claim
 		std::vector<Eigen::Vector2i> border, oldBorder;
 		int conflicts, claims;
-		bool hitDisabled, hitAreaLimit;
+		bool hitAreaLimit;
 
 		// Classification of cluster
 		bool needsSubsteps; // Temporary state requesting resolution using substeps before being frozen or even disabled
@@ -414,7 +414,7 @@ static std::vector<Cluster> ResegmentCluster(
 			resegmentationMasks.resize(1+hints.size(), BlobEmulImage{ std::vector<uint8_t>(stride*height) });
 	}
 
-	auto iterativeFloodfill = [&](int i, int target, int upperTarget)
+	auto iterativeFloodfill = [&](int i, int target, int minTarget, int upperTarget)
 	{ // Modifies claimed, claims
 		const auto &hint = hints[i];
 		auto &state = clusterState[i];
@@ -423,14 +423,12 @@ static std::vector<Cluster> ResegmentCluster(
 		state.handled.clear();
 		state.handled.resize(bounds.size(), false);
 		state.hitAreaLimit = false;
-		state.hitDisabled = false;
 		// It's fine to reset it only here, since any OTHER clusterStates accessed here has been reset in their iterativeFloodfill before
 
 		// Keep old border around incase there will be a conflict, take it as seed for floodfilling
 		state.oldBorder.clear();
 		state.oldBorder.swap(state.border);
 		std::deque<Eigen::Vector2i> todo(state.oldBorder.begin(), state.oldBorder.end());
-		target = std::max(target, state.minTarget);
 		while (!todo.empty())
 		{
 			Eigen::Vector2i pos = todo.front();
@@ -438,7 +436,7 @@ static std::vector<Cluster> ResegmentCluster(
 
 			int index = getIndex(pos);
 			if (state.handled[index]) continue; // Handled pixel for this cluster already
-			if (assigned[index] == i) continue; // Claimed for this cluster in a prior iteration
+			if (assigned[index] != InvalidCluster) continue; // Was already claimed in a prior iteration
 			state.handled[index] = true;
 
 			// Check at the scale of the peak, so competing peaks may use different base values
@@ -463,16 +461,6 @@ static std::vector<Cluster> ResegmentCluster(
 				{ // Abort - the current step won't be accepted
 					state.hitAreaLimit = true;
 					return;
-				}
-				if (assigned[index] != InvalidCluster)
-				{ // Already assigned to another cluster before
-					state.conflicts++;
-					clusterState[assigned[index]].conflicts++;
-					if (clusterState[assigned[index]].disabled)
-						state.hitDisabled = true;
-					// If this is a subStep and the other is not participating in it (=> already frozen)
-					//  it will just silently ignore the conflict - this is intended, this cluster would still be frozen after this
-					continue;
 				}
 				int comp = claimed[index];
 				if (comp != InvalidCluster)
@@ -503,7 +491,7 @@ static std::vector<Cluster> ResegmentCluster(
 						todo.push_back(n);
 				}
 			}
-			else if (value >= state.minTarget)
+			else if (value >= minTarget)
 			{ // Mark as new border
 				state.border.push_back(pos);
 			}
@@ -527,9 +515,9 @@ static std::vector<Cluster> ResegmentCluster(
 			{
 				if (!clusterState[i].claims) continue;
 				if (!substep && !clusterState[i].needsSubsteps) continue;
-				floodfillStages.emplace_back(conflicted[i], asprintf_s("%s Target %d Cluster %d (%s) with %d conflicts%s%s##%d",
+				floodfillStages.emplace_back(conflicted[i], asprintf_s("%s Target %d Cluster %d (%s) with %d conflicts%s##%d",
 					substep? "->" : "!!", target, i, clusterState[i].disabled? "Disabled" : (clusterState[i].frozen? "Frozen" : "Active"), clusterState[i].conflicts,
-					clusterState[i].hitAreaLimit? ", hit area limit" : "", clusterState[i].hitDisabled? ", hit disabled" : "", clusterState[i].centroidWeight));
+					clusterState[i].hitAreaLimit? ", hit area limit" : "", clusterState[i].centroidWeight));
 			}
 		}
 
@@ -539,9 +527,10 @@ static std::vector<Cluster> ResegmentCluster(
 			int i = claimed[index];
 			claimed[index] = InvalidCluster;
 			auto &state = clusterState[i];
-			if (state.disabled || state.needsSubsteps) continue;
+			if (state.needsSubsteps) continue;
 			// Update assignment
 			assigned[index] = i;
+			if (state.disabled) continue;
 			// Update new sub-cluster stats
 			auto &subCluster = subClusters[i];
 			subCluster.dots.push_back(claim.cast<uint16_t>());
@@ -638,20 +627,22 @@ static std::vector<Cluster> ResegmentCluster(
 		// Iteratively floodfill all blobs down to curTarget
 		for (int i = 0; i < clusterState.size(); i++)
 		{
-			if (!clusterState[i].disabled)
-				iterativeFloodfill(i, curTarget, subClusters[i].dots.empty()? 255 : prevTarget);
+			iterativeFloodfill(i, curTarget, minTarget, subClusters[i].dots.empty()? 255 : prevTarget);
 		}
 
 		// Pick clusters for conflict resolution by floodfilling in finer sub-steps
 		for (auto &state : clusterState)
 		{
-			if (state.disabled) continue;
+			if (state.disabled)
+			{ // Following only concerns active blob, we don't care if two disabled blobs have conflicting claims - either of them shall take it
+				continue;
+			}
 			if (state.conflicts > 0 && !state.frozen)
 			{ // Re-do in finer substeps
 				state.needsSubsteps = true;
 				continue;
 			}
-			if (state.hitAreaLimit || state.hitDisabled)
+			if (state.hitAreaLimit)
 			{ // Re-do in finer substeps
 				if (params.floodfilling.pedantic)
 					state.needsSubsteps = true; // Do substeps for increased accuracy
@@ -696,8 +687,7 @@ static std::vector<Cluster> ResegmentCluster(
 			// Floodfill all clusters in lockstep
 			for (int i : conflictedClusters)
 			{
-				if (!clusterState[i].disabled)
-					iterativeFloodfill(i, subTarget, subClusters[i].dots.empty()? 255 : prevTarget);
+				iterativeFloodfill(i, subTarget, minTarget, subClusters[i].dots.empty()? 255 : prevTarget);
 			}
 			// Note: Cannot only floodfill non-frozen ones, as a cluster could be conflicting with two other clusters
 			// As such, a newly frozen cluster is still relevant in making sure other clusters are frozen reliably
@@ -711,8 +701,6 @@ static std::vector<Cluster> ResegmentCluster(
 				if (state.conflicts)
 					state.frozen = true;
 				if (state.hitAreaLimit)
-					state.disabled = true;
-				if (state.hitDisabled)
 					state.disabled = true;
 			}
 

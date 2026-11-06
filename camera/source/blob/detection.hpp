@@ -93,7 +93,7 @@ struct BlobDetection
 
 	/* Analyses the regions detected in the last GPU step and outputs detected blobs into target array */
 	void performCCL(std::vector<Cluster> &blobs);
-	void mergeSatellites(const std::vector<Cluster> &tempBlobs, std::vector<Cluster> &blobs);
+	void mergeSatellites(std::vector<Cluster> &tempBlobs, std::vector<Cluster> &blobs);
 	void postProcessBlobs(std::vector<Cluster> &blobs);
 
 	/* Background Calibration */

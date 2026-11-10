@@ -81,13 +81,7 @@ struct TrackingCameraState
 	bool verifyVPU = false;
 	// CPU options
 	ThresholdingParameters thresholds; // Copy separate for QPU thread
-	BlobProcessingParameters blobParams = {
-		// Set default parameters when run interactively
-		.classification = {
-			.resegmentSingleClusters = false,
-			.refinementUpper = 0,
-		}
-	};
+	BlobProcessingParameters blobParams = {};
 	// Visualisation options
 	VisualisationState visualisation = {};
 	// Frame streaming state

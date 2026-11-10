@@ -226,7 +226,7 @@ bool ProcessingStage(TrackingCameraState &state, VC_BASE &base)
 	}
 
 	{ // Send configuration packet
-		std::vector<uint8_t> packet(CONFIG_REPORT_SIZE);
+		std::vector<uint8_t> packet(CONFIG_REPORT_HEADER + 14*2);
 		packet[0] = CONFIG_REPORT_SENSOR_MODE;
 		packet[1] = CONFIG_PACKET_VERSION;
 		packet[2] = 0; // Unused
@@ -245,6 +245,7 @@ bool ProcessingStage(TrackingCameraState &state, VC_BASE &base)
 		// Ideally this would be minimum for selected mode even beyond requested
 		// But this is enough to readjust to an integer multiple of requested
 		*(uint32_t*)(modeData+12) = state.camera.sensor.frameTimeNS;
+		// NOTE: May expand in size
 		if (valid)
 			comm_send(realTimeAff, PacketHeader(PACKET_CONFIG, packet.size()), std::move(packet));
 	}

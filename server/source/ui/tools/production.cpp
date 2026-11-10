@@ -77,8 +77,7 @@ static bool ProgramAppendHWString(TrackingCameraState &camera, const std::string
 
 static void RefetchCameraInfo(TrackingCameraState &camera)
 {
-	camera.storage.receivedInfo = camera.storage.receivedMCUInfo = false;
-	camera.storage.lastFetchTime = sclock::now(); // Reset timer for automatic update
+	camera.storage.reset();
 	if (!camera.hasComms())
 	{ // Have to directly request from camera MCU
 		CameraRequestMCUInfo(camera);

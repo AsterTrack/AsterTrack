@@ -556,50 +556,51 @@ bool ReadErrorPacket(TrackingCameraState &camera, const PacketHeader header, con
 
 bool ReadConfigPacket(TrackingCameraState &camera, const PacketHeader header, const uint8_t *data, int length, bool erroneous)
 {
-	if (length < 2)
+	if (length < CONFIG_REPORT_HEADER)
 		return false;
 
 	ConfigReportTag tag = (ConfigReportTag)data[0];
-	int expectedVersion = data[1];
+
 	if (tag == CONFIG_REPORT_INVALID_VERSION)
-	{
-		// TODO: Support older versions, store expectedVersion and resend config
+	{ // Resend with (older) expected version
+		camera.config.expectedVersion = data[1];
+		CameraUpdateConfig(GetState(), camera);
 		return true;
 	}
-	if (tag != CONFIG_REPORT_SENSOR_MODE)
+
+	if (tag == CONFIG_REPORT_INVALID_PACKET)
+	{ // Resend with (older) expected version
+		LOG(LCameraDevice, LError, "Camera #%u failed to parse the config packet with code %d!", camera.id, data[1]);
+		return true;
+	}
+
+	if (tag == CONFIG_REPORT_SENSOR_MODE)
 	{ // Not sensor mode we expected
-		return false;
+		if (length < CONFIG_REPORT_HEADER + 14*2)
+		{ // Smaller than anything supported
+			LOG(LCameraDevice, LError, "Camera #%u sent and invalid sensor mode report of size %d!", camera.id, length);
+			return false;
+		}
+
+		// Received sensor mode, generally set on streaming start before first frame
+
+		uint16_t *modeData = (uint16_t*)(data + CONFIG_REPORT_HEADER);
+		// Sensor Size, Frame Pixels Min + Max within Sensor
+		Eigen::Vector2i sensor(modeData[0], modeData[1]);
+		Eigen::Vector2i sensorMin(modeData[2], modeData[3]);
+		Eigen::Vector2i sensorMax(modeData[4], modeData[5]);
+		// Frame Size, Mask Pixels Min + Max within Frame
+		Eigen::Vector2i frame(modeData[6], modeData[7]);
+		Eigen::Vector2i frameMin(modeData[8], modeData[9]);
+		Eigen::Vector2i frameMax(modeData[10], modeData[11]);
+		// Actual frame time configured, may be larger than requested
+		uint32_t frameTimeNS  = *(uint32_t*)(modeData+12);
+
+		// Update mode
+		camera.pipeline->mode = CameraMode(sensor, sensorMin, sensorMax, frame, frameMin, frameMax);
+		camera.pipeline->calib.resFactor = camera.pipeline->mode.PixelFactor / PixelFactor;
+		SignalCameraUpdate(camera.id, EVT_CAMERA_UPDATE_MODE);
 	}
-	if (expectedVersion > CONFIG_PACKET_VERSION)
-	{ // Camera has newer firmware, not desired
-		return false;
-	}
-	if (length < CONFIG_REPORT_SIZE_MIN)
-	{ // Camera has newer firmware, not desired
-		return false;
-	}
-
-	// Received sensor mode, generally set on streaming start before first frame
-
-	uint16_t *modeData = (uint16_t*)(data + CONFIG_REPORT_HEADER);
-	// Sensor Size, Frame Pixels Min + Max within Sensor
-	Eigen::Vector2i sensor(modeData[0], modeData[1]);
-	Eigen::Vector2i sensorMin(modeData[2], modeData[3]);
-	Eigen::Vector2i sensorMax(modeData[4], modeData[5]);
-	// Frame Size, Mask Pixels Min + Max within Frame
-	Eigen::Vector2i frame(modeData[6], modeData[7]);
-	Eigen::Vector2i frameMin(modeData[8], modeData[9]);
-	Eigen::Vector2i frameMax(modeData[10], modeData[11]);
-	// Actual frame time configured, may be larger than requested
-	uint32_t frameTimeNS  = *(uint32_t*)(modeData+12);
-
-	// Ensure to only parse beyond min size of length matches!
-	static_assert(CONFIG_REPORT_SIZE_MIN == CONFIG_REPORT_SIZE);
-
-	// Update mode
-	camera.pipeline->mode = CameraMode(sensor, sensorMin, sensorMax, frame, frameMin, frameMax);
-	camera.pipeline->calib.resFactor = camera.pipeline->mode.PixelFactor / PixelFactor;
-	SignalCameraUpdate(camera.id, EVT_CAMERA_UPDATE_MODE);
 
 	return true;
 }

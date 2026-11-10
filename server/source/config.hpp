@@ -66,6 +66,7 @@ struct CameraConfig
 
 	BlobProcessingParameters blobProcessing = {};
 	bool shareBlobProcessing = true;
+	bool overwriteInternals = true;
 };
 
 struct ControllerConfig

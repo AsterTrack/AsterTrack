@@ -22,6 +22,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 #include "firmware.hpp"
 #include "mcu/mcu.hpp"
 #include "info.hpp"
+#include "comm/config.inl"
 
 #include <thread>
 #include <chrono>
@@ -40,7 +41,7 @@ bool ReceivePacketHeader(CommState &comm, const PacketHeader header)
 		case PACKET_SOF:
 			return header.length >= SOF_PACKET_SIZE;
 		case PACKET_CONFIG:
-			return header.length >= CONFIG_PACKET_MIN_SIZE;
+			return header.length >= CONFIG_PACKET_HEADER;
 		case PACKET_MODE:
 			return header.length >= 1;
 		case PACKET_WIRELESS:
@@ -72,20 +73,28 @@ bool ReceivePacketData(TrackingCameraState &state, CommState &comm, const Packet
 	{
 		case PACKET_CONFIG:
 		{ // Received setup packet
-			ConfigPacket packet = parseConfigPacket(data, length);
-			if (packet.version == 0 || packet.version > CONFIG_PACKET_VERSION)
+			state.updateSetupCPU = false;
+			state.updateSetupQPU = false;
+			int code = parseConfigPacket(data, length, state.newConfigPacket);
+			if (code < 0)
 			{
-				printf("Could not parse configuration version %d, supported %d\n", packet.version, CONFIG_PACKET_VERSION);
-				std::vector<uint8_t> response = { CONFIG_REPORT_INVALID_VERSION, CONFIG_PACKET_VERSION };
-				comm_send(&comm, PacketHeader(PACKET_CONFIG, response.size()), std::move(response));
+				printf("Received unsupported config version %d, supported %d!\n", state.newConfigPacket.version, CONFIG_PACKET_VERSION);
+				comm_send(&comm, PacketHeader(PACKET_CONFIG, CONFIG_REPORT_HEADER),
+					{ CONFIG_REPORT_INVALID_VERSION, CONFIG_PACKET_VERSION, 0, 0 });
 				return false;
 			}
-			auto &cam = packet.camera;
-			printf("Received configuration: %dx%d @ %.1f fps, exposure %dus, %dx gain, m=%.2f, n=%.2f, sync? %d, strobe %dus %c%dus\n",
-				cam.width, cam.height, 1000000000.0/cam.frameTimeNS, cam.exposureUS,
-				cam.analogGain, packet.blobProc.thresholds.absolute/255.0f, packet.blobProc.thresholds.edge/255.0f,
-				cam.sync, cam.strobeLengthUS, cam.strobeOffsetUS < 0? '-' : '+', std::abs(cam.strobeOffsetUS));
-			state.newConfigPacket = packet;
+			else if (code > 0)
+			{
+				printf("Failed to parse config packet of version %d with code %d!\n", state.newConfigPacket.version, code);
+				comm_send(&comm, PacketHeader(PACKET_CONFIG, CONFIG_REPORT_HEADER),
+					{ CONFIG_REPORT_INVALID_PACKET, (uint8_t)code, 0, 0 });
+				return false;
+			}
+			auto &sensor = state.newConfigPacket.sensor;
+			printf("Received sensor configuration: %dx%d @ %.1f fps, exposure %dus x %d, sync? %d, strobe %dus %c%dus\n",
+				sensor.width, sensor.height, 1000000000.0/sensor.frameTimeNS,
+				sensor.exposureUS, sensor.analogGain, sensor.sync,
+				sensor.strobeLengthUS, sensor.strobeOffsetUS < 0? '-' : '+', std::abs(sensor.strobeOffsetUS));
 			state.updateSetupQPU = true;
 			state.updateSetupCPU = true;
 			return true;

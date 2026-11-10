@@ -272,7 +272,7 @@ void acceptCPUConfig(TrackingCameraState &state)
 }
 void acceptQPUConfig(TrackingCameraState &state)
 {
-	state.camera.sensor = state.newConfigPacket.camera;
+	state.camera.sensor = state.newConfigPacket.sensor;
 	state.thresholds = state.newConfigPacket.blobProc.thresholds;
 }
 

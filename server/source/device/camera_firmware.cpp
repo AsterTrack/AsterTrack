@@ -318,9 +318,6 @@ static bool CameraApplyFirmwareUpdate(FirmwareUpdatePlan &update, CameraFirmware
 	{
 		status->text = "Applying firmware update...!";
 		status->code = FW_STATUS_REQAPPLY;
-		// Mark info as stale but don't send just yet
-		camState.camera->storage.receivedInfo = false;
-		camState.camera->storage.lastFetchTime = sclock::now();
 	}
 	else
 	{
@@ -447,12 +444,17 @@ static bool CameraReceiveFirmwareStatus(FirmwareUpdatePlan &update, CameraFirmwa
 			LOG(LFirmwareUpdate, LInfo, "Camera %u is applying the firmware update...", camState.camera->id);
 			camStatus.text = "Update is being applied...";
 			camStatus.code = FW_STATUS_UPDATING;
+			// Reset here just in case camera can't send updated 
+			camState.camera->storage.reset();
+			camState.camera->config.reset();
 			return true;
 		}
 		case FW_STATUS_UPDATED:
 		{ // Camera confirms it has applied the update to disk (but may still be flashing the MCU or rebooting)
 			LOG(LFirmwareUpdate, LInfo, "Camera %u successfully applied firmware update!", camState.camera->id);
 			concludeFWUpdate();
+			camState.camera->storage.reset();
+			camState.camera->config.reset();
 			if (message.empty()) camStatus.text = "Update applied!";
 			else camStatus.text = "Update applied: " + message;
 			camStatus.code = FW_STATUS_UPDATED;

@@ -113,6 +113,12 @@ struct TrackingCameraState
 	{
 		ImageStreaming imageStreaming = {};
 		Wireless wireless = {};
+		uint8_t expectedVersion = CONFIG_PACKET_VERSION; // For streaming config
+
+		inline void reset()
+		{
+			expectedVersion = CONFIG_PACKET_VERSION;
+		}
 	} config = {};
 
 	struct
@@ -121,6 +127,12 @@ struct TrackingCameraState
 		bool receivedInfo, receivedMCUInfo;
 		CameraStoredInfo info = {};
 		CameraStoredConfig config = {};
+
+		inline void reset()
+		{
+			receivedInfo = receivedMCUInfo = false;
+			lastFetchTime = sclock::now();
+		}
 	} storage = {};
 
 	bool selectedForFirmware;

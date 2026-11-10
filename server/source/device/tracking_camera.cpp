@@ -25,6 +25,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 #include "comm/usb.hpp"
 #include "comm/uart.h"
 #include "comm/commands.h"
+#include "comm/config.inl"
 
 #include "ui/shared.hpp" // Signals
 
@@ -296,27 +297,32 @@ void CameraUpdateConfig(ServerState &state, TrackingCameraState &device)
 {
 	CameraConfig &config = state.cameraConfig.getCameraConfig(device.id);
 	ConfigPacket packet = {};
-	packet.camera.width = config.width;
-	packet.camera.height = config.height;
-	if (device.sync)
-	{ // Use already set-up sync groups, do not parse config again
-		auto sync_lock = device.sync->rlock();
-		packet.camera.frameTimeNS = sync_lock->frameIntervalMS * 1000000;
-		packet.camera.sync = config.sync;
+
+	{ // Prepare CONFIG_UPDATE_SENSOR
+		packet.sensor.width = config.width;
+		packet.sensor.height = config.height;
+		if (device.sync)
+		{ // Use already set-up sync groups, do not parse config again
+			auto sync_lock = device.sync->rlock();
+			packet.sensor.frameTimeNS = sync_lock->frameIntervalMS * 1000000;
+			packet.sensor.sync = config.sync;
+		}
+		else
+		{ // Should not happen, all cameras should have a sync group
+			LOG(LCameraDevice, LError, "Sync group of camera has not been set up yet!");
+			packet.sensor.frameTimeNS = 1000000000 / config.framerate;
+			packet.sensor.sync = SENSOR_NO_SYNC;
+		}
+		packet.sensor.exposureUS = config.exposureUS;
+		packet.sensor.analogGain = config.gain;
+		packet.sensor.strobeOffsetUS = config.strobeOffsetUS;
+		if (!config.enableStrobe || device.embeddedState.filter == FILTER_VISIBLE)
+			packet.sensor.strobeLengthUS = 0; // Suppress strobe
+		else
+			packet.sensor.strobeLengthUS = config.strobeLengthUS;
 	}
-	else
-	{ // Should not happen, all cameras should have a sync group
-		LOG(LCameraDevice, LError, "Sync group of camera has not been set up yet!");
-		packet.camera.frameTimeNS = 1000000000 / config.framerate;
-		packet.camera.sync = SENSOR_NO_SYNC;
-	}
-	packet.camera.exposureUS = config.exposureUS;
-	packet.camera.analogGain = config.gain;
-	packet.camera.strobeOffsetUS = config.strobeOffsetUS;
-	if (!config.enableStrobe || device.embeddedState.filter == FILTER_VISIBLE)
-		packet.camera.strobeLengthUS = 0; // Suppress strobe
-	else
-	 	packet.camera.strobeLengthUS = config.strobeLengthUS;
+
+	// Prepare CONFIG_UPDATE_PROCESSING, CONFIG_UPDATE_RESEGMENTATION, CONFIG_UPDATE_REFINEMENT
 	packet.blobProc = config.blobProcessing;
 	if (device.storage.receivedInfo)
 	{ // Adjust limits for performance based on SBC
@@ -328,9 +334,17 @@ void CameraUpdateConfig(ServerState &state, TrackingCameraState &device)
 		}
 	}
 
-	uint8_t setup[CONFIG_PACKET_SIZE];
-	storeConfigPacket(packet, setup);
-	device.sendPacket(PACKET_CONFIG, setup, sizeof(setup));
+	// Pick version and blocks to send
+	packet.version = std::min<uint8_t>(CONFIG_PACKET_VERSION, device.config.expectedVersion);
+	packet.modifyExisting = false;
+	std::vector<ConfigUpdateTag> blocks = { CONFIG_UPDATE_SENSOR, CONFIG_UPDATE_PROCESSING };
+	if (config.overwriteInternals)
+	{
+		blocks.push_back(CONFIG_UPDATE_RESEGMENTATION);
+		blocks.push_back(CONFIG_UPDATE_REFINEMENT);
+	}
+	std::vector<uint8_t> data = storeConfigPacket(packet, blocks);
+	device.sendPacket(PACKET_CONFIG, data.data(), data.size());
 }
 
 bool CameraUpdateWireless(ServerState &state, TrackingCameraState &device, const std::string &credentials, WirelessAction action)

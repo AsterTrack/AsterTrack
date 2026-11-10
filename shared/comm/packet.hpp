@@ -245,226 +245,40 @@ enum ConfigReportTag : uint8_t
 {
 	CONFIG_REPORT_NONE,
 	CONFIG_REPORT_INVALID_VERSION,
+	CONFIG_REPORT_INVALID_PACKET,
 	CONFIG_REPORT_SENSOR_MODE,
 };
 
 enum ConfigUpdateTag : uint8_t
 {
 	CONFIG_UPDATE_INVALID,
-	CONFIG_UPDATE_MAIN,
+	CONFIG_UPDATE_SENSOR,
+	CONFIG_UPDATE_PROCESSING,
+	CONFIG_UPDATE_RESEGMENTATION,
+	CONFIG_UPDATE_REFINEMENT,
+
+	CONFIG_UPDATE_RESERVED = 32,
+	// NOTE: Add config for experimental features here, avoid collisions 
+	CONFIG_UPDATE_MAX = 255,
 };
 
 #define CONFIG_REPORT_HEADER		4
-#define CONFIG_REPORT_SIZE_MIN		(CONFIG_REPORT_HEADER + 14*2)
-#define CONFIG_REPORT_SIZE			CONFIG_REPORT_SIZE_MIN
 
 /* Configuration of camera parameters */
 struct ConfigPacket
 {
-	ConfigUpdateTag tag;
 	uint8_t version;
+	bool modifyExisting;
 
-	CameraSensorConfig camera;
-
+	CameraSensorConfig sensor;
 	BlobProcessingParameters blobProc;
 };
 
-#define CONFIG_PACKET_VERSION		1
-
-#define CONFIG_PACKET_MIN_SIZE		72
-#define CONFIG_PACKET_SIZE			72
-
-
-static inline struct ConfigPacket parseConfigPacket(const uint8_t *data, int length)
-{
-	struct ConfigPacket config;
-	auto &camera = config.camera;
-	auto &proc = config.blobProc;
-
-	// Try to keep compatible!
-	config.tag = (ConfigUpdateTag)data[0];
-	config.version = data[1];
-	if (config.tag != CONFIG_UPDATE_MAIN || config.version == 0 || config.version > CONFIG_PACKET_VERSION)
-		return config; // Can't parse
-	int base = 2;
-
-	{
-		camera.width = *(uint16_t*)&data[base+0];
-		camera.height = *(uint16_t*)&data[base+2];
-		memcpy(&camera.frameTimeNS, &data[base+4], 4);
-		camera.exposureUS = *(uint16_t*)&data[base+8];
-		camera.analogGain = *(uint8_t*)&data[base+10];
-		camera.sync = (SensorSyncMode)*(uint8_t*)&data[base+11];
-		camera.strobeOffsetUS = *(int16_t*)&data[base+12];
-		camera.strobeLengthUS = *(uint16_t*)&data[base+14];
-	}
-	base += 16;
-
-	{
-		proc.thresholds.absolute = *(uint8_t*)&data[base+0];
-		proc.thresholds.edge = *(uint8_t*)&data[base+1];
-	}
-	base += 2;
-
-	{
-		proc.base.blur = *(bool*)&data[base+0];
-		proc.base.radius = *(uint8_t*)&data[base+1];
-		memcpy(&proc.base.sigma, &data[base+2], 4);
-	}
-	base += 6;
-
-	{
-		proc.classification.maxTileCount = *(uint16_t*)&data[base+0];
-		proc.classification.refinementLower = *(uint16_t*)&data[base+2];
-		proc.classification.refinementUpper = *(uint16_t*)&data[base+4];
-		proc.classification.resegmentationUpper = *(uint16_t*)&data[base+6];
-		proc.classification.resegmentSingleClusters = *(bool*)&data[base+8];
-	}
-	base += 9;
-
-	{
-		proc.ssr.sigmaSteps = *(uint8_t*)&data[base+0];
-		proc.ssr.sigmaMin = *(uint8_t*)&data[base+1];
-		proc.ssr.sigmaMax = *(uint8_t*)&data[base+2];
-		proc.ssr.sigmaCurve = *(uint8_t*)&data[base+3];
-		proc.ssr.sigmaTrunc = *(uint8_t*)&data[base+4];
-	}
-	base += 5;
-
-	{
-		proc.maximaHints.plateauThreshold = *(uint8_t*)&data[base+0];
-		proc.maximaHints.plateauFillOffset = *(uint8_t*)&data[base+1];
-		proc.maximaHints.minStable = *(uint8_t*)&data[base+2];
-		proc.maximaHints.minScale = *(uint8_t*)&data[base+3];
-	}
-	base += 4;
-
-	{
-		proc.floodfilling.threshold.min = *(uint8_t*)&data[base+0];
-		proc.floodfilling.threshold.step = *(uint8_t*)&data[base+1];
-		proc.floodfilling.threshold.minSubStep = *(uint8_t*)&data[base+2];
-		proc.floodfilling.threshold.acceptableLoss = *(uint8_t*)&data[base+3];
-	}
-	base += 4;
-
-	{
-		memcpy(&proc.floodfilling.blob.peakMinimumRatio, &data[base+0], 4);
-		memcpy(&proc.floodfilling.blob.limitExpansionFactor, &data[base+4], 4);
-		memcpy(&proc.floodfilling.blob.limitExpansionBase, &data[base+8], 4);
-		proc.floodfilling.blob.allowBoundsExpansion = *(uint8_t*)&data[base+12];
-	}
-	base += 13;
-
-	{
-		proc.filtering.blobTinyThreshold = *(uint8_t*)&data[base+0];
-		proc.filtering.minContributingPixels = *(uint8_t*)&data[base+1];
-		memcpy(&proc.filtering.minContrastValue, &data[base+2], 4);
-	}
-	base += 6;
-
-	{
-		proc.refinement.targetEdgeVal = *(uint8_t*)&data[base+0];
-		memcpy(&proc.refinement.maxEdgeOffsetPX, &data[base+1], 4);
-	}
-	base += 5;
-
-	assert(base == CONFIG_PACKET_SIZE);
-
-	return config;
-};
-
-static inline void storeConfigPacket(struct ConfigPacket config, uint8_t data[CONFIG_PACKET_SIZE])
-{
-	auto &camera = config.camera;
-	auto &proc = config.blobProc;
-
-	data[0] = CONFIG_UPDATE_MAIN; // Config tag
-	data[1] = CONFIG_PACKET_VERSION; // Config version
-	int base = 2;
-
-	{
-		*(uint16_t*)&data[base+0] = camera.width;
-		*(uint16_t*)&data[base+2] = camera.height;
-		memcpy(&data[base+4], &camera.frameTimeNS, 4);
-		*(uint16_t*)&data[base+8] = camera.exposureUS;
-		*(uint8_t*)&data[base+10] = camera.analogGain;
-		*(uint8_t*)&data[base+11] = camera.sync;
-		*(int16_t*)&data[base+12] = camera.strobeOffsetUS;
-		*(uint16_t*)&data[base+14] = camera.strobeLengthUS;
-	}
-	base += 16;
-
-	{
-		*(uint8_t*)&data[base+0] = proc.thresholds.absolute;
-		*(uint8_t*)&data[base+1] = proc.thresholds.edge;
-	}
-	base += 2;
-
-	{
-		*(bool*)&data[base+0] = proc.base.blur;
-		*(uint8_t*)&data[base+1] = proc.base.radius;
-		memcpy(&data[base+2], &proc.base.sigma, 4);
-	}
-	base += 6;
-
-	{
-		*(uint16_t*)&data[base+0] = proc.classification.maxTileCount;
-		*(uint16_t*)&data[base+2] = proc.classification.refinementLower;
-		*(uint16_t*)&data[base+4] = proc.classification.refinementUpper;
-		*(uint16_t*)&data[base+6] = proc.classification.resegmentationUpper;
-		*(bool*)&data[base+8] = proc.classification.resegmentSingleClusters;
-	}
-	base += 9;
-
-	{
-		auto &ssr = proc.ssr;
-		*(uint8_t*)&data[base+0] = ssr.sigmaSteps;
-		*(uint8_t*)&data[base+1] = ssr.sigmaMin;
-		*(uint8_t*)&data[base+2] = ssr.sigmaMax;
-		*(uint8_t*)&data[base+3] = ssr.sigmaCurve;
-		*(uint8_t*)&data[base+4] = ssr.sigmaTrunc;
-	}
-	base += 5;
-
-	{
-		*(uint8_t*)&data[base+0] = proc.maximaHints.plateauThreshold;
-		*(uint8_t*)&data[base+1] = proc.maximaHints.plateauFillOffset;
-		*(uint8_t*)&data[base+2] = proc.maximaHints.minStable;
-		*(uint8_t*)&data[base+3] = proc.maximaHints.minScale;
-	}
-	base += 4;
-
-	{
-		*(uint8_t*)&data[base+0] = proc.floodfilling.threshold.min;
-		*(uint8_t*)&data[base+1] = proc.floodfilling.threshold.step;
-		*(uint8_t*)&data[base+2] = proc.floodfilling.threshold.minSubStep;
-		*(uint8_t*)&data[base+3] = proc.floodfilling.threshold.acceptableLoss;
-	}
-	base += 4;
-
-	{
-		memcpy(&data[base+0], &proc.floodfilling.blob.peakMinimumRatio, 4);
-		memcpy(&data[base+4], &proc.floodfilling.blob.limitExpansionFactor, 4);
-		memcpy(&data[base+8], &proc.floodfilling.blob.limitExpansionBase, 4);
-		*(uint8_t*)&data[base+12] = proc.floodfilling.blob.allowBoundsExpansion;
-	}
-	base += 13;
-
-	{
-		*(uint8_t*)&data[base+0] = proc.filtering.blobTinyThreshold;
-		*(uint8_t*)&data[base+1] = proc.filtering.minContributingPixels;
-		memcpy(&data[base+2], &proc.filtering.minContrastValue, 4);
-	}
-	base += 6;
-
-	{
-		*(uint8_t*)&data[base+0] = proc.refinement.targetEdgeVal;
-		memcpy(&data[base+1], &proc.refinement.maxEdgeOffsetPX, 4);
-	}
-	base += 5;
-
-	assert(base == CONFIG_PACKET_SIZE);
-};
+#define CONFIG_PACKET_HEADER		4
+#define CONFIG_BLOCK_HEADER			2
+#define CONFIG_PACKET_VERSION		1	// DO NOT BUMP VERSION unless required!
+// Each config block can receive new parameters just fine.
+// New versions allow to remove or reorganise existing parameters, and should be coordinated among all blocks
 
 
 /**

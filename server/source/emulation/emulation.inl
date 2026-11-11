@@ -150,18 +150,18 @@ static std::shared_ptr<BlobEmulationResults> performCameraEmulation(const Tracki
 	std::vector<float> baseKernel;
 	Bounds2i baseBounds = imageRect;
 	float baseGaussianTime = 0, baseBoxBlurTime = 0;
-	if (params.base.blur)
+	if (params.peakDetect.base.blur)
 	{ // Blur base image, has added jpeg noise anyway so never exactly the same as from the camera
 
 		// Real gaussian blur
 		TimePoint_t dt0 = sclock::now();
-		auto bounds = imageRect.extendedBy(-params.base.radius);
+		auto bounds = imageRect.extendedBy(-params.peakDetect.base.radius);
 		applySeparableKernel(frame->image.data(), fullBaseImage.data(), tempImage.data(), stride, bounds, kernels.base);
 		TimePoint_t dt1 = sclock::now();
 		baseGaussianTime = dtMS(dt0, dt1);
 		result->tempImages.emplace_back(fullBaseImage, 
 			asprintf_s("Base Gaussian Blur - Sigma %f, Radius %d - %fms###BaseGaussian",
-				params.base.sigma, params.base.radius, baseGaussianTime));
+				params.peakDetect.base.sigma, params.peakDetect.base.radius, baseGaussianTime));
 		proc.overlapWith(bounds.extendedBy(-2));
 		baseBounds = bounds;
 
@@ -170,7 +170,7 @@ static std::shared_ptr<BlobEmulationResults> performCameraEmulation(const Tracki
 		dt0 = sclock::now();
 		auto boxBounds = imageRect;
 		std::vector<int> boxes(boxBlurIterations);
-		auto actualParams = generateGaussianBlurBoxes(params.base.sigma, boxes);
+		auto actualParams = generateGaussianBlurBoxes(params.peakDetect.base.sigma, boxes);
 		applyBoxFilters(frame->image.data(), boxGaussian.data(), tempImage.data(), stride, boxBounds, boxes);
 		dt1 = sclock::now();
 		baseBoxBlurTime = dtMS(dt0, dt1);
@@ -411,7 +411,7 @@ static std::shared_ptr<BlobEmulationResults> performCameraEmulation(const Tracki
 		result->labels.push_back(label);
 	}
 
-	result->tempImages.emplace_back(debugData.baseImage, asprintf_s("Base Gaussian Blur (Partial) - Sigma %f, Radius %d###BasePart", kernels.sigmas[0], params.base.radius));
+	result->tempImages.emplace_back(debugData.baseImage, asprintf_s("Base Gaussian Blur (Partial) - Sigma %f, Radius %d###BasePart", kernels.sigmas[0], params.peakDetect.base.radius));
 
 	TimePoint_t t_end = sclock::now();
 

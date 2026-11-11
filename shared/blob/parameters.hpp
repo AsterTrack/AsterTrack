@@ -26,9 +26,38 @@ struct ThresholdingParameters
 	int edge = 10;
 };
 
-struct CCLParameters
+struct BlobProcessingLimits
 {
+	// Mask Fetching Limit
+	int maxTileCount = 384;
+
+	// Classification 1: Preprocessing with basic metrics
+	int mediumThreshold = 200;
+	int largeThreshold = 600;
+
+	// Classification 2: Conditions to resegment merged clusters to separate them
 	struct
+	{
+		int lower = 1;
+		int upper = 200;
+		float maxCircularity = 0.6f;
+		int alwaysBelow = 5;
+		bool alsoSingle = false;
+	} resegment;
+
+	// Classification 3: Conditions to refine accuracy of large blobs in face of occlusions
+	struct
+	{
+		int lower = 400;
+		int upper = 0; // Effectively disabled
+		float maxCircularity = 0.95f;
+		float minCircularity = 0.6f;
+	} refine;
+};
+
+struct BlobPreprocessingParameters
+{
+	struct Satellites
 	{
 		int handle = 1; // Leave, Discard, Merge
 		int minPointsMain = 5;
@@ -36,67 +65,47 @@ struct CCLParameters
 		int minAdvantage = 5;
 		float extendFactor = 1.2f;
 	} satellites;
+
+	struct Filtering
+	{
+		int minClusterPixels = 1;
+		int minCertainPixels = 5;
+		float minContrastValue = 5;
+	} filter;
+
+	struct Metrics
+	{
+		float resegCenterCertainMix = 0.6f;
+		float resegShapeCertainMix = 0.2f;
+		int weightFloor = 15;
+	} metrics;
 };
 
-struct ClassificationParameters
+struct ClusterPeakParameters 
 {
-	int maxTileCount = 384;
+	struct Base
+	{
+		bool blur = true;
+		int radius = 1;
+		float sigma = 0.5f;
+	} base;
 
-	int smallThreshold = 200;
-	int mediumThreshold = 600;
+	struct SSR
+	{
+		int sigmaSteps = 4;
+		float sigmaMin = 0.4f;
+		float sigmaMax = 1.0f;
+		float sigmaCurve = 0.8f;
+		float sigmaTrunc = 2.5f;
+	} ssr;
 
-	// Classification 1: Whether to resegment first, or just accept cluster as-is
-	// Goal: Smaller clusters that might have multiple merged blobs should be resegmented
-	//       Larger ones likely to only contain one blob should not
-	bool resegmentSingleClusters = false;
-	int alwaysResegmentBelow = 5;
-	int resegmentationLower = 1;
-	int resegmentationUpper = 200;
-	float resegmentMaxCircularity = 0.6f;
-
-	// Classification 2: Whether to refine the cluster or not
-	int refinementLower = 400;
-	int refinementUpper = 0; // Effectively disabled
-	float refinementMaxCircularity = 0.9f;
-};
-
-struct BlobFilteringParameters 
-{
-	int blobTinyThreshold = 1;
-	int minContributingPixels = 5;
-	float minContrastValue = 5;
-};
-
-struct BlobMetricsParameters 
-{
-	int weightFloor = 15;
-	float resegCenterCertainMix = 0.6f;
-	float resegShapeCertainMix = 0.2f;
-};
-
-struct BaseParameters
-{
-	bool blur = true;
-	int radius = 1;
-	float sigma = 0.5f;
-	// TODO: Add box blur? Doesn't seem to perform any better at these low radii though
-};
-
-struct SSRParameters 
-{
-	int sigmaSteps = 4;
-	float sigmaMin = 0.4f;
-	float sigmaMax = 1.0f;
-	float sigmaCurve = 0.8f;
-	float sigmaTrunc = 2.5f;
-};
-
-struct MaximaHintParameters 
-{
-	int plateauThreshold = 245;
-	int plateauFillOffset = 20;
-	int minStable = 2;
-	int minScale = 1;
+	struct MaximaHint
+	{
+		int plateauThreshold = 245;
+		int plateauFillOffset = 20;
+		int minStable = 2;
+		int minScale = 1;
+	} maximaHints;
 };
 
 struct FloodfillingParameters 
@@ -126,19 +135,27 @@ struct RefinementParameters
 	int iterations = 10;
 };
 
+enum BlobProcessingSchedule : uint8_t
+{
+	SCHEDULE_CIRCULAR		= 1, // Handle all blobs equally, send a single STREAM_POINTS_PRECISE packet
+	// Future plans:
+	//SCHEDULE_POINT_ONLY	= 2, // Handle small blobs only and send a siingle STREAM_POINTS_PRECISE packet
+	//SCHEDULE_POINT_PRIO	= 3, // Handle small blobs first and send a STREAM_POINTS_PRECISE packet, with a followup for larger blobs as processing time allows
+
+	// Future flags
+	SCHEDULE_FLAG_MASK		= 0xE0,
+	//SCHEDULE_DROP_BLOBS		= 0x80, // Prefer dropping blobs instead of frames, prioritising frame pacing over all blobs (maxTileCount is always a limit)
+};
+
 struct BlobProcessingParameters 
 {
+	BlobProcessingSchedule schedule;
 	// Blob Detection
 	ThresholdingParameters thresholds;
-	CCLParameters ccl;
-	// Preprocessing
-	ClassificationParameters classification;
-	BlobFilteringParameters filtering;
-	BlobMetricsParameters metrics;
+	BlobPreprocessingParameters preproc;
+	BlobProcessingLimits limits;
 	// Resegmentation
-	BaseParameters base;
-	SSRParameters ssr;
-	MaximaHintParameters maximaHints;
+	ClusterPeakParameters peakDetect;
 	FloodfillingParameters floodfilling;
 	// Refinement
 	RefinementParameters refinement;

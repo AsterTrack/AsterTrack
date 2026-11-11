@@ -45,7 +45,7 @@ void performBlobDetection(const CameraConfig &config, Bounds2i bounds,
 	{
 		bool masked = false;
 		uint8_t val = image[y*stride+x];
-		if (val >= config.blobProcessing.thresholds.absolute)
+		if (val >= config.thresholds.absolute)
 		{
 			if (set)
 			{
@@ -55,7 +55,7 @@ void performBlobDetection(const CameraConfig &config, Bounds2i bounds,
 			masked = true;
 			//return true; // Do edge test anyway for edgeMask
 		}
-		if (val >= config.blobProcessing.thresholds.edge)
+		if (val >= config.thresholds.edge)
 		{ // Check 5x5 minimum
 			uint8_t min55 = val;
 			for (int yy = std::max(0, y-2); yy < std::min(height, y+3); yy++)
@@ -65,7 +65,7 @@ void performBlobDetection(const CameraConfig &config, Bounds2i bounds,
 				if (min55 > neighbor)
 					min55 = neighbor;
 			}
-			if ((val-min55) >= config.blobProcessing.thresholds.edge)
+			if ((val-min55) >= config.thresholds.edge)
 			{
 				if (set)
 				{

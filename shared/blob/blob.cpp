@@ -47,20 +47,20 @@ PrecomputedKernels precomputeKernels(const BlobProcessingParameters &params)
 {
 	PrecomputedKernels kernels;
 	// Generate filter kernel for base blur
-	kernels.base = discreteGaussianKernel(params.base.sigma, params.base.radius);
+	kernels.base = discreteGaussianKernel(params.peakDetect.base.sigma, params.peakDetect.base.radius);
 	normaliseKernel(kernels.base);
 	// Generate filter kernels for Scale Space Representation
-	int ssrScales = params.ssr.sigmaSteps;
-	float ssrCurve = params.ssr.sigmaCurve;
-	float sigmaMinCurved = std::pow(params.ssr.sigmaMin, ssrCurve);
-	float sigmaStepCurved = (std::pow(params.ssr.sigmaMax, ssrCurve) - sigmaMinCurved)/std::max(1, ssrScales-1);
+	int ssrScales = params.peakDetect.ssr.sigmaSteps;
+	float ssrCurve = params.peakDetect.ssr.sigmaCurve;
+	float sigmaMinCurved = std::pow(params.peakDetect.ssr.sigmaMin, ssrCurve);
+	float sigmaStepCurved = (std::pow(params.peakDetect.ssr.sigmaMax, ssrCurve) - sigmaMinCurved)/std::max(1, ssrScales-1);
 	float ssrGaussianTimes = 0;
-	kernels.sigmas.resize(params.ssr.sigmaSteps);
-	kernels.ssr.resize(params.ssr.sigmaSteps);
+	kernels.sigmas.resize(params.peakDetect.ssr.sigmaSteps);
+	kernels.ssr.resize(params.peakDetect.ssr.sigmaSteps);
 	for (int s = 0; s < ssrScales; s++)
 	{
 		float sigma = std::pow(sigmaMinCurved + s*sigmaStepCurved, 1.0f/ssrCurve);
-		int radius = std::ceil(params.ssr.sigmaTrunc * sigma);
+		int radius = std::ceil(params.peakDetect.ssr.sigmaTrunc * sigma);
 		kernels.sigmas[s] = sigma;
 		kernels.ssr[s] = discreteGaussianKernel(sigma, radius);
 		normaliseKernel(kernels.ssr[s]);
@@ -72,17 +72,17 @@ template<bool DEBUG>
 std::vector<Cluster> handleClusterInternal(Cluster &&cluster, const uint8_t *frame, uint32_t stride, uint32_t width, uint32_t height,
 	const BlobProcessingParameters &params, const PrecomputedKernels &kernels, BlobProcessingTimes &times, InternalBlobProcessingData &data)
 {
-	if (cluster.dots.size() < params.filtering.blobTinyThreshold)
+	if (cluster.dots.size() < params.preproc.filter.minClusterPixels)
 	{ // Almost certainly a single, tiny blob
 		return {}; // Filtered out
 	}
 
-	if (cluster.dots.size() <= params.classification.smallThreshold)
+	if (cluster.dots.size() <= params.limits.mediumThreshold)
 	{ // Compute weighted dense metrics for small clusters
 		if (!handleClusterSmall(cluster, frame, stride, params))
 			return {}; // Filtered out
 	}
-	else if (cluster.dots.size() <= params.classification.mediumThreshold)
+	else if (cluster.dots.size() <= params.limits.largeThreshold)
 	{ // Compute simplified dense metrics for medium clusters
 		if (!handleClusterMedium(cluster, frame, stride, params))
 			return {}; // Filtered out
@@ -93,10 +93,10 @@ std::vector<Cluster> handleClusterInternal(Cluster &&cluster, const uint8_t *fra
 			return {}; // Filtered out
 	}
 
-	bool resegment = cluster.dots.size() < params.classification.alwaysResegmentBelow;
-	if (cluster.dots.size() >= params.classification.resegmentationLower && cluster.dots.size() <= params.classification.resegmentationUpper)
+	bool resegment = cluster.dots.size() < params.limits.resegment.alwaysBelow;
+	if (cluster.dots.size() >= params.limits.resegment.lower && cluster.dots.size() <= params.limits.resegment.upper)
 	{
-		if (cluster.circularity < params.classification.resegmentMaxCircularity || cluster.dots.size() < params.classification.alwaysResegmentBelow)
+		if (cluster.circularity <= params.limits.resegment.maxCircularity)
 		{ // Small cluster is not perfectly circular, try resegmentation
 			resegment = true;
 		}
@@ -111,9 +111,9 @@ std::vector<Cluster> handleClusterInternal(Cluster &&cluster, const uint8_t *fra
 	}
 
 	bool refine = false;
-	if (cluster.dots.size() >= params.classification.refinementLower && cluster.dots.size() <= params.classification.refinementUpper)
+	if (cluster.dots.size() >= params.limits.refine.lower && cluster.dots.size() <= params.limits.refine.upper)
 	{
-		if (cluster.circularity < params.classification.refinementMaxCircularity)
+		if (cluster.circularity >= params.limits.refine.minCircularity && cluster.circularity <= params.limits.refine.maxCircularity)
 		{ // Large cluster is not perfectly circular, try refinement
 			refine = true;
 		}
@@ -157,7 +157,7 @@ static bool tryResegmentation(Cluster &&cluster, const uint8_t *frame, uint32_t 
 	const int range = 1; // Range beyond bounds that checkMaximumArea accesses baseImage in
 
 	Bounds2i bounds = cluster.bounds.cast<int>();
-	if (bounds.size() < params.filtering.minContributingPixels*2)
+	if (bounds.size() < params.preproc.filter.minCertainPixels*2)
 	{ // TODO: This may connect clusters for resegmentation even though they aren't competing, meaning one blob may consume area of another - bad!
 		bounds.extendBy(params.floodfilling.blob.allowBoundsExpansion);
 	}
@@ -168,13 +168,13 @@ static bool tryResegmentation(Cluster &&cluster, const uint8_t *frame, uint32_t 
 
 	dt0 = sclock::now();
 
-	if (params.base.blur)
+	if (params.peakDetect.base.blur)
 	{ // Calculate partial blur (and store for resegmentation)
 		data.baseImage.resize(stride*height);
 		data.tempImage.resize(stride*height);
 		// Update bounds to be blurred
 		bounds.extendBy(range); // Add range since it needs to be blurred
-		bounds.overlapWith(baseBounds.extendedBy(-params.base.radius));
+		bounds.overlapWith(baseBounds.extendedBy(-params.peakDetect.base.radius));
 		applySeparableKernel(frame, data.baseImage.data(), data.tempImage.data(), stride, bounds, kernels.base);
 		baseImage = data.baseImage.data();
 		bounds.extendBy(-range); // Remove range to make it implicit
@@ -200,16 +200,16 @@ static bool tryResegmentation(Cluster &&cluster, const uint8_t *frame, uint32_t 
 	data.maximaHints = FindMaximaHints<DEBUG>(
 		baseImage, stride, width, height,
 		kernels.ssr.size(), calcGaussian, bounds,
-		params.maximaHints,
+		params.peakDetect.maximaHints,
 		cluster, data.maximaStages,
 		times.localMaxTimeUS, times.maxIterTimeUS, times.finalCheckTimeUS);
 
 	dt1 = sclock::now();
 	times.maximaTimeUS += dtUS(dt0, dt1);
 
-	if (cluster.dots.size() >= params.classification.alwaysResegmentBelow)
+	if (cluster.dots.size() >= params.limits.resegment.alwaysBelow)
 	{
-		if (data.maximaHints.size() == 0 || (data.maximaHints.size() == 1 && !params.classification.resegmentSingleClusters))
+		if (data.maximaHints.size() == 0 || (data.maximaHints.size() == 1 && !params.limits.resegment.alsoSingle))
 			return false;
 	}
 

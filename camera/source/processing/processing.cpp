@@ -639,7 +639,7 @@ bool ProcessingStage(TrackingCameraState &state, VC_BASE &base)
 	}
 
 	PrecomputedKernels kernels;
-	if (state.blobParams.base.blur)
+	if (state.blobParams.peakDetect.base.blur)
 		kernels = precomputeKernels(state.blobParams);
 
 
@@ -676,7 +676,7 @@ bool ProcessingStage(TrackingCameraState &state, VC_BASE &base)
 		if (state.updateSetupCPU.exchange(false))
 		{ // Got a new setup packet to read
 			acceptCPUConfig(state);
-			if (state.blobParams.base.blur)
+			if (state.blobParams.peakDetect.base.blur)
 				kernels = precomputeKernels(state.blobParams);
 			detect.updateParams(state.blobParams);
 		}
@@ -880,6 +880,11 @@ bool ProcessingStage(TrackingCameraState &state, VC_BASE &base)
 			std::vector<Cluster> oldClusters = std::move(clusters);
 			std::mutex syncClusters, done;
 			std::atomic<int> remaining = { (int)oldClusters.size() };
+
+			if (state.blobParams.schedule != SCHEDULE_CIRCULAR)
+			{
+				// TODO: Support different schedules to focus on latency/accuracy/completeness/etc.
+			}
 
 			if (!oldClusters.empty())
 			{ // Will submit threads

@@ -106,6 +106,17 @@ void InterfaceState::UpdateCameraSettings(InterfaceWindow &window)
 		updateConfig |= ScalarInput<int>("Gain", "x", &config.gain, 1, 16);
 		EndSection();
 
+		BeginSection("Image Segmentation");
+		{
+			updateConfig |= ScalarInput<int>("Edge", "", &config.thresholds.edge, 1, 255);
+			ImGui::SetItemTooltip("Threshold for the difference to the minimum value in a pixels 5x5 neighbourhood.\n"
+					"Serves as the primary method to detect potential blobs in a wide variety of lighting conditions.");
+			updateConfig |= ScalarInput<int>("Center", "", &config.thresholds.absolute, 1, 255);
+			ImGui::SetItemTooltip("Threshold for the absolute value of a pixel to be considered a blob.\n"
+				"Serves as the secondary method to ensure centers of large blobs are fully considered.");
+		}
+		EndSection();
+
 		const BlobProcessingParameters standard = {};
 		auto &proc = config.blobProcessing;
 		bool updateProc = false;
@@ -122,130 +133,160 @@ void InterfaceState::UpdateCameraSettings(InterfaceWindow &window)
 			}
 		}
 
-		BeginSection("Blob Segmentation");
-		{
-			updateProc |= ScalarInput<int>("Center", "", &proc.thresholds.absolute, 1, 255);
-			updateProc |= ScalarInput<int>("Edge", "", &proc.thresholds.edge, 1, 255);
-		}
-		EndSection();
-
-		BeginSection("Classification");
-
 		auto limitsUI = [&](auto &limits)
 		{
 			updateProc |= ScalarInput<int>("Max Tile Count", "", &limits.maxTileCount, 1, (1<<16)-1);
-			updateProc |= ScalarInput<int>("Small Blob Threshold", "", &proc.classification.smallThreshold, 0, 10000);
-			updateProc |= ScalarInput<int>("Medium Blob Threshold", "", &proc.classification.mediumThreshold, 0, 10000);
-			updateProc |= ScalarInput<int>("Always Resegment Below", "", &limits.alwaysResegmentBelow, 1, 1000, 1);
-			ImGui::SetItemTooltip("Always resegment blobs with pixel count below this thrshold.\n"
-				"This may allow feint blobs to gain more pixels if they are on dark background.");
-			updateProc |= ScalarInput<int>("Resegmentation Lower Threshold", "", &limits.resegmentationLower, 1, 1000, 1);
-			ImGui::SetItemTooltip("Blobs with pixel count at or above this threshold may be resegmented\n"
-				"using a somewhat expensive iterative floodfilling method to counter merged blobs.");
-			updateProc |= ScalarInput<int>("Resegmentation Upper Threshold", "", &limits.resegmentationUpper, 1, 100000, 10);
-			ImGui::SetItemTooltip("Blobs with pixel count at or below this threshold may be resegmented\n"
-				"using a somewhat expensive iterative floodfilling method to counter merged blobs.");
-			updateProc |= SliderInput<float>("Resegmentation Max Circularity", &limits.resegmentMaxCircularity, 0, 1);
-			ImGui::SetItemTooltip("Blobs with circularity below this are eligible for resegmentation.\n"
-				"Used as an early out to not waste resources resegmenting clearly circular small-ish blobs.");
-			updateProc |= CheckboxInput("Resegment Single Clusters", &limits.resegmentSingleClusters);
-			ImGui::SetItemTooltip("Always resegment blobs with pixel count above given threshold,\n"
-				"even if metrics indicate they are not merged from two markers.\n"
-				"This may improve accuracy of (feint) blobs, but may strain CPU resources.");
-			updateProc |= ScalarInput<int>("Refinement Lower Threshold", "", &limits.refinementLower, 10, 100000, 10);
-			ImGui::SetItemTooltip("Blobs with pixel count above this threshold may be refined\n"
-				"using an expensive edge-circle-fitting method to counter occlusions.");
-			updateProc |= ScalarInput<int>("Refinement Upper Threshold", "", &limits.refinementUpper, 1, 100000, 10);
-			ImGui::SetItemTooltip("Blobs with pixel count at or below this threshold may be refined\n"
-				"using an expensive edge-circle-fitting method to counter occlusions.");
-			updateProc |= SliderInput<float>("Refinement Max Circularity", &limits.refinementMaxCircularity, 0, 1);
-			ImGui::SetItemTooltip("Blobs with circularity below this are eligible for refinement.\n"
-				"Used as an early out to not waste resources on clearly circular large blobs.");
+			ImGui::SetItemTooltip("Limits the number of tiles of the mask to even consider for processing.\n"
+				"Serves as an early-out to keep frame pacing when large parts of the image are active in the mask.");
+			updateProc |= ScalarInput<int>("Medium Cluster Threshold", "", &limits.mediumThreshold, 0, 10000);
+			ImGui::SetItemTooltip("Preprocess clusters above this threshold with simplified integer metrics instead of full image-based metrics.");
+			updateProc |= ScalarInput<int>("Large Cluster Threshold", "", &limits.largeThreshold, 0, 10000);
+			ImGui::SetItemTooltip("Preprocess clusters above this threshold with sparse edge-point metrics instead of dense metrics.");
+
+			ImGui::SeparatorText("Resegmentation");
+			ImGui::SetItemTooltip("Resegmentation is a somewhat expensive iterative floodfilling method to counter merged blobs.");
+
+			updateProc |= SliderInput<float>("Max Circularity##Res", &limits.resegment.maxCircularity, 0, 1);
+			ImGui::SetItemTooltip("Do not resegment blobs with circularity above this threshold.");
+			updateProc |= ScalarInput<int>("Lower Threshold##Res", "", &limits.resegment.lower, 1, 10000, 10);
+			ImGui::SetItemTooltip("Do not resegment blobs with pixel count below this threshold.");
+			updateProc |= ScalarInput<int>("Upper Threshold##Res", "", &limits.resegment.upper, 1, 10000, 10);
+			ImGui::SetItemTooltip("Do not resegment blobs with pixel count above this threshold.");
+			updateProc |= ScalarInput<int>("Always Resegment Below", "", &limits.resegment.alwaysBelow, 1, 1000, 1);
+			ImGui::SetItemTooltip("Always resegment blobs with pixel count below this threshold.\n"
+				"This may allow feint blobs to gain more pixels if they are on dark background, even if they are a single blob.");
+			updateProc |= CheckboxInput("Also Single Clusters", &limits.resegment.alsoSingle);
+			ImGui::SetItemTooltip("Always resegment blobs matching above criteria even if they are a single blob.\n"
+				"This may slightly improve consistency and accuracy, but is very expensive.");
+
+			ImGui::SeparatorText("Refinement");
+			ImGui::SetItemTooltip("Refinement is a relatively expensive method to fit a blob to its circular edge.\n"
+				"It is useful to improve accuracy of large blobs, even when they are partially occluded.");
+
+			updateProc |= SliderInput<float>("Min Circularity##Ref", &limits.refine.minCircularity, 0, 1);
+			ImGui::SetItemTooltip("Do not refine blobs with circularity below this threshold.");
+			updateProc |= SliderInput<float>("Max Circularity##Ref", &limits.refine.maxCircularity, 0, 1);
+			ImGui::SetItemTooltip("Do not refine blobs with circularity above this threshold.");
+			updateProc |= ScalarInput<int>("Lower Threshold##Ref", "", &limits.refine.lower, 1, 10000, 10);
+			ImGui::SetItemTooltip("Do not refine blobs with pixel count below this threshold.");
+			updateProc |= ScalarInput<int>("Upper Threshold##Ref", "", &limits.refine.upper, 1, 10000, 10);
+			ImGui::SetItemTooltip("Do not refine blobs with pixel count above this threshold.");
 		};
 
-		if (BeginCollapsingRegion("Default"))
+		if (ImGui::TreeNodeEx("Classification & Limits", ImGuiTreeNodeFlags_Framed))
 		{
-			limitsUI(proc.classification);
-			EndCollapsingRegion();
+			limitsUI(proc.limits);
+			ImGui::TreePop();
 		}
 
-		if (BeginCollapsingRegion("Weak SBC"))
+		if (ImGui::TreeNodeEx("Classification & Limits for Weak SBCs", ImGuiTreeNodeFlags_Framed))
 		{
 			limitsUI(config.limitsWeak);
+			ImGui::TreePop();
+		}
+
+		if (BeginCollapsingRegion("Preprocessing"))
+		{
+			auto &params = proc.preproc;
+
+			ImGui::SeparatorText("Satellites");
+
+			BeginLabelledGroup("Handle Satellites");
+			updateProc |= ImGui::Combo("##Handle", &params.satellites.handle, "Keep\0Discard\0Merge\0\0");
+			ImGui::EndGroup();
+			ImGui::BeginDisabled(params.satellites.handle == 0);
+			updateProc |= ScalarInput<int>("Min Points in Main Blob", "pts", &params.satellites.minPointsMain, 1, 10000);
+			updateProc |= ScalarInput<int>("Max Points in Satellite", "pts", &params.satellites.maxPointsSatellite, 1, 100);
+			updateProc |= ScalarInput<int>("Min Advantage over Satellite", "x", &params.satellites.minAdvantage, 1, 100);
+			updateProc |= ScalarInput<float>("Extend Reach Factor", "x", &params.satellites.extendFactor, 1, 10);
+			ImGui::EndDisabled();
+
+			ImGui::SeparatorText("Filtering");
+			updateProc |= ScalarInput<int>("Min Cluster Pixels", "", &params.filter.minClusterPixels, 1, 1000);
+			ImGui::SetItemTooltip("Clusters with pixel count below this threshold will be discarded.");
+			updateProc |= SliderInput<int>("Min Certain Pixels", &params.filter.minCertainPixels, 1, 50);
+			ImGui::SetItemTooltip("When resegmenting overlapping blobs, blobs with certain pixel count below this threshold will be marked as uncertain and their use limited.");
+			updateProc |= SliderInput<float>("Min Contrast", &params.filter.minContrastValue, 1, 100);
+			ImGui::SetItemTooltip("Clusters with contrast below this threshold will be discarded.");
+
+			ImGui::SeparatorText("Metrics");
+			updateProc |= SliderInput<int>("Weight Floor", &params.metrics.weightFloor, 0, 255);
+			ImGui::SetItemTooltip("Influences how pixel weights are calculated for dense metrics of small clusters.");
+			updateProc |= SliderInput<float>("Resegment Center Mix Certain", &params.metrics.resegCenterCertainMix, 0, 1);
+			ImGui::SetItemTooltip("Determines how much the center of resegmented blobs should only depend on certain pixels and not those potentially biased due to conflicts.");
+			updateProc |= SliderInput<float>("Resegment Shape Mix Certain", &params.metrics.resegShapeCertainMix, 0, 1);
+			ImGui::SetItemTooltip("Determines how much the shape of resegmented blobs should only depend on certain pixels and not those potentially biased due to conflicts.");
+
 			EndCollapsingRegion();
 		}
 
-		EndSection();
-
-		BeginSection("Blob Resegmentation");
-
-		if (ImGui::CollapsingHeader("Base Parameters"))
+		if (BeginCollapsingRegion("Internal Parameters"))
 		{
-			updateProc |= CheckboxInput("Blur base image", &proc.base.blur);
-			updateProc |= SliderInput<int>("Radius [px]", &proc.base.radius, 1, 5);
-			updateProc |= SliderInput<float>("Sigma", &proc.base.sigma, 0.0f, 2);
+			updateProc |= BooleanProperty("Override Internal Parameters", &config.overwriteInternals);
+
+			ImGui::BeginDisabled(!config.overwriteInternals);
+
+			if (ImGui::TreeNodeEx("Resegmentation / Peak Detection", ImGuiTreeNodeFlags_Framed))
+			{
+				auto &params = proc.peakDetect;
+
+				ImGui::SeparatorText("Base Blur");
+				updateProc |= CheckboxInput("Blur base image", &params.base.blur);
+				ImGui::BeginDisabled(!params.base.blur);
+				updateProc |= SliderInput<int>("Radius [px]", &params.base.radius, 1, 5);
+				updateProc |= SliderInput<float>("Sigma", &params.base.sigma, 0.0f, 2);
+				ImGui::EndDisabled();
+
+				ImGui::SeparatorText("SSR");
+				updateProc |= SliderInput<int>("Scale Steps", &params.ssr.sigmaSteps, 1, 10);
+				updateProc |= SliderInput<float>("Sigma Min", &params.ssr.sigmaMin, 0.0f, params.ssr.sigmaMax);
+				updateProc |= SliderInput<float>("Sigma Max", &params.ssr.sigmaMax, params.ssr.sigmaMin, 10.0f);
+				updateProc |= SliderInput<float>("Sigma Curve", &params.ssr.sigmaCurve, 0.0f, 2.0f);
+				updateProc |= SliderInput<float>("Truncation", &params.ssr.sigmaTrunc, 1.0f, 10.0f);
+
+				ImGui::SeparatorText("Maxima Hints");
+				updateProc |= SliderInput<int>("Blob Plateau Threshold", &params.maximaHints.plateauThreshold, 0, 255);
+				updateProc |= SliderInput<int>("Blob Plateau Fill Offset", &params.maximaHints.plateauFillOffset, 0, 100);
+				updateProc |= SliderInput<int>("Min Stable Scales", &params.maximaHints.minStable, 0, 10);
+				updateProc |= SliderInput<int>("Min Scales", &params.maximaHints.minScale, 0, 10);
+
+				ImGui::TreePop();
+			}
+
+			if (ImGui::TreeNodeEx("Resegmentation / Iterative Floodfill", ImGuiTreeNodeFlags_Framed))
+			{
+				auto &params = proc.floodfilling;
+
+				updateProc |= CheckboxInput("Pedantic", &params.pedantic);
+
+				ImGui::SeparatorText("Iterative Threshold");
+				updateProc |= SliderInput<int>("Target Minimum", &params.threshold.min, 1, 100);
+				updateProc |= SliderInput<int>("Target Step", &params.threshold.step, 1, 100);
+				updateProc |= SliderInput<int>("Target Min Substep", &params.threshold.minSubStep, 1, 100);
+				updateProc |= SliderInput<int>("Target Loss Threshold", &params.threshold.acceptableLoss, 1, 20);
+
+				ImGui::SeparatorText("Blob Evaluation");
+				updateProc |= SliderInput<int>("Bounds Expansion", &params.blob.allowBoundsExpansion, 0, 5);
+				updateProc |= SliderInput<float>("Peak/Minimum Ratio", &params.blob.peakMinimumRatio, 1.0f, 10.0f);
+				updateProc |= SliderInput<float>("Limit Expansion Factor", &params.blob.limitExpansionFactor, 1.0f, 2.0f);
+				updateProc |= SliderInput<float>("Limit Expansion Base", &params.blob.limitExpansionBase, 0.0f, 10.0f);
+
+				ImGui::TreePop();
+			}
+
+			if (ImGui::TreeNodeEx("Refinement", ImGuiTreeNodeFlags_Framed))
+			{
+				updateProc |= SliderInput<int>("Edge Target Value", &proc.refinement.targetEdgeVal, 0, 255);
+				updateProc |= SliderInput<float>("Max Edge Offset [px]", &proc.refinement.maxEdgeOffsetPX, 0.0f, 10.0f);
+				updateProc |= SliderInput<int>("Fitting Iterations", &proc.refinement.iterations, 0, 10);
+
+				ImGui::TreePop();
+			}
+
+			ImGui::EndDisabled();
+
+			EndCollapsingRegion();
 		}
-
-		if (ImGui::CollapsingHeader("SSR Parameters"))
-		{
-			updateProc |= SliderInput<int>("Scale Steps", &proc.ssr.sigmaSteps, 1, 10);
-			updateProc |= SliderInput<float>("Sigma Min", &proc.ssr.sigmaMin, 0.0f, proc.ssr.sigmaMax);
-			updateProc |= SliderInput<float>("Sigma Max", &proc.ssr.sigmaMax, proc.ssr.sigmaMin, 10.0f);
-			updateProc |= SliderInput<float>("Sigma Curve", &proc.ssr.sigmaCurve, 0.0f, 2.0f);
-			updateProc |= SliderInput<float>("Truncation", &proc.ssr.sigmaTrunc, 1.0f, 10.0f);
-		}
-
-		if (ImGui::CollapsingHeader("Maxima Hint Parameters"))
-		{
-			updateProc |= SliderInput<int>("Blob Plateau Threshold", &proc.maximaHints.plateauThreshold, 0, 255);
-			updateProc |= SliderInput<int>("Blob Plateau Fill Offset", &proc.maximaHints.plateauFillOffset, 0, 100);
-			updateProc |= SliderInput<int>("Min Stable Scales", &proc.maximaHints.minStable, 0, 10);
-			updateProc |= SliderInput<int>("Min Scales", &proc.maximaHints.minScale, 0, 10);
-		}
-
-		if (ImGui::CollapsingHeader("Floodfilling Parameters"))
-		{
-			updateProc |= CheckboxInput("Pedantic", &proc.floodfilling.pedantic);
-
-			updateProc |= SliderInput<int>("Target Minimum", &proc.floodfilling.threshold.min, 1, 100);
-			updateProc |= SliderInput<int>("Target Step", &proc.floodfilling.threshold.step, 1, 100);
-			updateProc |= SliderInput<int>("Target Min Substep", &proc.floodfilling.threshold.minSubStep, 1, 100);
-			updateProc |= SliderInput<int>("Target Loss Threshold", &proc.floodfilling.threshold.acceptableLoss, 1, 20);
-
-			updateProc |= SliderInput<int>("Bounds Expansion", &proc.floodfilling.blob.allowBoundsExpansion, 0, 5);
-			updateProc |= SliderInput<float>("Peak/Minimum Ratio", &proc.floodfilling.blob.peakMinimumRatio, 1.0f, 10.0f);
-			updateProc |= SliderInput<float>("Limit Expansion Factor", &proc.floodfilling.blob.limitExpansionFactor, 1.0f, 2.0f);
-			updateProc |= SliderInput<float>("Limit Expansion Base", &proc.floodfilling.blob.limitExpansionBase, 0.0f, 10.0f);
-		}
-
-		if (ImGui::CollapsingHeader("Filtering Parameters"))
-		{
-			updateProc |= ScalarInput<int>("Discard Cluster Threshold", "", &proc.filtering.blobTinyThreshold, 1, 1000);
-			ImGui::SetItemTooltip("Blobs with pixel count below this threshold will be discarded.");
-			updateProc |= SliderInput<int>("Min Unconflicted Pixels", &proc.filtering.minContributingPixels, 1, 50);
-			updateProc |= SliderInput<float>("Min Contrast", &proc.filtering.minContrastValue, 1, 100);
-			// TODO: Parameters for filtering blobs based on shape (e.g. circularity)
-			// Ofc, that filtering itself is also not implemented yet
-		}
-
-		EndSection();
-
-		BeginSection("Blob Refinement");
-		{
-			updateProc |= SliderInput<int>("Refining Edge Target Value", &proc.refinement.targetEdgeVal, 0, 255);
-			updateProc |= SliderInput<float>("Max Edge Offset [px]", &proc.refinement.maxEdgeOffsetPX, 0.0f, 10.0f);
-		}
-		EndSection();
-
-		BeginSection("Blob Metrics");
-		{
-			updateProc |= SliderInput<int>("Weight Floor", &proc.metrics.weightFloor, 0, 255);
-			updateProc |= SliderInput<float>("Resegment Center Mix Certain", &proc.metrics.resegCenterCertainMix, 0, 1);
-			updateProc |= SliderInput<float>("Resegment Shape Mix Certain", &proc.metrics.resegShapeCertainMix, 0, 1);
-		}
-		EndSection();
-
-		ImGui::Separator();
 
 		updateConfig |= updateSyncGroup;
 		updateConfig |= updateProc;
@@ -272,7 +313,6 @@ void InterfaceState::UpdateCameraSettings(InterfaceWindow &window)
 		}
 		if (updateConfig && state.mode == MODE_Device)
 		{
-			LOG(LGUI, LDebug, "Updating setup with new values!\n");
 			for (auto &camera : state.cameras)
 			{
 				auto cfgMap = state.cameraConfig.cameraConfigs.find(camera->id);

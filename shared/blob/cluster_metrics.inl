@@ -28,13 +28,13 @@ struct ClusterMetrics
 	uint32_t number = 0;
 	uint8_t minValue = 255, maxValue = 0;
 
-	inline void add(Vector2<uint16_t> dot, uint8_t value, uint8_t weightFloor)
+	inline void add(Vector2<uint16_t> dot, uint8_t value, const BlobPreprocessingParameters::Metrics &params)
 	{
 		minValue = std::min(minValue, value);
 		maxValue = std::max(maxValue, value);
 
 		auto pt = dot.cast<uint64_t>();
-		uint32_t w = std::max<int>(0, (int)value-weightFloor);
+		uint32_t w = std::max<int>(0, value - params.weightFloor);
 		moment += pt * w;
 		momentVar += pt.cwiseSquare() * w;
 		momentCov += pt.prod() * w;
@@ -116,7 +116,7 @@ static inline float mergeSizeIndicators(const Cluster &cluster, Vector2<float> e
 static bool handleClusterResegmented(Cluster &cluster, const ClusterMetrics &all, const ClusterMetrics &certain, const BlobProcessingParameters &params)
 {
 	{ // Mixed metrics for centroid
-		float a = (1-params.metrics.resegCenterCertainMix), c = params.metrics.resegCenterCertainMix;
+		float a = (1-params.preproc.metrics.resegCenterCertainMix), c = params.preproc.metrics.resegCenterCertainMix;
 		float mixedWeight = all.weight * a + certain.weight * c;
 		Vector2<float> mixedMoment = all.moment.cast<float>() * a + certain.moment.cast<float>() * c;
 		cluster.centroid = mixedMoment / mixedWeight;
@@ -126,7 +126,7 @@ static bool handleClusterResegmented(Cluster &cluster, const ClusterMetrics &all
 	Vector2<float> eigenvalues;
 	{ // Mixed metrics for shape
 		ClusterMetrics mixed;
-		float a = (1-params.metrics.resegShapeCertainMix), c = params.metrics.resegShapeCertainMix;
+		float a = (1-params.preproc.metrics.resegShapeCertainMix), c = params.preproc.metrics.resegShapeCertainMix;
 		mixed.weight = all.weight * a + certain.weight * c;
 		mixed.moment = (all.moment.cast<float>() * a + certain.moment.cast<float>() * c).cast<uint64_t>();
 		mixed.momentVar = (all.momentVar.cast<float>() * a + certain.momentVar.cast<float>() * c).cast<uint64_t>();
@@ -138,7 +138,7 @@ static bool handleClusterResegmented(Cluster &cluster, const ClusterMetrics &all
 	cluster.axis = eigenvalues;
 	cluster.radius = std::sqrt(4 * eigenvalues(1));
 	cluster.circularity = eigenvalues(0) / eigenvalues(1); // square ratio
-	if (certain.number >= params.filtering.minContributingPixels)
+	if (certain.number >= params.preproc.filter.minCertainPixels)
 		cluster.method = METRICS_RESEGMENTED_DENSE;
 	else // Not enough unconflicted pixels to support this blob accurately
 		cluster.method = METRICS_RESEGMENTED_UNCERTAIN;
@@ -152,10 +152,10 @@ static bool handleClusterSmall(Cluster &cluster, const uint8_t *frame, uint32_t 
 	for (auto &dot : cluster.dots)
 	{
 		int value = frame[dot.y()*stride + dot.x()];
-		metrics.add(dot, value, params.metrics.weightFloor);
+		metrics.add(dot, value, params.preproc.metrics);
 	}
 	float contrast = metrics.maxValue - metrics.minValue;
-	if (contrast < params.filtering.minContrastValue)
+	if (contrast < params.preproc.filter.minContrastValue)
 		return false; // Probably just insignificant peak in bright area - ignore
 
 	Vector2<float> eigenvalues;

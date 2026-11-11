@@ -135,7 +135,7 @@ template<bool DEBUG, typename QF>
 static std::vector<ClusterPeakHint> FindMaximaHints(
 	const uint8_t *image, int stride, int width, int height,
 	int scales, const QF &QueryGaussian, Bounds2i bounds,
-	const MaximaHintParameters params,
+	const ClusterPeakParameters::MaximaHint params,
 	const Cluster &cluster, std::vector<std::vector<ScaleCenter>> &maximaStages,
 	int &localMaxTimeUS, int &maxIterTimeUS, int &finalCheckTimeUS)
 {
@@ -535,7 +535,7 @@ static std::vector<Cluster> ResegmentCluster(
 			int px = getImgIndex(claim);
 			int value = image[px];
 			// Updated metrics of new subcluster
-			state.metrics.add(dot, value, params.metrics.weightFloor);
+			state.metrics.add(dot, value, params.preproc.metrics);
 
 			if constexpr (!DEBUG) continue;
 			ffStages[i][px] = state.frozen? 150 : 200;
@@ -755,10 +755,10 @@ static std::vector<Cluster> ResegmentCluster(
 	{
 		auto &state = clusterState[i];
 		auto &blob = subClusters[i];
-		if (state.metrics.number < params.filtering.blobTinyThreshold)
+		if (state.metrics.number < params.preproc.filter.minClusterPixels)
 			continue; // Not enough pixels
 		float contrast = state.metrics.maxValue-state.metrics.minValue - (state.metrics.minValue-state.minTarget) + state.minTarget-params.floodfilling.threshold.min;
-		if (contrast < params.filtering.minContrastValue)
+		if (contrast < params.preproc.filter.minContrastValue)
 			continue; // Probably just insignificant peak in bright area - ignore
 		if (!state.frozen)
 			state.certainMetrics = state.metrics;

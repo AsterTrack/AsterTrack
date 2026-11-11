@@ -107,7 +107,7 @@ BlobDetection::~BlobDetection()
 void BlobDetection::updateParams(const BlobProcessingParameters &newParams)
 {
 	params = newParams;
-	blobTiles.reserve(params.classification.maxTileCount);
+	blobTiles.reserve(params.limits.maxTileCount);
 }
 
 /* Blob Detection */
@@ -204,7 +204,7 @@ void BlobDetection::fetchMaskRegionsCPU(const uint32_t *bitmask)
 				registerBlobTile<true>(maskTiles, (tile+0)-maskTiles);
 			if (*(tile+1))
 				registerBlobTile<true>(maskTiles, (tile+1)-maskTiles);
-			if (blobTiles.size()+2 > params.classification.maxTileCount)
+			if (blobTiles.size()+2 > params.limits.maxTileCount)
 				break;
 		}
 	}
@@ -232,7 +232,7 @@ void BlobDetection::fetchMaskRegionsVPU(const uint32_t *bitmask, const void *vpu
 			if (maskTiles[tileIndex])
 				registerBlobTile<false>(maskTiles, tileIndex);
 		}
-		if (blobTiles.size()+1 > params.classification.maxTileCount)
+		if (blobTiles.size()+1 > params.limits.maxTileCount)
 			break;
 	}
 #ifdef BLOB_DEBUG
@@ -549,7 +549,7 @@ void BlobDetection::performCCL(std::vector<Cluster> &blobs)
 
 void BlobDetection::mergeSatellites(std::vector<Cluster> &tempBlobs, std::vector<Cluster> &blobs)
 {
-	auto &sat = params.ccl.satellites;
+	auto &sat = params.preproc.satellites;
 	if (sat.handle == 0)
 	{
 		blobs.clear();
@@ -557,7 +557,7 @@ void BlobDetection::mergeSatellites(std::vector<Cluster> &tempBlobs, std::vector
 		for (int i = 0; i < tempBlobs.size(); i++)
 		{
 			auto &blob = tempBlobs[i];
-			if (blob.ptCnt < params.filtering.blobTinyThreshold) continue; // Too small to be a reasonable blob
+			if (blob.ptCnt < params.preproc.filter.minClusterPixels) continue; // Too small to be a reasonable blob
 
 	#ifdef BLOB_TRACE
 			printf("Cluster %d has size %f around %f / %f  with %d dots!\n",
@@ -589,7 +589,7 @@ void BlobDetection::mergeSatellites(std::vector<Cluster> &tempBlobs, std::vector
 	{
 		int index = sortOrder[i];
 		if (index < 0) continue; // Already claimed
-		if (tempBlobs[index].ptCnt < params.filtering.blobTinyThreshold) 
+		if (tempBlobs[index].ptCnt < params.preproc.filter.minClusterPixels) 
 		{ // Too small to be a reasonable blob, may still be merged as satellite
 			blobMerge[index] = 0;
 			continue;

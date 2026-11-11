@@ -91,19 +91,56 @@ static inline uint8_t parseConfig_Processing(const uint8_t *data, int length, Co
 	}
 
 	{
-		proc.classification.maxTileCount = *(uint16_t*)&data[base+0];
-		proc.classification.refinementLower = *(uint16_t*)&data[base+2];
-		proc.classification.refinementUpper = *(uint16_t*)&data[base+4];
-		proc.classification.resegmentationUpper = *(uint16_t*)&data[base+6];
-		proc.classification.resegmentSingleClusters = *(bool*)&data[base+8];
-		base += 9;
+		proc.schedule = (BlobProcessingSchedule)*(uint8_t*)&data[base+0];
+		// Unused
+		base += 2;
 	}
 
 	{
-		proc.filtering.blobTinyThreshold = *(uint8_t*)&data[base+0];
-		proc.filtering.minContributingPixels = *(uint8_t*)&data[base+1];
-		memcpy(&proc.filtering.minContrastValue, &data[base+2], 4);
+		proc.limits.maxTileCount = *(uint16_t*)&data[base+0];
+		proc.limits.mediumThreshold = *(uint16_t*)&data[base+2];
+		proc.limits.largeThreshold = *(uint16_t*)&data[base+4];
 		base += 6;
+	}
+
+	{
+		proc.limits.resegment.lower = *(uint16_t*)&data[base+0];
+		proc.limits.resegment.upper = *(uint16_t*)&data[base+2];
+		memcpy(&proc.limits.resegment.maxCircularity, &data[base+4], 4);
+		proc.limits.resegment.alwaysBelow = *(uint8_t*)&data[base+8];
+		proc.limits.resegment.alsoSingle = *(bool*)&data[base+9];
+		base += 10;
+	}
+
+	{
+		proc.limits.refine.lower = *(uint16_t*)&data[base+0];
+		proc.limits.refine.upper = *(uint16_t*)&data[base+2];
+		memcpy(&proc.limits.refine.maxCircularity, &data[base+4], 4);
+		memcpy(&proc.limits.refine.minCircularity, &data[base+8], 4);
+		base += 12;
+	}
+
+	{
+		proc.preproc.satellites.handle = *(uint8_t*)&data[base+0];
+		proc.preproc.satellites.minPointsMain = *(uint8_t*)&data[base+1];
+		proc.preproc.satellites.maxPointsSatellite = *(uint8_t*)&data[base+2];
+		proc.preproc.satellites.minAdvantage = *(uint8_t*)&data[base+3];
+		memcpy(&proc.preproc.satellites.extendFactor, &data[base+4], 4);
+		base += 8;
+	}
+
+	{
+		proc.preproc.filter.minClusterPixels = *(uint8_t*)&data[base+0];
+		proc.preproc.filter.minCertainPixels = *(uint8_t*)&data[base+1];
+		memcpy(&proc.preproc.filter.minContrastValue, &data[base+2], 4);
+		base += 6;
+	}
+
+	{
+		memcpy(&proc.preproc.metrics.resegCenterCertainMix, &data[base+0], 4);
+		memcpy(&proc.preproc.metrics.resegShapeCertainMix, &data[base+4], 4);
+		proc.preproc.metrics.weightFloor = *(uint8_t*)&data[base+8];
+		base += 9;
 	}
 
 	// Note: Respect config.version, and keep compatible!
@@ -133,19 +170,56 @@ static inline uint8_t storeConfig_Processing(uint8_t *data, const ConfigPacket &
 	}
 
 	{
-		*(uint16_t*)&data[base+0] = proc.classification.maxTileCount;
-		*(uint16_t*)&data[base+2] = proc.classification.refinementLower;
-		*(uint16_t*)&data[base+4] = proc.classification.refinementUpper;
-		*(uint16_t*)&data[base+6] = proc.classification.resegmentationUpper;
-		*(bool*)&data[base+8] = proc.classification.resegmentSingleClusters;
-		base += 9;
+		*(uint8_t*)&data[base+0] = proc.schedule;
+		// Unused
+		base += 2;
 	}
 
 	{
-		*(uint8_t*)&data[base+0] = proc.filtering.blobTinyThreshold;
-		*(uint8_t*)&data[base+1] = proc.filtering.minContributingPixels;
-		memcpy(&data[base+2], &proc.filtering.minContrastValue, 4);
+		*(uint16_t*)&data[base+0] = proc.limits.maxTileCount;
+		*(uint16_t*)&data[base+2] = proc.limits.mediumThreshold;
+		*(uint16_t*)&data[base+4] = proc.limits.largeThreshold;
 		base += 6;
+	}
+
+	{
+		*(uint16_t*)&data[base+0] = proc.limits.resegment.lower;
+		*(uint16_t*)&data[base+2] = proc.limits.resegment.upper;
+		memcpy(&data[base+4], &proc.limits.resegment.maxCircularity, 4);
+		*(uint8_t*)&data[base+8] = proc.limits.resegment.alwaysBelow;
+		*(bool*)&data[base+9] = proc.limits.resegment.alsoSingle;
+		base += 10;
+	}
+
+	{
+		*(uint16_t*)&data[base+0] = proc.limits.refine.lower;
+		*(uint16_t*)&data[base+2] = proc.limits.refine.upper;
+		memcpy(&data[base+4], &proc.limits.refine.maxCircularity, 4);
+		memcpy(&data[base+8], &proc.limits.refine.minCircularity, 4);
+		base += 12;
+	}
+
+	{
+		*(uint8_t*)&data[base+0] = proc.preproc.satellites.handle;
+		*(uint8_t*)&data[base+1] = proc.preproc.satellites.minPointsMain;
+		*(uint8_t*)&data[base+2] = proc.preproc.satellites.maxPointsSatellite;
+		*(uint8_t*)&data[base+3] = proc.preproc.satellites.minAdvantage;
+		memcpy(&data[base+4], &proc.preproc.satellites.extendFactor, 4);
+		base += 8;
+	}
+
+	{
+		*(uint8_t*)&data[base+0] = proc.preproc.filter.minClusterPixels;
+		*(uint8_t*)&data[base+1] = proc.preproc.filter.minCertainPixels;
+		memcpy(&data[base+2], &proc.preproc.filter.minContrastValue, 4);
+		base += 6;
+	}
+
+	{
+		memcpy(&data[base+0], &proc.preproc.metrics.resegCenterCertainMix, 4);
+		memcpy(&data[base+4], &proc.preproc.metrics.resegShapeCertainMix, 4);
+		*(uint8_t*)&data[base+8] = proc.preproc.metrics.weightFloor;
+		base += 9;
 	}
 
 	assert(base < 256);
@@ -156,47 +230,53 @@ static inline uint8_t parseConfig_Resegmentation(const uint8_t *data, int length
 {
 	if (length < 32) // DO NOT update this unless config.version changed
 		return false; // Shorter than the minimum size ever used
-	auto &proc = config.blobProc;
+	auto &peaks = config.blobProc.peakDetect;
+	auto &filling = config.blobProc.floodfilling;
 	int base = 0;
 
 	{
-		proc.base.blur = *(bool*)&data[base+0];
-		proc.base.radius = *(uint8_t*)&data[base+1];
-		memcpy(&proc.base.sigma, &data[base+2], 4);
+		peaks.base.blur = *(bool*)&data[base+0];
+		peaks.base.radius = *(uint8_t*)&data[base+1];
+		memcpy(&peaks.base.sigma, &data[base+2], 4);
 		base += 6;
 	}
 
 	{
-		proc.ssr.sigmaSteps = *(uint8_t*)&data[base+0];
-		proc.ssr.sigmaMin = *(uint8_t*)&data[base+1];
-		proc.ssr.sigmaMax = *(uint8_t*)&data[base+2];
-		proc.ssr.sigmaCurve = *(uint8_t*)&data[base+3];
-		proc.ssr.sigmaTrunc = *(uint8_t*)&data[base+4];
+		peaks.ssr.sigmaSteps = *(uint8_t*)&data[base+0];
+		peaks.ssr.sigmaMin = *(uint8_t*)&data[base+1];
+		peaks.ssr.sigmaMax = *(uint8_t*)&data[base+2];
+		peaks.ssr.sigmaCurve = *(uint8_t*)&data[base+3];
+		peaks.ssr.sigmaTrunc = *(uint8_t*)&data[base+4];
 		base += 5;
 	}
 
 	{
-		proc.maximaHints.plateauThreshold = *(uint8_t*)&data[base+0];
-		proc.maximaHints.plateauFillOffset = *(uint8_t*)&data[base+1];
-		proc.maximaHints.minStable = *(uint8_t*)&data[base+2];
-		proc.maximaHints.minScale = *(uint8_t*)&data[base+3];
+		peaks.maximaHints.plateauThreshold = *(uint8_t*)&data[base+0];
+		peaks.maximaHints.plateauFillOffset = *(uint8_t*)&data[base+1];
+		peaks.maximaHints.minStable = *(uint8_t*)&data[base+2];
+		peaks.maximaHints.minScale = *(uint8_t*)&data[base+3];
 		base += 4;
 	}
 
 	{
-		proc.floodfilling.threshold.min = *(uint8_t*)&data[base+0];
-		proc.floodfilling.threshold.step = *(uint8_t*)&data[base+1];
-		proc.floodfilling.threshold.minSubStep = *(uint8_t*)&data[base+2];
-		proc.floodfilling.threshold.acceptableLoss = *(uint8_t*)&data[base+3];
+		filling.threshold.min = *(uint8_t*)&data[base+0];
+		filling.threshold.step = *(uint8_t*)&data[base+1];
+		filling.threshold.minSubStep = *(uint8_t*)&data[base+2];
+		filling.threshold.acceptableLoss = *(uint8_t*)&data[base+3];
 		base += 4;
 	}
 
 	{
-		memcpy(&proc.floodfilling.blob.peakMinimumRatio, &data[base+0], 4);
-		memcpy(&proc.floodfilling.blob.limitExpansionFactor, &data[base+4], 4);
-		memcpy(&proc.floodfilling.blob.limitExpansionBase, &data[base+8], 4);
-		proc.floodfilling.blob.allowBoundsExpansion = *(uint8_t*)&data[base+12];
+		memcpy(&filling.blob.peakMinimumRatio, &data[base+0], 4);
+		memcpy(&filling.blob.limitExpansionFactor, &data[base+4], 4);
+		memcpy(&filling.blob.limitExpansionBase, &data[base+8], 4);
+		filling.blob.allowBoundsExpansion = *(uint8_t*)&data[base+12];
 		base += 13;
+	}
+
+	{
+		filling.pedantic = *(bool*)&data[base+0];
+		base += 1;
 	}
 
 	// Note: Respect config.version, and keep compatible!
@@ -216,48 +296,53 @@ static inline uint8_t storeConfig_Resegmentation(uint8_t *data, const ConfigPack
 	// Note: May return completely different format depending on config.version
 	// May add new parameters at the end without a version bump
 
-	auto &proc = config.blobProc;
+	auto &peaks = config.blobProc.peakDetect;
+	auto &filling = config.blobProc.floodfilling;
 	int base = 0;
 
 	{
-		*(bool*)&data[base+0] = proc.base.blur;
-		*(uint8_t*)&data[base+1] = proc.base.radius;
-		memcpy(&data[base+2], &proc.base.sigma, 4);
+		*(bool*)&data[base+0] = peaks.base.blur;
+		*(uint8_t*)&data[base+1] = peaks.base.radius;
+		memcpy(&data[base+2], &peaks.base.sigma, 4);
 		base += 6;
 	}
 
 	{
-		auto &ssr = proc.ssr;
-		*(uint8_t*)&data[base+0] = ssr.sigmaSteps;
-		*(uint8_t*)&data[base+1] = ssr.sigmaMin;
-		*(uint8_t*)&data[base+2] = ssr.sigmaMax;
-		*(uint8_t*)&data[base+3] = ssr.sigmaCurve;
-		*(uint8_t*)&data[base+4] = ssr.sigmaTrunc;
+		*(uint8_t*)&data[base+0] = peaks.ssr.sigmaSteps;
+		*(uint8_t*)&data[base+1] = peaks.ssr.sigmaMin;
+		*(uint8_t*)&data[base+2] = peaks.ssr.sigmaMax;
+		*(uint8_t*)&data[base+3] = peaks.ssr.sigmaCurve;
+		*(uint8_t*)&data[base+4] = peaks.ssr.sigmaTrunc;
 		base += 5;
 	}
 
 	{
-		*(uint8_t*)&data[base+0] = proc.maximaHints.plateauThreshold;
-		*(uint8_t*)&data[base+1] = proc.maximaHints.plateauFillOffset;
-		*(uint8_t*)&data[base+2] = proc.maximaHints.minStable;
-		*(uint8_t*)&data[base+3] = proc.maximaHints.minScale;
+		*(uint8_t*)&data[base+0] = peaks.maximaHints.plateauThreshold;
+		*(uint8_t*)&data[base+1] = peaks.maximaHints.plateauFillOffset;
+		*(uint8_t*)&data[base+2] = peaks.maximaHints.minStable;
+		*(uint8_t*)&data[base+3] = peaks.maximaHints.minScale;
 		base += 4;
 	}
 
 	{
-		*(uint8_t*)&data[base+0] = proc.floodfilling.threshold.min;
-		*(uint8_t*)&data[base+1] = proc.floodfilling.threshold.step;
-		*(uint8_t*)&data[base+2] = proc.floodfilling.threshold.minSubStep;
-		*(uint8_t*)&data[base+3] = proc.floodfilling.threshold.acceptableLoss;
+		*(uint8_t*)&data[base+0] = filling.threshold.min;
+		*(uint8_t*)&data[base+1] = filling.threshold.step;
+		*(uint8_t*)&data[base+2] = filling.threshold.minSubStep;
+		*(uint8_t*)&data[base+3] = filling.threshold.acceptableLoss;
 		base += 4;
 	}
 
 	{
-		memcpy(&data[base+0], &proc.floodfilling.blob.peakMinimumRatio, 4);
-		memcpy(&data[base+4], &proc.floodfilling.blob.limitExpansionFactor, 4);
-		memcpy(&data[base+8], &proc.floodfilling.blob.limitExpansionBase, 4);
-		*(uint8_t*)&data[base+12] = proc.floodfilling.blob.allowBoundsExpansion;
+		memcpy(&data[base+0], &filling.blob.peakMinimumRatio, 4);
+		memcpy(&data[base+4], &filling.blob.limitExpansionFactor, 4);
+		memcpy(&data[base+8], &filling.blob.limitExpansionBase, 4);
+		*(uint8_t*)&data[base+12] = filling.blob.allowBoundsExpansion;
 		base += 13;
+	}
+
+	{
+		*(bool*)&data[base+0] = filling.pedantic;
+		base += 1;
 	}
 
 	assert(base < 256);
@@ -274,7 +359,8 @@ static inline bool parseConfig_Refinement(const uint8_t *data, int length, Confi
 	{
 		proc.refinement.targetEdgeVal = *(uint8_t*)&data[base+0];
 		memcpy(&proc.refinement.maxEdgeOffsetPX, &data[base+1], 4);
-		base += 5;
+		proc.refinement.iterations = *(uint8_t*)&data[base+5];
+		base += 6;
 	}
 
 	// Note: Respect config.version, and keep compatible!
@@ -300,7 +386,8 @@ static inline uint8_t storeConfig_Refinement(uint8_t *data, const ConfigPacket &
 	{
 		*(uint8_t*)&data[base+0] = proc.refinement.targetEdgeVal;
 		memcpy(&data[base+1], &proc.refinement.maxEdgeOffsetPX, 4);
-		base += 5;
+		*(uint8_t*)&data[base+5] = proc.refinement.iterations;
+		base += 6;
 	}
 
 	assert(base < 256);

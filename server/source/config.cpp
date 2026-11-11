@@ -280,8 +280,8 @@ std::optional<ErrorMessage> parseCameraConfigFile(const std::string &path, Camer
 					if (!cfg["framerate"].empty()) config.framerate = cfg["framerate"].get<int>();
 					if (!cfg["exposureUS"].empty()) config.exposureUS = cfg["exposureUS"].get<int>();
 					if (!cfg["gain"].empty()) config.gain = cfg["gain"].get<int>();
-					if (!cfg["absThreshold"].empty()) config.blobProcessing.thresholds.absolute = cfg["absThreshold"].get<int>();
-					if (!cfg["edgeThreshold"].empty()) config.blobProcessing.thresholds.edge = cfg["edgeThreshold"].get<int>();
+					if (!cfg["absThreshold"].empty()) config.thresholds.absolute = cfg["absThreshold"].get<int>();
+					if (!cfg["edgeThreshold"].empty()) config.thresholds.edge = cfg["edgeThreshold"].get<int>();
 					if (!cfg["filter"].empty()) config.filter = cfg["filter"].get<int>();
 					if (config.filter != 0 || config.filter != 1) config.filter = 0; // Might have more than two in the future
 					if (!cfg["enableStrobe"].empty()) config.enableStrobe = cfg["enableStrobe"].get<bool>();
@@ -331,8 +331,8 @@ std::optional<ErrorMessage> storeCameraConfigFile(const std::string &path, const
 		cfg["framerate"] = config.framerate;
 		cfg["exposureUS"] = config.exposureUS;
 		cfg["gain"] = config.gain;
-		cfg["absThreshold"] = config.blobProcessing.thresholds.absolute;
-		cfg["edgeThreshold"] = config.blobProcessing.thresholds.edge;
+		cfg["absThreshold"] = config.thresholds.absolute;
+		cfg["edgeThreshold"] = config.thresholds.edge;
 		cfg["filter"] = config.filter;
 		cfg["enableStrobe"] = config.enableStrobe;
 		cfg["strobeOffsetUS"] = config.strobeOffsetUS;

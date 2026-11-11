@@ -324,13 +324,14 @@ void CameraUpdateConfig(ServerState &state, TrackingCameraState &device)
 
 	// Prepare CONFIG_UPDATE_PROCESSING, CONFIG_UPDATE_RESEGMENTATION, CONFIG_UPDATE_REFINEMENT
 	packet.blobProc = config.blobProcessing;
+	packet.blobProc.thresholds = config.thresholds;
 	if (device.storage.receivedInfo)
 	{ // Adjust limits for performance based on SBC
 		int rev = device.storage.info.sbcRevisionCode;
 		uint16_t model = ((rev >> 23) & 0x1)? ((rev >> 4) & 0xFF) : 0; // RPi: New style revision, model number
 		if (model == 9 || model == 12)
 		{ // Zero 1, Zero 1 W
-			packet.blobProc.classification = config.limitsWeak;
+			packet.blobProc.limits = config.limitsWeak;
 		}
 	}
 

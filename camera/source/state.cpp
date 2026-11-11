@@ -223,13 +223,14 @@ bool options_read(TrackingCameraState &state, int argc, char **argv)
 				state.verifyVPU = true;
 				break;
 			case 31:
-				state.blobParams.classification.resegmentSingleClusters = false;
-				state.blobParams.classification.resegmentationUpper = 0;
-				state.blobParams.classification.refinementUpper = 0;
+				state.blobParams.limits.resegment.alwaysBelow = 0;
+				state.blobParams.limits.resegment.lower = 0;
+				state.blobParams.limits.resegment.upper = 0;
 				// Also means don't filter clusters that otherwise might not have been
-				state.blobParams.filtering.blobTinyThreshold = 1;
-				state.blobParams.filtering.minContributingPixels = 1;
-				state.blobParams.filtering.minContrastValue = 0;
+				state.blobParams.preproc.satellites.handle = 0;
+				state.blobParams.preproc.filter.minClusterPixels = 1;
+				state.blobParams.preproc.filter.minCertainPixels = 1;
+				state.blobParams.preproc.filter.minContrastValue = 0;
 				break;
 			case 32:
 				state.displayVerifyMask = true;

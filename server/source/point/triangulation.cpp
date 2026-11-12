@@ -18,10 +18,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 //#define LOG_MAX_LEVEL LTrace
 
 #include "point/triangulation.hpp"
-#include "util/eigenutil.hpp"
 
-#include "util/log.hpp"
+#include "pipeline/record.hpp" // BlobProperty
+
+#include "util/eigenutil.hpp"
 #include "util/util.hpp"
+#include "util/log.hpp"
 
 #ifdef OPT_AUTODIFF
 #include "unsupported/Eigen/AutoDiff"
@@ -480,7 +482,7 @@ void resolveTriangulationConflicts(const std::vector<CameraCalib> &cameras, std:
 }
 
 template<typename Scalar, typename PointScalar, typename CalibScalar, typename TriScalar>
-Scalar getTriReprojectionRMSE(const std::vector<std::vector<Eigen::Matrix<PointScalar,2,1>> const *> &points2D, 
+Scalar getTriReprojectionRMSE(const std::vector<std::vector<Eigen::Matrix<PointScalar,2,1>> const *> &points2D,
 	const std::vector<CameraCalib_t<CalibScalar>> &cameras, TriangulatedPoint_t<TriScalar> &point3D)
 {
 	float reprojectionRMSE = 0.0f;
@@ -499,7 +501,8 @@ Scalar getTriReprojectionRMSE(const std::vector<std::vector<Eigen::Matrix<PointS
  * NOTE: Relies on TriangulatedPoint::TriSample::camera indexing into given subset of cameras
  */
 template<typename Scalar, typename PointScalar, typename CalibScalar, typename TriScalar>
-Eigen::Matrix<Scalar,3,1> refineTriangulationIterative(const std::vector<std::vector<Eigen::Matrix<PointScalar,2,1>> const *> &points2D, 
+Eigen::Matrix<Scalar,3,1> refineTriangulationIterative(const std::vector<std::vector<Eigen::Matrix<PointScalar,2,1>> const *> &points2D,
+	const std::vector<std::vector<BlobProperty> const *> &properties,
 	const std::vector<CameraCalib_t<CalibScalar>> &cameras, TriangulatedPoint_t<TriScalar> &point3D, int maxIterations, float threshold3D)
 {
 	typedef Eigen::Matrix<Scalar,Eigen::Dynamic,Eigen::Dynamic> MatrixX;
@@ -510,14 +513,16 @@ Eigen::Matrix<Scalar,3,1> refineTriangulationIterative(const std::vector<std::ve
 	int camCount = point3D.samples.size();
 	MatrixX triSolveBase = MatrixX(camCount*2, 4);
 	MatrixX thirdRow = MatrixX(camCount, 4);
+	Vector4 weights = Vector4::Ones();
 	int camIndex = 0;
 	for (auto &sample : point3D.samples)
 	{
 		auto camMat = cameras[sample.camera].camera.matrix().template cast<Scalar>();
 		auto point = points2D[sample.camera]->at(sample.blob).template cast<Scalar>();
+		Scalar weight = sample.camera < properties.size()? 1.0f/properties[sample.camera]->at(sample.blob).value : 1.0f;
 		triSolveBase.row(camIndex*2+0) = point.x() * camMat.row(2) - camMat.row(0);
 		triSolveBase.row(camIndex*2+1) = point.y() * camMat.row(2) - camMat.row(1);
-		thirdRow.row(camIndex) = camMat.row(2);
+		thirdRow.row(camIndex) = camMat.row(2) * weight;
 		camIndex++;
 	}
 	// Solve in the least-squares sense
@@ -542,9 +547,9 @@ Eigen::Matrix<Scalar,3,1> refineTriangulationIterative(const std::vector<std::ve
 		triResult = svd_tri.matrixV().rightCols(1);
 		// Abort condition: Change in reprojection error or 3D position?
 		Vector3 newTri = triResult.hnormalized();
-		Scalar change3D = (newTri-lastTri).norm();
+		Scalar change3D = (newTri-lastTri).squaredNorm();
 		lastTri = newTri;
-		if (change3D <= (Scalar)threshold3D)
+		if (change3D <= threshold3D*threshold3D)
 		{
 			LOG(LTriangulation, LTrace, "Triangulation got %f error after %d a total of iterations!\n", (triSolve * triResult).cwiseAbs().mean()*1000, i);
 			break;
@@ -556,26 +561,47 @@ Eigen::Matrix<Scalar,3,1> refineTriangulationIterative(const std::vector<std::ve
 }
 
 /**
+ * Refine triangulation accuracy of point by minimising the reprojection error iteratively (nearly projection invariant)
+ * NOTE: Relies on TriangulatedPoint::TriSample::camera indexing into given subset of cameras
+ */
+template<typename Scalar, typename PointScalar, typename CalibScalar, typename TriScalar>
+Eigen::Matrix<Scalar,3,1> refineTriangulationIterative(const std::vector<std::vector<Eigen::Matrix<PointScalar,2,1>> const *> &points2D,
+	const std::vector<CameraCalib_t<CalibScalar>> &cameras, TriangulatedPoint_t<TriScalar> &point3D, int maxIterations, float threshold3D)
+{
+	return refineTriangulationIterative<Scalar>(points2D, {}, cameras, point3D, maxIterations, threshold3D);
+}
+
+/**
  * Refine triangulation accuracy of point by minimising the reprojection error (not projection invariant)
  * NOTE: Relies on TriangulatedPoint::TriSample::camera indexing into given subset of cameras
  */
 template<typename Scalar, typename PointScalar, typename CalibScalar>
-Eigen::Matrix<Scalar,3,1> refineTriangulation(const std::vector<std::vector<Eigen::Matrix<PointScalar,2,1>> const *> &points2D, 
+Eigen::Matrix<Scalar,3,1> refineTriangulation(const std::vector<std::vector<Eigen::Matrix<PointScalar,2,1>> const *> &points2D,
 	const std::vector<CameraCalib_t<CalibScalar>> &cameras, TriangulatedPoint &point3D)
 {
-	return refineTriangulationIterative<Scalar>(points2D, cameras, point3D, 0, 0); // Not refining iterations
+	return refineTriangulationIterative<Scalar>(points2D, {}, cameras, point3D, 0, 0); // Not refining iterations
+}
+/**
+ * Refine triangulation accuracy of point by minimising the reprojection error (not projection invariant)
+ * NOTE: Relies on TriangulatedPoint::TriSample::camera indexing into given subset of cameras
+ */
+template<typename Scalar, typename PointScalar, typename CalibScalar>
+Eigen::Matrix<Scalar,3,1> refineTriangulation(const std::vector<std::vector<Eigen::Matrix<PointScalar,2,1>> const *> &points2D,
+	const std::vector<std::vector<BlobProperty> const *> &properties,
+	const std::vector<CameraCalib_t<CalibScalar>> &cameras, TriangulatedPoint &point3D)
+{
+	return refineTriangulationIterative<Scalar>(points2D, properties, cameras, point3D, 0, 0); // Not refining iterations
 }
 
 // Generate specific implementations
 
-template float getTriReprojectionRMSE(const std::vector<std::vector<Eigen::Vector2f> const *> &points2D, 
-	const std::vector<CameraCalib> &cameras, TriangulatedPoint &point3D);
-template double getTriReprojectionRMSE(const std::vector<std::vector<Eigen::Vector2d> const *> &points2D, 
+template float getTriReprojectionRMSE(const std::vector<std::vector<Eigen::Vector2f> const *> &points2D,
 	const std::vector<CameraCalib> &cameras, TriangulatedPoint &point3D);
 
-template Eigen::Vector3f refineTriangulation(const std::vector<std::vector<Eigen::Vector2f> const *> &points2D, 
+template Eigen::Vector3f refineTriangulation(const std::vector<std::vector<Eigen::Vector2f> const *> &points2D,
 	const std::vector<CameraCalib> &cameras, TriangulatedPoint &point3D);
-template Eigen::Vector3d refineTriangulation(const std::vector<std::vector<Eigen::Vector2d> const *> &points2D, 
+template Eigen::Vector3f refineTriangulation(const std::vector<std::vector<Eigen::Vector2f> const *> &points2D,
+	const std::vector<std::vector<BlobProperty> const *> &properties,
 	const std::vector<CameraCalib> &cameras, TriangulatedPoint &point3D);
 
 template Eigen::Vector3f refineTriangulationIterative(const std::vector<std::vector<Eigen::Vector2f> const *> &points2D, 
@@ -589,10 +615,6 @@ template Eigen::Vector3d refineTriangulationIterative(const std::vector<std::vec
 // For AutoDiff used in optimisation/optimisation.hpp ()
 typedef Eigen::AutoDiffScalar<VectorX<float>> ActiveScalarf;
 typedef Eigen::AutoDiffScalar<VectorX<double>> ActiveScalard;
-template Vector3<ActiveScalarf> refineTriangulation(const std::vector<std::vector<Vector2<ActiveScalarf>> const *> &points2D, 
-	const std::vector<CameraCalib_t<ActiveScalarf>> &cameras, TriangulatedPoint &point3D);
-template Vector3<ActiveScalard> refineTriangulation(const std::vector<std::vector<Vector2<ActiveScalard>> const *> &points2D, 
-	const std::vector<CameraCalib_t<ActiveScalard>> &cameras, TriangulatedPoint &point3D);
 template Vector3<ActiveScalarf> refineTriangulationIterative(const std::vector<std::vector<Vector2<ActiveScalarf>> const *> &points2D, 
 	const std::vector<CameraCalib_t<ActiveScalarf>> &cameras, TriangulatedPoint &point3D, int maxIterations, float threshold3D);
 template Vector3<ActiveScalard> refineTriangulationIterative(const std::vector<std::vector<Vector2<ActiveScalard>> const *> &points2D, 

@@ -359,6 +359,7 @@ int optimiseData(const OptimisationOptions &options, ObsData &data, std::vector<
 		LOGC(LError, "Got only %d inputs to optimise %d parameters!\n", errorTerm.values(), errorTerm.inputs());
 		return Eigen::LevenbergMarquardtSpace::ImproperInputParameters;
 	}
+	VectorX<ScalarInternal> errorVec(errorTerm.values());
 
 	// Create initial parameter vector
 	VectorX<ScalarInternal> calibParams(errorTerm.m_paramCount);
@@ -401,7 +402,6 @@ int optimiseData(const OptimisationOptions &options, ObsData &data, std::vector<
 	};
 
 	{
-		VectorX<ScalarInternal> errorVec(errorTerm.values());
 		errorTerm.calculateError(camerasInternal, errorVec);
 		auto errors = logErrorStats("    Error Before", errorVec, 0);
 		if (std::isnan(errors.mean)) return {};
@@ -410,7 +410,6 @@ int optimiseData(const OptimisationOptions &options, ObsData &data, std::vector<
 	readFromParameters();
 
 	{
-		VectorX<ScalarInternal> errorVec(errorTerm.values());
 		errorTerm.calculateError(camerasInternal, errorVec);
 		auto errors = logErrorStats("    Error Parsed", errorVec, 0);
 		if (std::isnan(errors.mean)) return {};
@@ -447,7 +446,8 @@ int optimiseData(const OptimisationOptions &options, ObsData &data, std::vector<
 		for (auto &tgt : data.targets)
 			removedOutlierCount += tgt.outlierSamples;
 
-		lastError = logErrorStats("    New Errors", lm.fvec, outlierCount, removedOutlierCount);
+		errorTerm.calculateError(camerasInternal, errorVec);
+		lastError = logErrorStats("    New Errors", errorVec, outlierCount, removedOutlierCount);
 
 		readFromParameters();
 		if (!iteration(lastError))

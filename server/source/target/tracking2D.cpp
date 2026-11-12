@@ -517,8 +517,11 @@ float matchTargetPointsAlongAxis(
  */
 template<bool REFERENCE, bool OUTLIER>
 TargetMatchError optimiseTargetPose(const std::vector<CameraCalib> &calibs,
-	const std::vector<std::vector<Eigen::Vector2f> const *> points2D, TargetMatch2D &match, const TargetCalibration3D &calib,
-	Eigen::Isometry3f prediction, const TargetOptimisationParameters &params, std::optional<const NumericCovarianceParameters> cov)
+	const std::vector<std::vector<Eigen::Vector2f> const *> points2D,
+	const std::vector<std::vector<BlobProperty> const *> properties,
+	TargetMatch2D &match, const TargetCalibration3D &calib, Eigen::Isometry3f prediction,
+	const TargetOptimisationParameters &params, bool returnUnweightedErrors,
+	std::optional<const NumericCovarianceParameters> cov)
 {
 	ScopedLogCategory scopedLogCategory(LTrackingOpt);
 	assert(match.error.samples >= 0);
@@ -529,7 +532,7 @@ TargetMatchError optimiseTargetPose(const std::vector<CameraCalib> &calibs,
 	TgtError errorTerm(calibs);
 	if constexpr (REFERENCE)
 		errorTerm.setReferencePose(prediction.cast<double>(), params.predictionInfluence);
-	errorTerm.setData(points2D, match, calib);
+	errorTerm.setData(points2D, properties, match, calib);
 	errorTerm.m_jacobianEpsilon = params.jacobianEpsilon;
 	if (errorTerm.values() < errorTerm.inputs() || errorTerm.m_observedPoints.empty())
 	{
@@ -550,7 +553,7 @@ TargetMatchError optimiseTargetPose(const std::vector<CameraCalib> &calibs,
 		poseVec = errorTerm.encodePose(match.pose.cast<double>());
 
 	Eigen::VectorXd errors(errorTerm.m_observedPoints.size());
-	errorTerm.calculateSampleErrors(errorTerm.decodePose(poseVec), errors);
+	errorTerm.calculateSampleErrors(errorTerm.decodePose(poseVec), errors, true);
 	float prevError = errors.mean();
 
 	// Initialise optimisation algorithm
@@ -704,7 +707,11 @@ TargetMatchError optimiseTargetPose(const std::vector<CameraCalib> &calibs,
 			{
 				if (errorTerm.m_outlierMap[errorIndex])
 				{
-					float outError = errorTerm.calculateSampleError(match.pose, errorIndex);
+					// NOTE: Comparing weighted error terms, not actual (pixel-derived) errors!
+					// E.g. uncertain blobs may have lower error to not influence optimisation term as much
+					// Would need to recalculate maxAllowed using non-weighted error OR
+					// Use variance here instead of value factor
+					float outError = errorTerm.calculateSampleError(match.pose, errorIndex, true);
 					if (outError > maxAllowed)
 					{
 						LOGC(LTrace, "            Camera %u Marker %d - Point %d, outlier with error %.4fpx!", calib.id, pointsMatch[i].first, pointsMatch[i].second, outError*PixelFactor);
@@ -732,15 +739,29 @@ TargetMatchError optimiseTargetPose(const std::vector<CameraCalib> &calibs,
 	}
 	assert(match.error.samples >= 0);
 
+	if (returnUnweightedErrors)
+	{ // Now recalculate as unweighted error for output
+		errorTerm.calculateSampleErrors(errorTerm.decodePose(poseVec), errors, false);
+		match.error.samples = errorTerm.m_observedPoints.size();
+		match.error.mean = errors.sum() / match.error.samples;
+		match.error.stdDev = std::sqrt((errors.array() - match.error.mean).square().sum() / match.error.samples);
+		match.error.max = errors.maxCoeff();
+	}
 	return match.error;
 }
 
 template TargetMatchError optimiseTargetPose<true, true>(const std::vector<CameraCalib> &calibs,
-	const std::vector<std::vector<Eigen::Vector2f> const *> points2D, TargetMatch2D &match, const TargetCalibration3D &calib,
-	Eigen::Isometry3f prediction, const TargetOptimisationParameters &params, std::optional<const NumericCovarianceParameters> cov);
+	const std::vector<std::vector<Eigen::Vector2f> const *> points2D,
+	const std::vector<std::vector<BlobProperty> const *> properties,
+	TargetMatch2D &match, const TargetCalibration3D &calib, Eigen::Isometry3f prediction,
+	const TargetOptimisationParameters &params, bool returnUnweightedErrors,
+	std::optional<const NumericCovarianceParameters> cov);
 template TargetMatchError optimiseTargetPose<false, true>(const std::vector<CameraCalib> &calibs,
-	const std::vector<std::vector<Eigen::Vector2f> const *> points2D, TargetMatch2D &match, const TargetCalibration3D &calib,
-	Eigen::Isometry3f prediction, const TargetOptimisationParameters &params, std::optional<const NumericCovarianceParameters> cov);
+	const std::vector<std::vector<Eigen::Vector2f> const *> points2D,
+	const std::vector<std::vector<BlobProperty> const *> properties,
+	TargetMatch2D &match, const TargetCalibration3D &calib, Eigen::Isometry3f prediction,
+	const TargetOptimisationParameters &params, bool returnUnweightedErrors,
+	std::optional<const NumericCovarianceParameters> cov);
 
 /**
  * Evaluate the given target match and update its pose error
@@ -753,7 +774,7 @@ TargetMatchError evaluateTargetPose(const std::vector<CameraCalib> &calibs,
 	if (errorTerm.m_observedPoints.size() == 0)
 		return match.error = { 0, 0, 0, 0 };
 	Eigen::VectorXf errors(errorTerm.m_observedPoints.size());
-	errorTerm.calculateSampleErrors(match.pose, errors);
+	errorTerm.calculateSampleErrors(match.pose, errors, false);
 	match.error.samples = errorTerm.m_observedPoints.size();
 	match.error.mean = errors.sum() / match.error.samples;
 	match.error.stdDev = std::sqrt((errors.array() - match.error.mean).square().sum() / match.error.samples);
@@ -773,7 +794,7 @@ TargetMatchError evaluateTargetPoseCovariance(const std::vector<CameraCalib> &ca
 	if (errorTerm.m_observedPoints.size() == 0)
 		return { 0, 0, 0, 0 };
 	Eigen::VectorXf errors(errorTerm.m_observedPoints.size());
-	errorTerm.calculateSampleErrors(match.pose, errors);
+	errorTerm.calculateSampleErrors(match.pose, errors, false);
 	match.error.samples = errorTerm.m_observedPoints.size();
 	match.error.mean = errors.sum() / match.error.samples;
 	match.error.stdDev = std::sqrt((errors.array() - match.error.mean).square().sum() / match.error.samples);
@@ -927,7 +948,7 @@ void trackTarget2D(const TargetTrackingParameters &params, const TargetCalibrati
 			LOGC(LDebug, "        Cannot optimise pose without any points!\n");
 			return {};
 		}
-		auto errors = optimiseTargetPose<true>(calibs, points2D, targetMatch2D, target, prediction, params.opt);
+		auto errors = optimiseTargetPose<true>(calibs, points2D, properties, targetMatch2D, target, prediction, params.opt, false);
 		if (errors.samples > 0)
 		{
 			reprojectTargetMarkers(expand? params.expandMarkerViewAngle : std::min(params.expandMarkerViewAngle, 0.0f));
@@ -1208,7 +1229,7 @@ void trackTarget2D(const TargetTrackingParameters &params, const TargetCalibrati
 
 	if (targetMatch2D.count() > 0 && (params.alwaysFinalOpt || newMatches))
 	{ // Final optimisation
-		auto errors = optimiseTargetPose<true>(calibs, points2D, targetMatch2D, target, prediction, params.opt, params.filter.pose.cov);
+		optimiseTargetPose<true>(calibs, points2D, properties, targetMatch2D, target, prediction, params.opt, true, params.filter.pose.cov);
 	}
 	else if (targetMatch2D.count() > 0)
 	{ // Update covariance and evaluate as unweighted pixel error (both done in optimiseTargetPose above but not in intermediates)

@@ -294,7 +294,7 @@ void UpdateTrackingPipeline(PipelineState &pipeline, std::vector<CameraPipeline*
  */
 void ProcessFrame(PipelineState &pipeline, std::shared_ptr<FrameRecord> newFrame);
 
-void PreprocessCameraData(const CameraCalib &calib, CameraFrameRecord &record);
+void PreprocessCameraData(const CameraCalib &calib, CameraFrameRecord &record, const PreprocessingParameters &params);
 
 /**
  * Updates status of e.g. calibration background tasks in the absence of new frames

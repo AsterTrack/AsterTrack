@@ -36,22 +36,24 @@ struct PointSequence
 	// Observations
 	std::vector<Eigen::Vector2f> points;
 	std::vector<Eigen::Vector2f> rawPoints;
+	std::vector<float> values;
 	// Inactive Sequence Observations
 	std::size_t inactiveLength = 0;
 	// TODO: Add standard deviation? See StatValue for running M2/stdDev calculations
 
 	int lastGTMarker = -1; // For debugging only
 
-	PointSequence() {};
-	PointSequence(FrameNum StartFrame, Eigen::Vector2f point2D, Eigen::Vector2f raw2D, float radius)
-		: startFrame(StartFrame), avgPos(point2D), points({ point2D }), rawPoints({ raw2D }), marker(-1), radius(radius) {};
+	PointSequence() {}
+	inline PointSequence(FrameNum StartFrame, Eigen::Vector2f point2D, Eigen::Vector2f raw2D, float value, float radius);
 
+	inline void add(Eigen::Vector2f point2D, Eigen::Vector2f raw2D, float value);
 	inline bool isInactive() const { return inactiveLength > 0; }
 	inline std::size_t length() const { return inactiveLength > 0? inactiveLength : points.size(); }
 	inline FrameNum lastFrame() const { return startFrame + length() - 1; }
 	inline FrameNum endFrame() const { return startFrame + length(); }
 	inline Eigen::Vector2f getPoint(int p) const { return inactiveLength > 0? avgPos : points[p]; }
 	inline Eigen::Vector2f getRaw(int p) const { return inactiveLength > 0? avgPos : rawPoints[p]; }
+	inline float getValue(int p) const { return inactiveLength > 0? 1.0 : values[p]; }
 };
 
 /**

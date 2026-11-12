@@ -31,6 +31,46 @@ void InterfaceState::UpdatePipelineParameters(InterfaceWindow &window)
 
 	const static TrackingParameters defaultParams = {};
 
+	if (BeginCollapsingRegion("Blob Preprocessing"))
+	{
+		auto &params = state.pipeline.params.pre;
+		const auto &standard = defaultParams.pre;
+		bool modified = false;
+
+		BeginSection("Blob Evaluation");
+		modified |= ScalarProperty<float>("Circularity Power", "x", &params.circularityPower, &standard.circularityPower, 0, 10, 0.1f);
+		modified |= ScalarProperty<float>("Uncertain Resegmentation Factor", "x", &params.uncertainResegFactor, &standard.uncertainResegFactor, 0, 1, 0.1f);
+		EndSection();
+
+		if (modified)
+		{
+			frameRelevantParametersDirty = true;
+			if (state.mode == MODE_Replay || state.mode == MODE_Simulation)
+			{ // In replay/simulation
+				auto &debugVis = visState.targetMatching.debug;
+				if (state.sideline.advance.mode == 0 && debugVis.frameNum >= 0 && debugVis.frameNum == pipeline.frameNum)
+				{ // Debugging tracking, automatically track frame again
+					{ // Run preprocessing again to reevaluate blobs
+						auto camera_lock = pipeline.cameras.contextualRLock();
+						auto frames = pipeline.record.frames.getView();
+						auto frame = frames[pipeline.frameNum];
+						for (int c = 0; c < frame->cameras.size(); c++)
+						{
+							auto &cam = (*camera_lock)[c];
+							if (cam->disabled) continue;
+							auto &record = frame->cameras[cam->index];
+							if (!record.received) continue;
+							PreprocessCameraData(cam->calib, record, pipeline.params.pre);
+						}
+					}
+					debugVis.needsUpdate = true;
+				}
+			}
+		}
+
+		EndCollapsingRegion();
+	}
+
 	if (BeginCollapsingRegion("Clustering"))
 	{
 		auto &params = state.pipeline.params.cluster;

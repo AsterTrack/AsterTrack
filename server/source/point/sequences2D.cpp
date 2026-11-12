@@ -982,9 +982,12 @@ bool updateSequenceCaptures(const SequenceAquisitionParameters &params,
 		if (dropped > 0)
 		{
 			for (int i = 0; i < dropped; i++)
-			{ // TODO: Fill dropped frames better, or mark them (had outlier list before, too complicated so removed it again)
-				seq.points.push_back(seq.points.back() + (points2D[p]-seq.points.back()) * (i+1.0f)/(dropped+1.0f));
-				seq.rawPoints.push_back(seq.rawPoints.back() + (rawPoints2D[p]-seq.rawPoints.back()) * (i+1.0f)/(dropped+1.0f));
+			{
+				seq.add(
+					seq.points.back() + (points2D[p]-seq.points.back()) * (i+1.0f)/(dropped+1.0f),
+					seq.rawPoints.back() + (rawPoints2D[p]-seq.rawPoints.back()) * (i+1.0f)/(dropped+1.0f),
+					0.0f // Marked as outlier, will not be used in optimisation
+				);
 			}
 		}
 
@@ -995,10 +998,7 @@ bool updateSequenceCaptures(const SequenceAquisitionParameters &params,
 		else
 			LOGC(LTrace, "SEQN %d:%d:%.4" PRIu64 ":%.4d ACTIVE\n", cameraIndex, match.context.marker, seq.startFrame, (int)seq.length()); */
 
-		seq.points.push_back(points2D[p]);
-		seq.rawPoints.push_back(rawPoints2D[p]);
-		if (seq.inactiveLength > 0)
-			seq.inactiveLength = seq.points.size();
+		seq.add(points2D[p], rawPoints2D[p], properties[p].value);
 		if (seq.marker >= 0)
 			sequences.markers[seq.marker].lastFrame = curFrame;
 		int floatingLength = std::min<int>(params.sizeFloatingAverage, seq.length());
@@ -1046,6 +1046,7 @@ bool updateSequenceCaptures(const SequenceAquisitionParameters &params,
 			seq.avgPos = seq.avgPos;
 			seq.points.erase(seq.points.begin(), seq.points.begin()+lengthLeft);
 			seq.rawPoints.erase(seq.rawPoints.begin(), seq.rawPoints.begin()+lengthLeft);
+			seq.values.erase(seq.values.begin(), seq.values.begin()+lengthLeft);
 			seq.inactiveLength = inactiveSequence.inactiveLength;
 		}
 		else
@@ -1057,9 +1058,12 @@ bool updateSequenceCaptures(const SequenceAquisitionParameters &params,
 				seq.points.end()-inactiveSequence.inactiveLength, seq.points.end());
 			inactiveSequence.rawPoints.insert(inactiveSequence.rawPoints.begin(), 
 				seq.rawPoints.end()-inactiveSequence.inactiveLength, seq.rawPoints.end());
+			inactiveSequence.values.insert(inactiveSequence.values.begin(), 
+				seq.values.end()-inactiveSequence.inactiveLength, seq.values.end());
 			// Truncate remaining sequence
 			seq.points.resize(lengthLeft);
 			seq.rawPoints.resize(lengthLeft);
+			seq.values.resize(lengthLeft);
 			// Add new inactive sequence as temporary
 			temporaries.push_back(inactiveSequence);
 		}
@@ -1162,7 +1166,7 @@ bool updateSequenceCaptures(const SequenceAquisitionParameters &params,
 		if (encumberedPoint[i]) continue;
 		// Start a new temporary point sequence
 		LOGC(LTrace, "TEMP %d:%.4" PRIu64 ":%d BEGIN\n", cameraIndex, curFrame, (int)temporaries.size());
-		temporaries.emplace_back(curFrame, points2D[i], rawPoints2D[i], properties[i].size);
+		temporaries.emplace_back(curFrame, points2D[i], rawPoints2D[i], properties[i].value, properties[i].size);
 		if (!pt2GTMarker.empty())
 			temporaries.back().lastGTMarker = pt2GTMarker[i];
 	}
@@ -1353,6 +1357,7 @@ void checkSequenceHealth(const SequenceAquisitionParameters &params, CameraSyste
 				int newLength = seq.length()-removeLength;
 				seq.points.resize(newLength);
 				seq.rawPoints.resize(newLength);
+				seq.values.resize(newLength);
 
 				LOGC(LDarn, "    -> Split off last %d points, %d points remaining\n",
 					removeLength, (int)seq.length());

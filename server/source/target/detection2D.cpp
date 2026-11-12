@@ -131,9 +131,9 @@ TargetMatch2D probeTarget2D(std::stop_token stopToken, const TargetCalibration3D
 		}
 
 		if (targetMatch2D.error.samples >= params.probe.minObs)
-		{ // Initial optimisation
-			optimiseTargetPose<false>(calibs, points2D, targetMatch2D, target3D,
-				Eigen::Isometry3f::Identity(), params.opt);
+		{ // Initial optimisation, explicitly don't reevaluate as pixel errors to improve performance slightly
+			optimiseTargetPose<false>(calibs, points2D, properties, targetMatch2D, target3D,
+				Eigen::Isometry3f::Identity(), params.opt, false);
 		}
 
 		itResults[i] = { targetMatch2D.error.samples, targetMatch2D.error.mean };
@@ -189,7 +189,7 @@ TargetMatch2D probeTarget2D(std::stop_token stopToken, const TargetCalibration3D
 
 		TargetMatch2D targetMatch2D = std::move(itMatches[it]);
 		TargetMatchError prevErrors = evaluateTargetPose(calibs, points2D, targetMatch2D, target3D);
-		TargetMatchError newErrors = optimiseTargetPose<false>(calibs, points2D, targetMatch2D, target3D,
+		TargetMatchError newErrors = optimiseTargetPose<false>(calibs, points2D, properties, targetMatch2D, target3D,
 			Eigen::Isometry3f::Identity(), params.opt);
 		if (newErrors.samples > 0)
 		{
@@ -382,7 +382,7 @@ TargetMatch2D searchTarget2D(std::stop_token stopToken, const TargetCalibration3
 			continue;
 
 		// Optimise and remove outliers
-		TargetMatchError errors = optimiseTargetPose<false>(calibs, points2D, targetMatch2D, target3D, pose, params.opt, track.filter.pose.cov);
+		TargetMatchError errors = optimiseTargetPose<false>(calibs, points2D, properties, targetMatch2D, target3D, pose, params.opt, true, track.filter.pose.cov);
 		LOGC(LDebug, "        Optimised to %d points with error %fpx!",
 			errors.samples, errors.mean*PixelFactor);
 

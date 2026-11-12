@@ -48,7 +48,7 @@ void addTriangulatableObservations(ObsPointData &data, const std::vector<MarkerS
 			for (int p = 0; p < length; p++)
 			{
 				triFrames[start+p].frame = (uint32_t)(seq.startFrame + seqOffset + p);
-				triFrames[start+p].samples.push_back({ (uint16_t)c, seq.rawPoints[seqOffset+p] });
+				triFrames[start+p].samples.push_back({ (uint16_t)c, seq.getRaw(seqOffset+p), seq.getValue(seqOffset+p) });
 			}
 		});
 
@@ -110,6 +110,7 @@ void updateTargetObservations(ObsTarget &target, const std::vector<MarkerSequenc
 				sample.marker = m;
 				sample.camera = (uint16_t)c;
 				sample.point = cur.raw();
+				sample.value = cur.value();
 				target.frames[i].samples.push_back(sample);
 			}
 		}

@@ -57,6 +57,8 @@ struct TargetReprojectionError
 		int camera;
 		Vector3<Scalar> marker;
 		Vector2<Scalar> obs;
+		float value;
+		float variance;
 	};
 	std::vector<PointSample> m_observedPoints;
 	std::vector<bool> m_outlierMap;
@@ -127,7 +129,8 @@ struct TargetReprojectionError
 	}
 
 #ifdef TARGET_TRACKING_2D_H
-	void setData(const std::vector<std::vector<Eigen::Vector2f> const *> &points2D, const TargetMatch2D &match, const TargetCalibration3D &calib)
+	void setData(const std::vector<std::vector<Eigen::Vector2f> const *> &points2D,
+		const TargetMatch2D &match, const TargetCalibration3D &calib)
 	{
 		static_assert(Options&OptUndistorted);
 		m_observedPoints.clear();
@@ -139,8 +142,34 @@ struct TargetReprojectionError
 			for (auto &pts : match.points2D[index])
 				m_observedPoints.push_back({ index,
 					calib.markers[pts.first].pos.template cast<Scalar>(),
-					points2D[c]->at(pts.second).template cast<Scalar>() // Already undistorted
+					points2D[c]->at(pts.second).template cast<Scalar>(), // Already undistorted
+					1.0f, 0.0f, // For unweighted uses only
 				});
+		}
+		setStartingPose(match.pose.template cast<Scalar>());
+	}
+
+	void setData(const std::vector<std::vector<Eigen::Vector2f> const *> &points2D,
+		const std::vector<std::vector<BlobProperty> const *> &properties,
+		const TargetMatch2D &match, const TargetCalibration3D &calib)
+	{
+		static_assert(Options&OptUndistorted);
+		m_observedPoints.clear();
+		m_observedPoints.reserve(match.error.samples);
+		for (int c = 0; c < m_cams.size(); c++)
+		{ // Only regard cameras for which we got the calibration
+			int index = m_cams[c];
+			// Though points2D should be empty anyways if we didn't get a calibration
+			for (auto &pts : match.points2D[index])
+			{
+				auto &prop = properties[c]->at(pts.second);
+				m_observedPoints.push_back({ index,
+					calib.markers[pts.first].pos.template cast<Scalar>(),
+					points2D[c]->at(pts.second).template cast<Scalar>(), // Already undistorted
+					prop.value, // Relative weight for optimisation
+					prop.size * (1-prop.circularity), // Additional variance for kalman filter
+				});
+			}
 		}
 		setStartingPose(match.pose.template cast<Scalar>());
 	}
@@ -159,7 +188,9 @@ struct TargetReprojectionError
 			int m = target.markerMap.at(sample.marker);
 			m_observedPoints.push_back({ sample.camera,
 				points3D[m].template cast<Scalar>(),
-				sample.point.template cast<Scalar>()  // Not yet undistorted
+				sample.point.template cast<Scalar>(),  // Not yet undistorted
+				sample.value, // Relative weight for optimisation
+				0.0f, // Variance not used in optimisation
 			});
 		}
 		setStartingPose(frame.pose.template cast<Scalar>());
@@ -171,7 +202,7 @@ struct TargetReprojectionError
 	 */
 
 	template<typename DiffScalar = Scalar>
-	DiffScalar calculateSampleError(const Isometry3<DiffScalar> &pose, int p) const
+	inline DiffScalar calculateSampleError(const Isometry3<DiffScalar> &pose, int p, bool weighted) const
 	{
 		auto &pt = m_observedPoints[p];
 		Vector3<DiffScalar> tgtPt = pt.marker.template cast<DiffScalar>();
@@ -179,13 +210,13 @@ struct TargetReprojectionError
 		Vector2<DiffScalar> measurement = pt.obs.template cast<DiffScalar>();
 		if constexpr (!(Options&OptUndistorted))
 			measurement = undistortPoint(m_calibs[pt.camera], measurement);
-		return (proj - measurement).norm() * m_calibs[pt.camera].resFactor;
+		return (proj - measurement).norm() * m_calibs[pt.camera].resFactor * (weighted? pt.value : 1.0);
 		// TODO: Switch to squaredNorm to save on many sqrts in tracking
 		// Previous attempts resulted in optimisation that couldn't optimise (did not abort early, just no progress)
 	}
 
 	template<typename DiffScalar = Scalar>
-	void calculateSampleErrors(const Isometry3<DiffScalar> &pose, VectorX<DiffScalar> &errors) const
+	inline void calculateSampleErrors(const Isometry3<DiffScalar> &pose, VectorX<DiffScalar> &errors, bool weighted) const
 	{
 		assert(errors.size() >= m_observedPoints.size());
 		for (int p = 0; p < m_observedPoints.size(); p++)
@@ -193,7 +224,7 @@ struct TargetReprojectionError
 			if ((Options&OptOutliers) && m_outlierMap.at(p))
 				errors(p) = 0;
 			else
-			 	errors(p) = calculateSampleError(pose, p);
+			 	errors(p) = calculateSampleError(pose, p, weighted);
 		}
 	}
 
@@ -202,7 +233,7 @@ struct TargetReprojectionError
 	{
 		Isometry3<DiffScalar> pose = decodePose<DiffScalar>(poseVec);
 
-		calculateSampleErrors(pose, errors);
+		calculateSampleErrors(pose, errors, true);
 
 		if constexpr (Options&OptReferencePose)
 		{
@@ -264,7 +295,7 @@ struct TargetReprojectionError
 			VectorX<DiffScalar> errors(m_observedPoints.size());
 			SampleErrorFunctor<DiffScalar, 6>([&](const Eigen::Vector<DiffScalar,6> &poseVec)
 			{
-				calculateSampleErrors<DiffScalar>(decodePose(poseVec), errors);
+				calculateSampleErrors<DiffScalar>(decodePose(poseVec), errors, false);
 				return params.sumObsError? errors.sum() : errors.mean();
 			}, poseVec, hessianSamples);
 
@@ -278,7 +309,7 @@ struct TargetReprojectionError
 			VectorX<DiffScalar> errors(m_observedPoints.size());
 			NumericDiffHessian<DiffScalar, NumericDiffCentral>([&](const Eigen::Vector<DiffScalar,6> &poseVec)
 			{
-				calculateSampleErrors<DiffScalar>(decodePose(poseVec), errors);
+				calculateSampleErrors<DiffScalar>(decodePose(poseVec), errors, false);
 				return params.sumObsError? errors.sum() : errors.mean();
 			}, poseVec, hessian, epsHess, epsJac);
 		}
@@ -289,7 +320,7 @@ struct TargetReprojectionError
 			MatrixX<DiffScalar> jacobian(m_observedPoints.size(), 6);
 			NumericDiffJacobian<DiffScalar, NumericDiffCentral>([&](const Eigen::Vector<DiffScalar,6> &poseVec, VectorX<DiffScalar> &errors)
 			{
-				calculateSampleErrors<DiffScalar>(decodePose(poseVec), errors);
+				calculateSampleErrors<DiffScalar>(decodePose(poseVec), errors, false);
 			}, poseVec, jacobian, epsJac);
 			hessian = jacobian.transpose() * jacobian;
 		}
@@ -302,7 +333,7 @@ struct TargetReprojectionError
 	 */
 
 	template<typename DiffScalar = Scalar>
-	void calculatePointErrors(const Isometry3<DiffScalar> &pose, VectorX<DiffScalar> &errors) const
+	inline void calculatePointErrors(const Isometry3<DiffScalar> &pose, VectorX<DiffScalar> &errors) const
 	{
 		assert(errors.size() == m_observedPoints.size()*2);
 		for (int p = 0; p < m_observedPoints.size(); p++)
@@ -318,7 +349,7 @@ struct TargetReprojectionError
 	}
 
 	template<typename DiffScalar = Scalar>
-	void calculatePointProjections(const Isometry3<DiffScalar> &pose, VectorX<DiffScalar> &projections) const
+	inline void calculatePointProjections(const Isometry3<DiffScalar> &pose, VectorX<DiffScalar> &projections) const
 	{
 		assert(projections.size() == m_observedPoints.size()*2);
 		for (int p = 0; p < m_observedPoints.size(); p++)
@@ -331,7 +362,7 @@ struct TargetReprojectionError
 	}
 
 	template<typename DiffScalar = Scalar>
-	void getPointMeasurements(VectorX<DiffScalar> &measurements) const
+	inline void getPointMeasurements(VectorX<DiffScalar> &measurements) const
 	{
 		assert(measurements.size() == m_observedPoints.size()*2);
 		for (int p = 0; p < m_observedPoints.size(); p++)

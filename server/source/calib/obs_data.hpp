@@ -28,6 +28,7 @@ struct ObsPointSample
 {
 	uint16_t camera;
 	Eigen::Vector2f point;
+	float value;
 };
 struct ObsPoint
 {
@@ -48,6 +49,7 @@ struct ObsTargetSample
 	int32_t marker; // Negative (from -2) indicates tracked marker, positive a sequence2D marker
 	uint16_t camera;
 	Eigen::Vector2f point;
+	float value;
 };
 struct ObsTargetFrame
 {

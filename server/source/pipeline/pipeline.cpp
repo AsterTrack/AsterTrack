@@ -143,7 +143,7 @@ void ProcessFrame(PipelineState &pipeline, std::shared_ptr<FrameRecord> frame)
 				continue;
 			if (cam->calib.invalid())
 				fullyCalibrated = false;
-			PreprocessCameraData(cam->calib, record);
+			PreprocessCameraData(cam->calib, record, pipeline.params.pre);
 			cameras.push_back(cam.get());
 		}
 	}
@@ -203,7 +203,7 @@ void ProcessFrame(PipelineState &pipeline, std::shared_ptr<FrameRecord> frame)
 	pipeline.frameNum = frame->num;
 }
 
-void PreprocessCameraData(const CameraCalib &calib, CameraFrameRecord &record)
+void PreprocessCameraData(const CameraCalib &calib, CameraFrameRecord &record, const PreprocessingParameters &params)
 {
 	record.points2D.clear();
 	record.points2D.reserve(record.rawPoints2D.size());
@@ -218,7 +218,7 @@ void PreprocessCameraData(const CameraCalib &calib, CameraFrameRecord &record)
 	}
 	for (auto &properties : record.properties)
 	{ // Evaluate reliability of blobs based on metrics
-		evaluateBlobProperties(properties);
+		evaluateBlobProperties(properties, params);
 	}
 }
 

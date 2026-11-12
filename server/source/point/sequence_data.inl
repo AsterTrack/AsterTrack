@@ -91,6 +91,20 @@ static OverlapRange determineOverlap(const PointSequence &sequenceA, const Point
 
 /* Inline Function Definitions */
 
+inline PointSequence::PointSequence(FrameNum StartFrame, Eigen::Vector2f point2D, Eigen::Vector2f raw2D, float value, float radius)
+	: startFrame(StartFrame), marker(-1), radius(radius), avgPos(point2D)
+{
+	add(point2D, raw2D, value);
+}
+
+inline void PointSequence::add(Eigen::Vector2f point2D, Eigen::Vector2f raw2D, float value)
+{ // NOTE: Does not update radius, done externally
+	points.push_back(point2D);
+	rawPoints.push_back(raw2D);
+	values.push_back(value);
+	if (inactiveLength > 0)
+		inactiveLength = points.size();
+}
 
 /**
  * Get the total number of recorded observations for the marker by this camera
@@ -215,6 +229,7 @@ public:
 	using value_type = const Eigen::Vector2f;
 	const value_type operator*() const { return base->sequences[seq].getPoint(index); }
 	const value_type raw() const { return base->sequences[seq].getRaw(index); }
+	const float value() const { return base->sequences[seq].getValue(index); }
 
 	FrameNum frame() const { return base->sequences.size() <= seq? (base->sequences.empty()? -1 : base->sequences.back().endFrame()) : (base->sequences[seq].startFrame + index); }
 	// Access continuous ranges

@@ -56,7 +56,9 @@ static const char* ClusterMetricsLabel[METRICS_MAX+1] =
 	"Unknown"
 };
 
+// Forward-declared opaque structs
 struct BlobProperty;
+struct PreprocessingParameters;
 
 void correctBlobProperties(BlobProperty &blob, const CameraMode &mode);
-void evaluateBlobProperties(BlobProperty &blob);
+void evaluateBlobProperties(BlobProperty &blob, const PreprocessingParameters &params);

@@ -148,8 +148,11 @@ void matchTargetPointsRecover(
  */
 template<bool REFERENCE = true, bool OUTLIER = true>
 TargetMatchError optimiseTargetPose(const std::vector<CameraCalib> &calibs,
-	const std::vector<std::vector<Eigen::Vector2f> const *> points2D, TargetMatch2D &match, const TargetCalibration3D &calib,
-	Eigen::Isometry3f prediction, const TargetOptimisationParameters &params, std::optional<const NumericCovarianceParameters> cov = std::nullopt);
+	const std::vector<std::vector<Eigen::Vector2f> const *> points2D,
+	const std::vector<std::vector<BlobProperty> const *> properties,
+	TargetMatch2D &match, const TargetCalibration3D &calib, Eigen::Isometry3f prediction,
+	const TargetOptimisationParameters &params, bool returnUnweightedErrors = true,
+	std::optional<const NumericCovarianceParameters> cov = std::nullopt);
 
 /**
  * Evaluate the given target match and update its pose error

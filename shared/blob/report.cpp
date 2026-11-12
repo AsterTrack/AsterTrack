@@ -52,7 +52,7 @@ void correctBlobProperties(BlobProperty &blob, const CameraMode &mode)
 	}
 }
 
-void evaluateBlobProperties(BlobProperty &blob)
+void evaluateBlobProperties(BlobProperty &blob, const PreprocessingParameters &params)
 {
 	switch (blob.method)
 	{
@@ -62,12 +62,12 @@ void evaluateBlobProperties(BlobProperty &blob)
 		case METRICS_RESEGMENTED_DENSE:
 		case METRICS_REFINED_EDGE_FIT:
 			// TODO: Account for size and method
-			blob.value = blob.circularity;
+			blob.value = std::pow(blob.circularity, params.circularityPower);
 			break;
 
 		case METRICS_RESEGMENTED_UNCERTAIN:
 			// Uncertain, suppress use
-			blob.value = blob.circularity * 0.1f;
+			blob.value = std::pow(blob.circularity, params.circularityPower) * params.uncertainResegFactor;
 			break;
 
 		case METRICS_NONE:
@@ -77,7 +77,7 @@ void evaluateBlobProperties(BlobProperty &blob)
 			 	blob.value = 0;
 		case METRICS_UNUSED:
 			// Not currently valid or handled
-			blob.value = blob.circularity;
+			blob.value = std::pow(blob.circularity, params.circularityPower);
 			break;
 	}
 }

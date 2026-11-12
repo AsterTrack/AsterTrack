@@ -466,7 +466,7 @@ void InterfaceState::UpdatePipeline(InterfaceWindow &window)
 				{
 					auto calibs = pipeline.getCalibs();
 					calibs.resize(cameraCount);
-					debugVis.editedMatch2D.error = optimiseTargetPose<true>(calibs, points2D, 
+					debugVis.editedMatch2D.error = optimiseTargetPose<true>(calibs, points2D, properties,
 						debugVis.editedMatch2D, *debugVis.calib, trackRecord->ext->predicted, pipeline.params.track.opt);
 				}
 				ImGui::SameLine();

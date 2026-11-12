@@ -156,8 +156,15 @@ struct VirtualTrackingParameters
 	} calibration = {};
 };
 
+struct PreprocessingParameters
+{
+	float circularityPower = 1.0f;
+	float uncertainResegFactor = 0.1f;
+};
+
 struct TrackingParameters
 {
+	PreprocessingParameters pre = {};
 	TriangulationParameters tri = {};
 	ClusteringParameters cluster = {};
 	TargetDetectionParameters detect = {};

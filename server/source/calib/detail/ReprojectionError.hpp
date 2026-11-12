@@ -138,7 +138,7 @@ struct ReprojectionError
 	void calculateError(const std::vector<CameraCalib_t<Scalar>> &cameras, VectorX<Scalar> &errors) const
 	{
 		// Calculate point errors
-		calculatePointErrors<Scalar>(cameras, errors.segment(0, m_pointSamples));
+		calculatePointErrors<Scalar>(cameras, errors.segment(0, m_pointSamples), false);
 
 		int tgtIndex = 0;
 		for (auto &target : m_data->targets)
@@ -157,7 +157,7 @@ struct ReprojectionError
 
 			// Calculate target errors
 			int errorStart = m_errorTarget[tgtIndex], errorLen = m_errorTarget[tgtIndex+1]-errorStart;
-			calculateTargetErrors<Scalar>(cameras, target, targetParams, errors.segment(errorStart, errorLen));
+			calculateTargetErrors<Scalar>(cameras, target, targetParams, errors.segment(errorStart, errorLen), false);
 
 			tgtIndex++;
 		}
@@ -186,7 +186,7 @@ struct ReprojectionError
 		readCameraParameters<DiffScalar>(cameras, m_options, calibParams);
 
 		// Calculate point errors
-		calculatePointErrors<DiffScalar>(cameras, errors.segment(0, m_pointSamples));
+		calculatePointErrors<DiffScalar>(cameras, errors.segment(0, m_pointSamples), true);
 
 		// Prepare target parameters and calculate errors
 		int tgtIndex = 0;
@@ -223,7 +223,7 @@ struct ReprojectionError
 				readTargetParams<DiffScalar>(targetParams, target, calibParams.segment(paramStart, paramLen));
 
 				// Calculate target errors over all frames
-				calculateTargetErrors<DiffScalar>(cameras, target, targetParams, errors.segment(errorStart, errorLen));
+				calculateTargetErrors<DiffScalar>(cameras, target, targetParams, errors.segment(errorStart, errorLen), true);
 			}
 
 			tgtIndex++;
@@ -285,7 +285,7 @@ struct ReprojectionError
 
 	
 			VectorX<ActiveScalar> pointErrors(m_pointObsCount);
-			calculatePointErrors<ActiveScalar>(cameras, pointErrors);
+			calculatePointErrors<ActiveScalar>(cameras, pointErrors, true);
 
 			for (int i = 0; i < m_pointObsCount; i++)
 				jacobian.block(i, 0, 1, m_paramCameras) = pointErrors[i].derivatives();
@@ -308,7 +308,7 @@ struct ReprojectionError
 
 			// Calculate target errors over all frames
 			VectorX<ActiveScalar> targetErrors(length);
-			calculateTargetErrors<DiffScalar>(cameras, target, targetParams, targetErrors);
+			calculateTargetErrors<DiffScalar>(cameras, target, targetParams, targetErrors, true);
 
 			// Update jacobians
 			for (int i = 0; i < m_pointObsCount; i++)
@@ -343,12 +343,12 @@ struct ReprojectionError
 			{
 				auto camerasCpy = cameras;
 				readCameraParameters<Scalar>(camerasCpy, m_options, params);
-				calculatePointErrors<Scalar>(camerasCpy, errors);
+				calculatePointErrors<Scalar>(camerasCpy, errors, true);
 			}
 			else
 			{
 				readCameraParameters<Scalar>(cameras, m_options, params);
-				calculatePointErrors<Scalar>(cameras, errors);
+				calculatePointErrors<Scalar>(cameras, errors, true);
 			}
 		}, calibParams.head(m_paramCameras), jacobian.block(0, 0, m_pointSamples, m_paramCameras));
 
@@ -371,7 +371,7 @@ struct ReprojectionError
 			int tgtIndex = 0, errorIndex = 0;
 			for (auto &target : m_data->targets)
 			{
-				calculateTargetErrors<Scalar>(cameras, target, targetParams[tgtIndex], errors.segment(errorIndex, target.totalSamples));
+				calculateTargetErrors<Scalar>(cameras, target, targetParams[tgtIndex], errors.segment(errorIndex, target.totalSamples), true);
 				errorIndex += target.totalSamples;
 				tgtIndex++;
 			}
@@ -432,7 +432,7 @@ struct ReprojectionError
 					{
 						TargetParams<Scalar> tgtParam = targetParams[tgtIndex];
 						readTargetStructure<Scalar>(tgtParam.structure, target, params);
-						calculateTargetErrors<Scalar>(cameras, target, tgtParam, errors);
+						calculateTargetErrors<Scalar>(cameras, target, tgtParam, errors, true);
 					}, calibParams.segment(paramStart, paramLen), jacobian.block(errorStart, paramStart, errorLen, paramLen));
 
 					tgtIndex++;
@@ -466,7 +466,7 @@ struct ReprojectionError
 							int errorStart = errorIndex+tgtFrameIndices[f].second, errorLen = target.frames[frameIndex].samples.size(), paramStart = paramIndex+f*6;
 							NumericDiffJacobian<Scalar>([&](const VectorX<Scalar> &params, VectorX<Scalar> &errors)
 							{
-								calculateTargetObsErrors<Scalar>(cameras, target, tgtParam.structure, frameIndex, DecodeAAPose<Scalar>(params), errors);
+								calculateTargetObsErrors<Scalar>(cameras, target, tgtParam.structure, frameIndex, DecodeAAPose<Scalar>(params), errors, true);
 							}, calibParams.segment(paramStart, 6), jacobian.block(errorStart, paramStart, errorLen, 6));
 						}
 						errorIndex += target.totalSamples;
@@ -479,7 +479,7 @@ struct ReprojectionError
 							int errorLen = target.frames[f].samples.size();
 							NumericDiffJacobian<Scalar>([&](const Eigen::Vector<Scalar, 6> &params, VectorX<Scalar> &errors)
 							{
-								calculateTargetObsErrors<Scalar>(cameras, target, tgtParam.structure, f, DecodeAAPose<Scalar>(params), errors);
+								calculateTargetObsErrors<Scalar>(cameras, target, tgtParam.structure, f, DecodeAAPose<Scalar>(params), errors, true);
 							}, calibParams.segment(paramIndex, 6), jacobian.block(errorIndex, paramIndex, errorLen, 6));
 							errorIndex += errorLen;
 							paramIndex += 6;
@@ -558,7 +558,7 @@ struct ReprojectionError
 	 * Calculate reprojection errors for each 2D observaction given the current new parameters for camera and target motion
 	 */
 	template<typename ErrorScalar = Scalar>
-	void calculatePointErrors(const std::vector<CameraCalib_t<ErrorScalar>> &cameras, Eigen::Ref<VectorX<ErrorScalar>> errors) const
+	void calculatePointErrors(const std::vector<CameraCalib_t<ErrorScalar>> &cameras, Eigen::Ref<VectorX<ErrorScalar>> errors, bool weighted) const
 	{
 		// Setup interfacing structures for triangulating points
 		std::vector<std::vector<Vector2<ErrorScalar>>> blobContainer(cameras.size());
@@ -590,7 +590,6 @@ struct ReprojectionError
 				triPoint.samples.emplace_back(c, 0);
 			}
 			// Calculate optimal triangulation
-			//Vector3<ErrorScalar> tri = refineTriangulation<ErrorScalar, ErrorScalar, ErrorScalar>(points2D, cameras, triPoint);
 			Vector3<ErrorScalar> tri = refineTriangulationIterative<ErrorScalar, ErrorScalar, ErrorScalar>(points2D, cameras, triPoint);
 			
 			// Reproject triangulation to calculate reprojection error
@@ -598,7 +597,7 @@ struct ReprojectionError
 			{
 				int c = sample.camera;
 				Vector2<ErrorScalar> point = projectPoint2D(cameras[c].camera, tri);
-				errors(errorIndex++) = (blobContainer[c][0] - point).norm() * cameras[c].resFactor;
+				errors(errorIndex++) = (blobContainer[c][0] - point).norm() * cameras[c].resFactor * (weighted? sample.value : 1.0);
 			}
 		}
 
@@ -666,7 +665,7 @@ struct ReprojectionError
 	template<typename ErrorScalar = Scalar>
 	inline void calculateTargetObsErrors(const std::vector<CameraCalib_t<ErrorScalar>> &cameras, const ObsTarget &tgt, 
 		const TargetStructure<ErrorScalar> &tgtStruct, int frameIndex, const Isometry3<ErrorScalar> &motion,
-		Eigen::Ref<VectorX<ErrorScalar>> errors) const
+		Eigen::Ref<VectorX<ErrorScalar>> errors, bool weighted) const
 	{
 
 		int errorIndex = 0;
@@ -678,13 +677,13 @@ struct ReprojectionError
 			Vector2<ErrorScalar> measurement = sample.point.template cast<ErrorScalar>();
 			Vector2<ErrorScalar> proj = projectPoint2D(cameras[sample.camera].camera, motion * marker);
 			Vector2<ErrorScalar> point = undistortPoint(cameras[sample.camera], measurement);
-			errors(errorIndex++) = (point - proj).norm() * cameras[sample.camera].resFactor;
+			errors(errorIndex++) = (point - proj).norm() * cameras[sample.camera].resFactor * (weighted? sample.value : 1.0);
 		}
 	}
 
 	template<typename ErrorScalar = Scalar>
 	inline void calculateTargetErrors(const std::vector<CameraCalib_t<ErrorScalar>> &cameras, const ObsTarget &target, 
-		const TargetParams<ErrorScalar> &tgtParams, Eigen::Ref<VectorX<ErrorScalar>> errors) const
+		const TargetParams<ErrorScalar> &tgtParams, Eigen::Ref<VectorX<ErrorScalar>> errors, bool weighted) const
 	{
 		assert(errors.size() == target.totalSamples);
 		assert(tgtParams.motion.size() == target.frames.size());
@@ -705,7 +704,7 @@ struct ReprojectionError
 				Vector2<ErrorScalar> measurement = sample.point.template cast<ErrorScalar>();
 				Vector2<ErrorScalar> proj = projectPoint2D(cameras[sample.camera].camera, tgtParams.motion[f] * marker);
 				Vector2<ErrorScalar> point = undistortPoint(cameras[sample.camera], measurement);
-				errors(errorIndex++) = (point - proj).norm() * cameras[sample.camera].resFactor;
+				errors(errorIndex++) = (point - proj).norm() * cameras[sample.camera].resFactor * (weighted? sample.value : 1.0);
 			}
 		}
 		assert(errorIndex == errors.size());

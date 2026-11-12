@@ -414,7 +414,12 @@ class TargetMatchMeasurement :
 	MeasurementSquareMatrix const &getCovariance(State const &)
 	{
 		m_covariance = MeasurementSquareMatrix::Identity(size(), size());
-		m_covariance.diagonal().setConstant(m_variance);
+		if (m_sample < 0)
+		{
+			for (int p = 0; p < m_targetError.m_observedPoints.size(); p++)
+				m_covariance.diagonal().template segment<2>(p*2).setConstant(m_targetError.m_observedPoints[p].variance + m_variance);
+		}
+		else m_covariance.diagonal().setConstant(m_targetError.m_observedPoints[m_sample].variance + m_variance);
 		return m_covariance;
 	}
 

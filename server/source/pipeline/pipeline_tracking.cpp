@@ -944,7 +944,7 @@ void UpdateTrackingPipeline(PipelineState &pipeline, std::vector<CameraPipeline*
 
 		// Refine triangulation
 		for (auto &tri : track.triangulations3D)
-			refineTriangulationIterative<float>(points2D, calibs, tri, params.refineIterations);
+			refineTriangulationIterative<float>(points2D, properties, calibs, tri, params.refineIterations);
 
 		tri3 = pclock::now();
 	}

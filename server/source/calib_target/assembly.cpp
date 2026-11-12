@@ -30,7 +30,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <numeric>
 #include <random>
 
-void PreprocessCameraData(const CameraCalib &calib, CameraFrameRecord &record); // pipeline.hpp
+void PreprocessCameraData(const CameraCalib &calib, CameraFrameRecord &record, const PreprocessingParameters &params); // pipeline.hpp
 
 /**
  * Calibration of target structure
@@ -829,7 +829,9 @@ static TargetMatch2D tryTrackFrame(const std::vector<CameraCalib> &calibs, const
 	for (int c = 0; c < frameRecord->cameras.size(); c++)
 	{
 		if (frameRecord->cameras[c].points2D.size() != frameRecord->cameras[c].rawPoints2D.size())
-			PreprocessCameraData(calibs[c], frameRecord->cameras[c]);
+		{ // Should already be preprocessed, unless loaded in a replay without playing back first
+			PreprocessCameraData(calibs[c], frameRecord->cameras[c], {});
+		}
 		points2D[c] = &frameRecord->cameras[c].points2D;
 		properties[c] = &frameRecord->cameras[c].properties;
 	}
@@ -872,6 +874,7 @@ void expandFrameObservations(const std::vector<CameraCalib> &calibs, const Block
 				sample.marker = -match.first-2;
 				sample.camera = (uint16_t)c;
 				sample.point = frame.cameras[c].rawPoints2D[match.second];
+				sample.value = frame.cameras[c].properties[match.second].value;
 				newFrame.samples.push_back(sample);
 			}
 		}

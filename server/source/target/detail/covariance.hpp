@@ -295,9 +295,9 @@ static Eigen::Matrix<Scalar,DIM,DIM> covarianceFromHessian(const NumericCovarian
 		ev.array() = -ev.minCoeff() + params.minHessian;
 	else if (params.hessianConditioning == 3)
 	{
+		ev = ev.cwiseMin(params.maxHessian);
 		if (ev.minCoeff() < params.minHessian)
 			ev.array() = -ev.minCoeff() + params.minHessian;
-		ev = ev.cwiseMin(params.maxHessian);
 	}
 	// Calculate inverse of hessian (via inverse of conditioned eigenvalues)
 	Eigen::Matrix<Scalar,6,6> covariance = evd.eigenvectors() * ev.cwiseInverse().asDiagonal() * evd.eigenvectors().transpose();

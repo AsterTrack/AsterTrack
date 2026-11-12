@@ -1030,12 +1030,12 @@ void trackTarget2D(const TargetTrackingParameters &params, const TargetCalibrati
 		{
 			int camera = calibs[c].index;
 			auto &cameraMatches = targetMatch2D.points2D[camera];
-			if (cameraMatches.size() >= params.quality.cameraGoodObs || 
-				cameraMatches.size()/(float)closePoints2D[c].size() > params.quality.cameraGoodRatio)
+			if (cameraMatches.size() >= params.selectRecover.cameraGoodObs || 
+				cameraMatches.size()/(float)closePoints2D[c].size() > params.selectRecover.cameraGoodRatio)
 				camerasGood++;
 			int maxPossible = std::min(closePoints2D[c].size(), relevantProjected2D[c].size());
-			int minImprov = std::max<int>(params.quality.minImprovePoints, std::ceil(cameraMatches.size() * params.quality.minImproveFactor));
-			if (cameraMatches.size() < params.quality.cameraGoodObs && minImprov <= maxPossible)
+			int minImprov = std::max<int>(params.selectRecover.minImprovePoints, std::ceil(cameraMatches.size() * params.selectRecover.minImproveFactor));
+			if (cameraMatches.size() < params.selectRecover.cameraGoodObs && minImprov <= maxPossible)
 				improvableCameras++;
 		}
 		bool recover = improvableCameras > 0 && camerasGood < params.selectRecover.minCamerasGood;
@@ -1048,8 +1048,8 @@ void trackTarget2D(const TargetTrackingParameters &params, const TargetCalibrati
 		int camera = calibs[c].index;
 		auto &cameraMatches = targetMatch2D.points2D[camera];
 		int maxPossible = std::min(closePoints2D[c].size(), relevantProjected2D[c].size());
-		int minImprov = std::max<int>(params.quality.minImprovePoints, std::ceil(cameraMatches.size() * params.quality.minImproveFactor));
-		return cameraMatches.size() < params.quality.cameraGoodObs && minImprov <= maxPossible;
+		int minImprov = std::max<int>(params.selectRecover.minImprovePoints, std::ceil(cameraMatches.size() * params.selectRecover.minImproveFactor));
+		return cameraMatches.size() < params.selectRecover.cameraGoodObs && minImprov <= maxPossible;
 	};
 	auto continueRecoveringCameras = [&]()
 	{
@@ -1058,8 +1058,8 @@ void trackTarget2D(const TargetTrackingParameters &params, const TargetCalibrati
 		{
 			int camera = calibs[c].index;
 			auto &cameraMatches = targetMatch2D.points2D[camera];
-			if (cameraMatches.size() >= params.quality.cameraGoodObs || 
-				cameraMatches.size()/(float)closePoints2D[c].size() > params.quality.cameraGoodRatio)
+			if (cameraMatches.size() >= params.selectRecover.cameraGoodObs || 
+				cameraMatches.size()/(float)closePoints2D[c].size() > params.selectRecover.cameraGoodRatio)
 				camerasGood++;
 		}
 		return camerasGood < params.selectRecover.minCamerasGood;
@@ -1085,7 +1085,7 @@ void trackTarget2D(const TargetTrackingParameters &params, const TargetCalibrati
 			if (!continueRecoveringCameras()) break;
 			if (!newMatches) break;
 			if (improveTargetMatch().samples == 0)
-				break; // If we cannot imrpove, continue
+				break; // If we cannot improve, continue
 		}
 
 		LOGC(LDebug, "        Continuing normally after slow-path finished!");
@@ -1101,8 +1101,8 @@ void trackTarget2D(const TargetTrackingParameters &params, const TargetCalibrati
 		{
 			int camera = calibs[c].index;
 			auto &cameraMatches = targetMatch2D.points2D[camera];
-			if (cameraMatches.size() >= params.quality.cameraGoodObs ||
-				cameraMatches.size()/(float)closePoints2D[c].size() > params.quality.cameraGoodRatio)
+			if (cameraMatches.size() >= params.selectUncertain.cameraGoodObs ||
+				cameraMatches.size()/(float)closePoints2D[c].size() > params.selectUncertain.cameraGoodRatio)
 				camerasGood++;
 		}
 		// If one camera is either the only matched one or dominating over others
@@ -1206,12 +1206,15 @@ void trackTarget2D(const TargetTrackingParameters &params, const TargetCalibrati
 		}
 	}
 
-	if (targetMatch2D.count() != 0)// && !nothingNew)
+	if (targetMatch2D.count() > 0 && (params.alwaysFinalOpt || newMatches))
 	{ // Final optimisation
 		auto errors = optimiseTargetPose<true>(calibs, points2D, targetMatch2D, target, prediction, params.opt, params.filter.pose.cov);
 	}
-	// Update covariance (done in optimiseTargetMatch with !quick)
-	//evaluateTargetPoseCovariance(calibs, points2D, targetMatch2D, target, params.filter.pose.cov);
+	else if (targetMatch2D.count() > 0)
+	{ // Update covariance and evaluate as unweighted pixel error (both done in optimiseTargetPose above but not in intermediates)
+		evaluateTargetPoseCovariance(calibs, points2D, targetMatch2D, target, params.filter.pose.cov);
+	}
+
 	{
 		auto stdDev = targetMatch2D.covariance.diagonal().cwiseSqrt();
 		Eigen::Vector3f devPos = stdDev.head<3>()*1000, devRot = stdDev.tail<3>()*1000;

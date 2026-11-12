@@ -85,6 +85,8 @@ bool BeginIconDropdown(const char *icon, const char *str_id, ImGuiComboFlags fla
 bool BeginLabelledCombo(const char* label, const char* preview_value, ImGuiComboFlags flags = 0);
 void EndLabelledCombo();
 
+bool ComboProperty(const char *label, int *current_item, const int *compare_item, const char *items_separated_by_zeros);
+
 bool BeginInteractiveItemTooltip(const char* str_id = "");
 void EndInteractiveItemTooltip();
 
@@ -125,7 +127,9 @@ static inline void BeginSection(const char *label)
 	ImGui::Separator();
 	ImGui::EndGroup(); */
 
+	ImGui::PushStyleVar(ImGuiStyleVar_SeparatorTextBorderSize, 6.0f);
 	ImGui::SeparatorText(label);
+	ImGui::PopStyleVar();
 	ImGui::PushID(label);
 
 }
@@ -152,6 +156,16 @@ static inline bool BeginCollapsingRegion(const char* label, ImGuiTreeNodeFlags f
 static inline void EndCollapsingRegion()
 {
 	ImGui::PopID();
+}
+
+static inline bool BeginCollapsingSubsection(const char* label)
+{ // Between TreeNode and CollapsingRegion/Header
+	ImGui::AlignTextToFramePadding();
+	return ImGui::TreeNodeEx(label, ImGuiTreeNodeFlags_SpanFullWidth | ImGuiTreeNodeFlags_AllowOverlap);
+}
+static inline void EndCollapsingSubsection()
+{
+	ImGui::TreePop();
 }
 
 static void BeginLabelledGroup(const char* fmt, ...)

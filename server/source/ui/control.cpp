@@ -288,8 +288,7 @@ void InterfaceState::UpdateControl(InterfaceWindow &window)
 			ScalarProperty<int>("Point Count", "", &sim_lock->pointSim.pointCount, &defaultPoint.pointCount, 0, 100, 1);
 			ScalarProperty<float>("Point Size", "mm", &sim_lock->pointSim.pointSize, &defaultPoint.pointSize, 0, 100, 1, 1000);
 
-			ImGui::AlignTextToFramePadding();
-			if (ImGui::TreeNode("Point Simulation"))
+			if (BeginCollapsingSubsection("Point Simulation"))
 			{
 				ImGui::BeginDisabled(sim_lock->points.empty());
 				ScalarProperty<float>("Attraction", "", &sim_lock->pointSim.pointAttraction, &defaultPoint.pointAttraction, 0, 1, 0.005, 1000000000);
@@ -298,7 +297,7 @@ void InterfaceState::UpdateControl(InterfaceWindow &window)
 				ScalarProperty<float>("Center Attenuation", "", &sim_lock->pointSim.centerAttenuation, &defaultPoint.centerAttenuation, 0, 1, 0.005, 1);
 				BooleanProperty("Correct Only", &sim_lock->pointSim.centerCorrectOnly, &defaultPoint.centerCorrectOnly);
 				ImGui::EndDisabled();
-				ImGui::TreePop();
+				EndCollapsingSubsection();
 			}
 
 			for (auto &object : sim_lock->objects)

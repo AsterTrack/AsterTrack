@@ -501,7 +501,7 @@ bool BeginLabelledCombo(const char* label, const char* preview_value, ImGuiCombo
 	if (showLabel) BeginLabelledGroup(label);
 	else ImGui::BeginGroup();
 	ImGui::PushID(label);
-	bool open = ImGui::BeginCombo("", preview_value, flags);
+	bool open = ImGui::BeginCombo("##Combo", preview_value, flags);
 	if (!open)
 	{
 		ImGui::PopID();
@@ -515,6 +515,20 @@ void EndLabelledCombo()
 	ImGui::EndCombo();
 	ImGui::PopID();
 	ImGui::EndGroup();
+}
+
+bool ComboProperty(const char *label, int *current_item, const int *compare_item, const char *items_separated_by_zeros)
+{
+	if (label) BeginLabelledGroup(label);
+	else ImGui::BeginGroup();
+	bool modified = compare_item && *current_item != *compare_item;
+	if (modified) ImGui::PushStyleColor(ImGuiCol_FrameBg, tintStyle(ImGuiCol_FrameBg, ImVec4(1,0,0,1)));
+	ImGui::PushID(label);
+	bool edited = ImGui::Combo("##Combo", current_item, items_separated_by_zeros);
+	ImGui::PopID();
+	if (modified) ImGui::PopStyleColor();
+	ImGui::EndGroup();
+	return edited;
 }
 
 bool BeginInteractiveItemTooltip(const char* str_id)

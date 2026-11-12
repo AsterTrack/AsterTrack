@@ -679,7 +679,7 @@ void InterfaceState::UpdatePipelinePointCalib()
 	{
 		ImGui::TextUnformatted("To calibrate the cameras (minimum 3), collect samples by waving around a small spherical marker.\n"
 			"Then, depending on why you want to calibrate, hit Reconstruct, and then Optimise.");
-		ImGui::TextLinkOpenURL("See Full Calibration Documentation", "https://docs.astertrack.dev/calib_cameras/");
+		ImGui::TextLinkOpenURL("See Full Calibration Documentation", "https://docs.astertrack.dev/setup/camera_calib.html");
 		EndInteractiveItemTooltip();
 	}
 	auto &ptCalib = pipeline.pointCalib;

@@ -115,6 +115,7 @@ enum InterfaceWindows
 	WIN_POINT_CALIB_PARAMS,
 	WIN_TARGET_CALIB_PARAMS,
 	WIN_TRACKING_PARAMS,
+	WIN_PIPELINE_PARAMS,
 	WIN_SIMULATION_PARAMS,
 
 	WIN_LENS_SELECTION_TOOL,
@@ -590,8 +591,9 @@ struct InterfaceState
 	void UpdateSequenceParameters(InterfaceWindow &window);
 	void UpdatePointCalibParameters(InterfaceWindow &window);
 	void UpdateTargetCalibParameters(InterfaceWindow &window);
-	void UpdateTrackingParameters(InterfaceWindow &window);
 		void UpdateSubsamplingParameters(SubsampleTargetParameters &params, const SubsampleTargetParameters &standard);
+	void UpdateTrackingParameters(InterfaceWindow &window);
+	void UpdatePipelineParameters(InterfaceWindow &window);
 	void UpdateSimulationParameters(InterfaceWindow &window);
 
 	void UpdateLensSelectionTool(InterfaceWindow &window);

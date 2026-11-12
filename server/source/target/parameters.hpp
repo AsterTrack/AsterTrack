@@ -107,7 +107,7 @@ struct TargetFilteringParameters
 	float dampeningPos = 0.95f, dampeningRot = 0.9f;
 	float noisePos = 0.01f, noiseRot = 0.1f;
 
-	// UKR settings for all filters
+	// UKF settings for all filters
 	float sigmaAlpha = 0.001f, sigmaBeta = 2.0f, sigmaKappa = 0.0f;
 
 	// Full Target Pose Filter Update
@@ -189,16 +189,18 @@ struct TargetDetectionParameters
 		//bool useSyntheticCov = true; // No alternative
 		float covSigma = 1000000; // Lower this?
 	} tri;
-	// Initial marker matching (before trackTarget2D)
-	float expandMarkerViewAngle = 0.0f;
-	float normaliseDistance = 5.0f;
-	TargetMatchingParametersSlow match = {};
-	TargetOptimisationParameters opt = {};
-	// Quality
-	struct {
-		int focus = 6;
-		int total = 10;
-	} minObservations = {};
+	struct
+	{ // Initial 2D marker matching used in search and probe
+		float expandMarkerViewAngle = 0.0f;
+		float normaliseDistance = 5.0f;
+		TargetMatchingParametersSlow match = {};
+		TargetOptimisationParameters opt = {};
+		// Quality
+		struct {
+			int focus = 6;
+			int total = 10;
+		} minObservations = {};
+	};
 };
 
 struct TargetMistrustParameters
@@ -231,6 +233,10 @@ struct TargetTrackingParameters
 	TargetMatchingParametersFast matchFast = {};
 	struct { // Selecting whether to go down recover path
 		int minCamerasGood = 2;
+		int cameraGoodObs = 5;
+		float cameraGoodRatio = 0.7f;
+		int minImprovePoints = 2;
+		float minImproveFactor = 1.3f;
 		int maxRecoverStages = 2;
 	} selectRecover = {};
 	TargetMatchingParametersSlow matchRecover = {};
@@ -238,16 +244,14 @@ struct TargetTrackingParameters
 		// Uncertain matching is too unstable, may destroy a fine matching
 		// A/B Testing didn't result in a clear benefit either way, so rework it in the future
 		int maxCamerasGood = 0; // Disabled via this. Would be 2
+		int cameraGoodObs = 5;
+		float cameraGoodRatio = 0.7f;
 		float maxDominantFactor = 2.0f;
 	} selectUncertain = {};
 	TargetMatchingParametersUncertain matchUncertain = {};
 	TargetMatchingParametersFast matchFastFinal = {};
 	// Quality
 	struct {
-		int cameraGoodObs = 5;
-		float cameraGoodRatio = 0.7f;
-		int minImprovePoints = 2;
-		float minImproveFactor = 1.3f;
 		int minTotalObs = 3;
 		int minCameraObs = 1;
 		float maxTotalError = 2.0f*PixelSize;
@@ -255,6 +259,7 @@ struct TargetTrackingParameters
 	// Mistrust
 	TargetMistrustParameters mistrust = {};
 	// Optimisation
+	bool alwaysFinalOpt = true;
 	TargetOptimisationParameters opt = {};
 	// Filtering
 	TargetFilteringParameters filter = {};

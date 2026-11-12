@@ -87,8 +87,7 @@ void InterfaceState::UpdateIntegrations(InterfaceWindow &window)
 			else
 				ImGui::Text("'%s': Has connected clients.", state.io.vrpn.host.c_str());
 
-			ImGui::AlignTextToFramePadding();
-			if (ImGui::TreeNodeEx("Exposed Connections"))
+			if (BeginCollapsingSubsection("Exposed Connections"))
 			{ // These may not all be real trackers, but also e.g. cameras
 				for (auto &tracker : state.io.vrpn.trackers)
 				{
@@ -104,7 +103,7 @@ void InterfaceState::UpdateIntegrations(InterfaceWindow &window)
 					}
 					ImGui::Text("%s - %s", tracker.second->path.c_str(), connectionStatus);
 				}
-				ImGui::TreePop();
+				EndCollapsingSubsection();
 			}
 		}
 	}

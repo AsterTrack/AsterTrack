@@ -156,26 +156,23 @@ void InterfaceState::UpdateProductionTool(InterfaceWindow &window)
 		ShowHardwareSerial(hwSerial);
 		//ImGui::Text("%s", PrintHardwareSerial(hwSerial).c_str());
 
-		ImGui::AlignTextToFramePadding();
-		if (ImGui::TreeNode("Hardware Serial"))
+		if (BeginCollapsingSubsection("Hardware Serial"))
 		{
 			EditHardwareSerial(hwSerial);
-			ImGui::TreePop();
+			EndCollapsingSubsection();
 		}
 
-		ImGui::AlignTextToFramePadding();
-		if (ImGui::TreeNode("Hardware Subparts"))
+		if (BeginCollapsingSubsection("Hardware Subparts"))
 		{
 			EditHardwareSubparts(hwSubparts);
-			ImGui::TreePop();
+			EndCollapsingSubsection();
 		}
 
-		ImGui::AlignTextToFramePadding();
-		if (ImGui::TreeNode("Hardware Descriptor"))
+		if (BeginCollapsingSubsection("Hardware Descriptor"))
 		{
 			int blocks = EditHardwareDescriptor(hwDescriptor);
 			ImGui::Text("HW Descriptor will occupy %d / %d blocks.", blocks, OTP_MaxHwDescBlocks(OTP_Version));
-			ImGui::TreePop();
+			EndCollapsingSubsection();
 		}
 
 		bool canModCamera = selCamera && (selCamera->storage.receivedInfo || selCamera->storage.receivedMCUInfo);

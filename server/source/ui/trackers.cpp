@@ -775,17 +775,16 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 		const static TrackerOutputConfig defaultConfig = {};
 		bool changed = false;
 
-		changed |= BooleanProperty("Always Extrapolate", &tracker.output.extrapolateAlways);
+		changed |= BooleanProperty("Always Extrapolate", &tracker.output.extrapolateAlways, &defaultConfig.extrapolateAlways);
 		ImGui::BeginDisabled(tracker.output.extrapolateAlways);
-		changed |= BooleanProperty("Extrapolate with IMU", &tracker.output.extrapolateWithIMU);
+		changed |= BooleanProperty("Extrapolate with IMU", &tracker.output.extrapolateWithIMU, &defaultConfig.extrapolateWithIMU);
 		ImGui::EndDisabled();
 
-		BeginLabelledGroup("Apply Filter");
-		changed |= ImGui::Combo("##filter", (int*)&tracker.output.applyFiltering, "None\0One Euro Filter\0\0");
-		ImGui::EndGroup();
+		changed |= ComboProperty("Apply Filter",
+			(int*)&tracker.output.applyFiltering, (int*)&defaultConfig.applyFiltering,
+			"None\0One Euro Filter\0\0");
 
-		ImGui::AlignTextToFramePadding();
-		if (tracker.output.applyFiltering > TrackerOutputConfig::NO_FILTER && ImGui::TreeNode("Filter Settings"))
+		if (tracker.output.applyFiltering > TrackerOutputConfig::NO_FILTER && BeginCollapsingSubsection("Filter Settings"))
 		{
 			if (tracker.output.applyFiltering == TrackerOutputConfig::ONE_EURO_FILTER)
 			{
@@ -798,7 +797,7 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 				changed |= ScalarProperty("Rot Freq Cutoff Beta", "", &params.rotCutoffBeta, &standard.rotCutoffBeta, 0.0f, 100.0f);
 				changed |= ScalarProperty("Rot Freq Cutoff Delta", "", &params.rotCutoffDelta, &standard.rotCutoffDelta, 0.0f, 100.0f);
 			}
-			ImGui::TreePop();
+			EndCollapsingSubsection();
 		}
 
 		if (changed)

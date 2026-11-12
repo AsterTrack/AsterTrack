@@ -37,31 +37,6 @@ void InterfaceState::UpdateTrackingParameters(InterfaceWindow &window)
 
 	const static TrackingParameters defaultParams = {};
 
-	if (BeginCollapsingRegion("Clustering"))
-	{
-		auto &params = state.pipeline.params.cluster;
-		const auto &standard = defaultParams.cluster;
-
-		BeginSection("2D Clustering of Blobs");
-		ScalarProperty<int>("Min Points", "", &params.blob2DCluster.minPoints, &standard.blob2DCluster.minPoints, 1, 10);
-		ScalarProperty<float>("Max Distance", "px", &params.blob2DCluster.maxDistance, &standard.blob2DCluster.maxDistance, 0, 1000, 5.0f, PixelFactor, "%.1f");
-		EndSection();
-
-		BeginSection("Triangulating of 2D Clusters");
-		ScalarProperty<int>("Min Focus Cluster Points", "", &params.clusterTri.minFocusClusterPoints, &standard.clusterTri.minFocusClusterPoints, 1, 10);
-		ScalarProperty<float>("Min 2D Cluster Overlap", "", &params.clusterTri.min2DClusterOverlap, &standard.clusterTri.min2DClusterOverlap, 0, 1, 0.02f);
-		ScalarProperty<float>("Min 3D Cluster Score", "px", &params.clusterTri.min3DClusterScore, &standard.clusterTri.min3DClusterScore, 0, 100, 1.0f, 1, "%.1f");
-		BooleanProperty("Allow Competing Triangulations", &params.clusterTri.allowCompeting, &standard.clusterTri.allowCompeting);
-		EndSection();
-
-		BeginSection("3D Clustering of Triangulations");
-		ScalarProperty<int>("Min Points", "", &params.tri3DCluster.minPoints, &standard.tri3DCluster.minPoints, 1, 10);
-		ScalarProperty<float>("Max Distance", "mm", &params.tri3DCluster.maxDistance, &standard.tri3DCluster.maxDistance, 0, 1000, 10.0f, 1000, "%.1f");
-		EndSection();
-
-		EndCollapsingRegion();
-	}
-
 	auto plotSquaredFalloffGraph = [](const char *label, float radius, int power, float cutoff = 0.05f)
 	{
 		float radiusSq = radius*radius;
@@ -90,6 +65,7 @@ void InterfaceState::UpdateTrackingParameters(InterfaceWindow &window)
 	auto matchAlgParamUI = [&](MatchingParameters &params, const MatchingParameters &standard, const char *uncertaintyUnit = "", float uncertaintyFactor = 1.0f)
 	{
 		bool modified = false;
+
 		modified |= ScalarProperty<float>("Primary Advantage", "", &params.primAdvantage, &standard.primAdvantage, 0, 10, 0.1f);
 		modified |= ScalarProperty<float>("Competitive Advantage", "", &params.compAdvantage, &standard.compAdvantage, 0, 10, 0.1f);
 		modified |= ScalarProperty<float>("Uncertainty", uncertaintyUnit, &params.uncertainty, &standard.uncertainty, 0, 10, 0.02f, uncertaintyFactor);
@@ -99,7 +75,7 @@ void InterfaceState::UpdateTrackingParameters(InterfaceWindow &window)
 		return modified;
 	};
 
-	auto matchParamUI = [&plotSquaredFalloffGraph, &matchAlgParamUI](TargetMatchingParametersSlow &params, const TargetMatchingParametersSlow &standard)
+	auto matchSlowParamUI = [&plotSquaredFalloffGraph, &matchAlgParamUI](TargetMatchingParametersSlow &params, const TargetMatchingParametersSlow &standard)
 	{
 		bool modified = false;
 
@@ -136,6 +112,37 @@ void InterfaceState::UpdateTrackingParameters(InterfaceWindow &window)
 		return modified;
 	};
 
+	auto tgtOptParamUI = [](TargetOptimisationParameters &params, const TargetOptimisationParameters &standard)
+	{
+		bool modified = false;
+
+		modified |= ScalarProperty<int>("Max Refine Iterations", "", &params.maxRefineIterations, &standard.maxRefineIterations, 0, 100);
+		modified |= ScalarProperty<float>("Refine Tolerances", "x", &params.refineTolerances, &standard.refineTolerances, 0, 1000, 0.1f, 1, "%.4f");
+		modified |= ScalarProperty<int>("Max Outlier Iterations", "", &params.maxOutlierIterations, &standard.maxOutlierIterations, 0, 100);
+		modified |= ScalarProperty<float>("Outlier Tolerances", "x", &params.outlierTolerances, &standard.outlierTolerances, 0, 1000, 0.1f, 1, "%.4f");
+		modified |= ScalarProperty<float>("Outlier Error Limit", "px", &params.outlierErrorLimit, &standard.outlierErrorLimit, 0, 10, 0.1f, PixelFactor, "%.2f");
+		modified |= ScalarProperty<float>("Outlier Grouping", "x", &params.outlierGrouping, &standard.outlierGrouping, 0, 1, 0.05f, 1, "%.4f");
+		modified |= ScalarProperty<float>("Outlier Sigma", "o", &params.outlierSigma, &standard.outlierSigma, 0, 10, 0.1f);
+		modified |= ScalarProperty<float>("Outlier Min Variance", "px", &params.outlierVarMin, &standard.outlierVarMin, 0, 10, 0.1f, PixelFactor, "%.2f");
+		modified |= ScalarProperty<double>("Prediction Influence", "x", &params.predictionInfluence, &standard.predictionInfluence, 0, 1, 0.0001f, 1000, "%.8f");
+		modified |= ScalarProperty<double>("Jacobian Epsilon", "", &params.jacobianEpsilon, &standard.jacobianEpsilon, 0, 1, 0.0001f, 1000, "%.8f");
+
+		return modified;
+	};
+
+	if (BeginCollapsingRegion("Triangulation"))
+	{
+		TrackingParameters &params = state.pipeline.params;
+		const auto &standard = defaultParams;
+
+		ScalarProperty<float>("Min Intersection Error", "mm", &params.tri.minIntersectError, &standard.tri.minIntersectError, 0, 10, 0.1f, 1000);
+		ScalarProperty<float>("Max Intersection Error", "mm", &params.tri.maxIntersectError, &standard.tri.maxIntersectError, 0, 10, 0.1f, 1000);
+		ScalarProperty<float>("Min Intersection Confidence", "", &params.tri.minIntersectionConfidence, &standard.tri.minIntersectionConfidence, 0, 10, 0.5f, 1, "%.1f");
+		ScalarProperty<int>("Max Refine Iterations", "", &params.tri.refineIterations, &standard.tri.refineIterations, 0, 50);
+
+		EndCollapsingRegion();
+	}
+
 	if (BeginCollapsingRegion("Target Detection"))
 	{
 		auto &params = state.pipeline.params.detect;
@@ -145,78 +152,99 @@ void InterfaceState::UpdateTrackingParameters(InterfaceWindow &window)
 		BooleanProperty("Use Async Search/Probe", &params.useAsyncDetection, &standard.useAsyncDetection);
 		ScalarProperty<int>("Max Parallelism", "threads", &params.maxParallelism, &standard.maxParallelism, 1, 128);
 
-		BeginSection("2D Search");
-		modified |= ScalarProperty<float>("Error Sigma over Best", "o", &params.search.errorSigma, &standard.search.errorSigma, 0, 10, 0.1f);
-		modified |= ScalarProperty<float>("Error Max", "px", &params.search.errorMax, &standard.search.errorMax, 0, 10, 0.5f, PixelFactor, "%.1f");
-		modified |= ScalarProperty<int>("Max Candidates", "", &params.search.maxCandidates, &standard.search.maxCandidates, 1, 100);
-		modified |= BooleanProperty("Allow Single Camera Search", &params.search.allowSingleCamera, &standard.search.allowSingleCamera);
-		modified |= BooleanProperty("Use Synthetic Covariance", &params.search.useSyntheticCov, &standard.search.useSyntheticCov);
-		ImGui::BeginDisabled(!params.search.useSyntheticCov);
-		modified |= ScalarProperty<float>("Sigma Detect", "x", &params.search.covSigma, &standard.search.covSigma, 0, 10000000, 1.0f, 1, "%.1f");
-		ImGui::EndDisabled();
-		EndSection();
+		BeginSection("Detection Methods");
 
-		BeginSection("2D Probe");
-		modified |= ScalarProperty<int>("Min Observations", "", &params.probe.minObs, &standard.probe.minObs, 0, 20);
-		modified |= ScalarProperty<float>("Initial Error Max", "px", &params.probe.errorInitialMax, &standard.probe.errorInitialMax, 0, 30, 0.5f, PixelFactor, "%.1f");
-		modified |= ScalarProperty<float>("Error Max", "px", &params.probe.errorMax, &standard.probe.errorMax, 0, 10, 0.5f, PixelFactor, "%.1f");
-		modified |= ScalarProperty<int>("Max Candidates", "", &params.probe.maxCandidates, &standard.probe.maxCandidates, 1, 100);
-		if (ImGui::TreeNode("Rotation Generation"))
+		if (BeginCollapsingSubsection("3D Registration"))
 		{
-			auto &gen = pipeline.params.detect.rotGen;
+			ImGui::Checkbox("Quick Assign Target Matches", &params.tri.quickAssignTargetMatches);
+			ScalarProperty<float>("Sigma Error", "o", &params.tri.sigmaError, &standard.tri.sigmaError, 0, 10, 0.1f);
+			ScalarProperty<float>("Pose Sigma Error", "o", &params.tri.poseSigmaError, &standard.tri.poseSigmaError, 0, 10, 0.1f);
+			ScalarProperty<int>("Min Point Count", "", &params.tri.minPointCount, &standard.tri.minPointCount, 0, 50);
+			ScalarProperty<float>("Max Error RMSE", "mm", &params.tri.maxErrorRMSE, &standard.tri.maxErrorRMSE, 0, 50, 0.1f);
 
-			ImGui::SliderInt("Shell Points", &gen.shellPoints, 0, 1000);
-			ImGui::SliderInt("Roll Axis Shells", &gen.rollAxisShells, 1, 100);
+			ImGui::SeparatorText("Target Relations Lookup Options (Global)");
+			ScalarInput<int>("Min Relations Count", "", &triTargetMinRelations, 0, 100);
+			ScalarInput<float>("Min Relations Range", "mm", &triTargetMinDistance, 0, 100, 5.0f, 1000, "%.1f");
+			ScalarProperty<float>("Synthetic Covariance Sigma", "x", &params.tri.covSigma, &standard.tri.covSigma, 0, 10000000, 1.0f, 1, "%.1f");
 
-			int shellCount = gen.shells.size();
-			if (ImGui::SliderInt("Repeating Shells", &shellCount, 1, 10))
-				gen.shells.resize(shellCount, Eigen::Vector2f::Zero());
-			for (int i = 0; i < gen.shells.size(); i++)
+			EndCollapsingSubsection();
+		}
+
+		if (BeginCollapsingSubsection("2D Search"))
+		{
+			modified |= ScalarProperty<float>("Error Sigma over Best", "o", &params.search.errorSigma, &standard.search.errorSigma, 0, 10, 0.1f);
+			modified |= ScalarProperty<float>("Error Max", "px", &params.search.errorMax, &standard.search.errorMax, 0, 10, 0.5f, PixelFactor, "%.1f");
+			modified |= ScalarProperty<int>("Max Candidates", "", &params.search.maxCandidates, &standard.search.maxCandidates, 1, 100);
+			modified |= BooleanProperty("Allow Single Camera Search", &params.search.allowSingleCamera, &standard.search.allowSingleCamera);
+			modified |= BooleanProperty("Use Synthetic Covariance", &params.search.useSyntheticCov, &standard.search.useSyntheticCov);
+			ImGui::BeginDisabled(!params.search.useSyntheticCov);
+			modified |= ScalarProperty<float>("Sigma Detect", "x", &params.search.covSigma, &standard.search.covSigma, 0, 10000000, 1.0f, 1, "%.1f");
+			ImGui::EndDisabled();
+
+			EndCollapsingSubsection();
+		}
+
+		if (BeginCollapsingSubsection("2D Probe"))
+		{
+			modified |= ScalarProperty<int>("Min Observations", "", &params.probe.minObs, &standard.probe.minObs, 0, 20);
+			modified |= ScalarProperty<float>("Initial Error Max", "px", &params.probe.errorInitialMax, &standard.probe.errorInitialMax, 0, 30, 0.5f, PixelFactor, "%.1f");
+			modified |= ScalarProperty<float>("Error Max", "px", &params.probe.errorMax, &standard.probe.errorMax, 0, 10, 0.5f, PixelFactor, "%.1f");
+			modified |= ScalarProperty<int>("Max Candidates", "", &params.probe.maxCandidates, &standard.probe.maxCandidates, 1, 100);
+
+			if (ImGui::TreeNode("Rotation Generation"))
 			{
-				ImGui::PushID(i);
-				ImGui::InputFloat2("    Shell Offset", &gen.shells[i].x(), "%.5f");
-				ImGui::PopID();
-			}
+				auto &gen = pipeline.params.detect.rotGen;
 
-			if (ImGui::TreeNode("Rotational Spread (Debug)"))
-			{ // These are test parameters for future features (e.g. generating rotations according to a covariance)
-				ImGui::SliderFloat("Spread Floor", &gen.spreadFloor, 0, 1.0f);
-				ImGui::SliderFloat("Spread Ceil", &gen.spreadCeil, 0, 1.0f);
-				ImGui::SliderFloat("Spread Variance", &gen.spreadVariance, 0.0f, 10.0f);
-				gen.spreadVariance = std::max(gen.spreadVariance, 0.00001f);
+				ImGui::SliderInt("Shell Points", &gen.shellPoints, 0, 1000);
+				ImGui::SliderInt("Roll Axis Shells", &gen.rollAxisShells, 1, 100);
+
+				int shellCount = gen.shells.size();
+				if (ImGui::SliderInt("Repeating Shells", &shellCount, 1, 10))
+					gen.shells.resize(shellCount, Eigen::Vector2f::Zero());
+				for (int i = 0; i < gen.shells.size(); i++)
+				{
+					ImGui::PushID(i);
+					ImGui::InputFloat2("    Shell Offset", &gen.shells[i].x(), "%.5f");
+					ImGui::PopID();
+				}
+
+				if (ImGui::TreeNode("Rotational Spread (Debug)"))
+				{ // These are test parameters for future features (e.g. generating rotations according to a covariance)
+					ImGui::SliderFloat("Spread Floor", &gen.spreadFloor, 0, 1.0f);
+					ImGui::SliderFloat("Spread Ceil", &gen.spreadCeil, 0, 1.0f);
+					ImGui::SliderFloat("Spread Variance", &gen.spreadVariance, 0.0f, 10.0f);
+					gen.spreadVariance = std::max(gen.spreadVariance, 0.00001f);
+					ImGui::TreePop();
+				}
+
 				ImGui::TreePop();
 			}
 
-			ImGui::TreePop();
+			EndCollapsingSubsection();
 		}
+
 		EndSection();
 
-		BeginSection("2D Point Matching");
-		modified |= ScalarProperty<float>("Expand Marker View Angle", "", &params.expandMarkerViewAngle, &standard.expandMarkerViewAngle, -2.0f, 2.0f, 0.02f);
-		modified |= ScalarProperty<float>("Normalise for Distance", "m", &params.normaliseDistance, &standard.normaliseDistance, 0, 10, 0.5f);
-		if (ImGui::TreeNode("Algorithm"))
+		BeginSection("2D: Verification Matching");
 		{
-			modified |= matchParamUI(params.match, standard.match);
-			ImGui::TreePop();
+			modified |= ScalarProperty<float>("Expand Marker View Angle", "", &params.expandMarkerViewAngle, &standard.expandMarkerViewAngle, -2.0f, 2.0f, 0.02f);
+			modified |= ScalarProperty<float>("Normalise for Distance", "m", &params.normaliseDistance, &standard.normaliseDistance, 0, 10, 0.5f);
+
+			if (BeginCollapsingSubsection("Recover Matching Algorithm"))
+			{
+				modified |= matchSlowParamUI(params.match, standard.match);
+				EndCollapsingSubsection();
+			}
+
+			modified |= ScalarProperty<int>("Min Obs in Focus Cam", "", &params.minObservations.focus, &standard.minObservations.focus, 0, 50);
+			modified |= ScalarProperty<int>("Min total Observations", "", &params.minObservations.total, &standard.minObservations.total, 6, 50); // 6 needed to optimise 6 parameters
+
+			if (BeginCollapsingSubsection("Target Optimisation Options"))
+			{
+				modified |= tgtOptParamUI(params.opt, standard.opt);
+				EndCollapsingSubsection();
+			}
 		}
-		EndSection();
-
-		BeginSection("Quality");
-		modified |= ScalarProperty<int>("Min Obs in Focus Cam", "", &params.minObservations.focus, &standard.minObservations.focus, 0, 50);
-		modified |= ScalarProperty<int>("Min total Observations", "", &params.minObservations.total, &standard.minObservations.total, 6, 50); // 6 needed to optimise 6 parameters
-		EndSection();
-
-		BeginSection("Optimisation");
-		modified |= ScalarProperty<int>("Max Refine Iterations", "", &params.opt.maxRefineIterations, &standard.opt.maxRefineIterations, 0, 100);
-		modified |= ScalarProperty<float>("Refine Tolerances", "x", &params.opt.refineTolerances, &standard.opt.refineTolerances, 0, 1000, 0.1f, 1, "%.4f");
-		modified |= ScalarProperty<int>("Max Outlier Iterations", "", &params.opt.maxOutlierIterations, &standard.opt.maxOutlierIterations, 0, 100);
-		modified |= ScalarProperty<float>("Outlier Tolerances", "x", &params.opt.outlierTolerances, &standard.opt.outlierTolerances, 0, 1000, 0.1f, 1, "%.4f");
-		modified |= ScalarProperty<float>("Outlier Error Limit", "px", &params.opt.outlierErrorLimit, &standard.opt.outlierErrorLimit, 0, 10, 0.1f, PixelFactor, "%.2f");
-		modified |= ScalarProperty<float>("Outlier Grouping", "x", &params.opt.outlierGrouping, &standard.opt.outlierGrouping, 0, 1, 0.05f, 1, "%.4f");
-		modified |= ScalarProperty<float>("Outlier Sigma", "o", &params.opt.outlierSigma, &standard.opt.outlierSigma, 0, 10, 0.1f);
-		modified |= ScalarProperty<float>("Outlier Min Variance", "px", &params.opt.outlierVarMin, &standard.opt.outlierVarMin, 0, 10, 0.1f, PixelFactor, "%.2f");
-		modified |= ScalarProperty<double>("Prediction Influence", "x", &params.opt.predictionInfluence, &standard.opt.predictionInfluence, 0, 100, 0.01f, 1, "%.8f");
-		modified |= ScalarProperty<double>("Jacobian Epsilon", "", &params.opt.jacobianEpsilon, &standard.opt.jacobianEpsilon, 0, 10, 0.01f, 1000, "%.8f");
 		EndSection();
 
 		if (modified)
@@ -227,11 +255,13 @@ void InterfaceState::UpdateTrackingParameters(InterfaceWindow &window)
 		EndCollapsingRegion();
 	}
 
-	if (BeginCollapsingRegion("Target Tracking"))
+	bool trackMod = false;
+
+	if (BeginCollapsingRegion("Target Matching"))
 	{
 		auto &params = state.pipeline.params.track;
 		const auto &standard = defaultParams.track;
-		bool modified = false, trustMod = false, filterMod = false;
+		bool modified = false;
 
 		ScalarProperty<int>("Max Parallelism", "threads", &params.maxParallelism, &standard.maxParallelism, 1, 128);
 
@@ -241,186 +271,216 @@ void InterfaceState::UpdateTrackingParameters(InterfaceWindow &window)
 		modified |= ScalarProperty<float>("Uncertainty Sigma", "o", &params.uncertaintySigma, &standard.uncertaintySigma, 0, 100, 0.1f, 1, "%.1f");
 		EndSection();
 
-		BeginSection("2D Point Matching");
+		BeginSection("2D Marker Matching");
 		modified |= ScalarProperty<float>("Expand Marker View Angle", "", &params.expandMarkerViewAngle, &standard.expandMarkerViewAngle, -2.0f, 2.0f, 0.02f);
 		modified |= BooleanProperty("Inverse Dist Relationship", &params.inverseDistExpand, &standard.inverseDistExpand);
 		modified |= ScalarProperty<float>("Normalise for Distance", "m", &params.normaliseDistance, &standard.normaliseDistance, 0, 10, 0.5f);
-		if (ImGui::TreeNode("Fast Matching"))
+
+		if (BeginCollapsingSubsection("Initial Matching (Fast)"))
 		{
 			modified |= ScalarProperty<float>("Match Radius", "px", &params.matchFast.matchRadius, &standard.matchFast.matchRadius, 0, 100, 1.0f, PixelFactor);
 			modified |= matchAlgParamUI(params.matchFast.match, standard.matchFast.match, "px", PixelFactor);
-			ImGui::TreePop();
+			EndCollapsingSubsection();
 		}
 		ImGui::SetItemTooltip("Fast matching used initially, works well when changes were predicted accurately.");
-		if (ImGui::TreeNode("Select Recover Matching"))
+
+		if (BeginCollapsingSubsection("Recover Matching"))
 		{
 			modified |= ScalarProperty<int>("Min Good Cameras", "", &params.selectRecover.minCamerasGood, &standard.selectRecover.minCamerasGood, 0, 10);
+			modified |= ScalarProperty<int>("Good Camera Min Obs", "", &params.selectRecover.cameraGoodObs, &standard.selectRecover.cameraGoodObs, 0, 20);
+			modified |= ScalarProperty<float>("Good Camera Sample Ratio", "", &params.selectRecover.cameraGoodRatio, &standard.selectRecover.cameraGoodRatio, 0, 1, 0.05f);
+			modified |= ScalarProperty<int>("Min Points To Improve", "", &params.selectRecover.minImprovePoints, &standard.selectRecover.minImprovePoints, 0, 20);
+			modified |= ScalarProperty<float>("Min Factor To Improve", "x", &params.selectRecover.minImproveFactor, &standard.selectRecover.minImproveFactor, 0, 10, 0.1f);
 			modified |= ScalarProperty<int>("Max Recover Stages", "", &params.selectRecover.maxRecoverStages, &standard.selectRecover.maxRecoverStages, 0, 10);
-			ImGui::TreePop();
-		}
-		ImGui::SetItemTooltip("These parameters influence whether Recover Matching is used.");
-		if (ImGui::TreeNode("Recover Matching"))
-		{
-			modified |= matchParamUI(params.matchRecover, standard.matchRecover);
-			ImGui::TreePop();
+			if (BeginCollapsingSubsection("Recover Matching Algorithm"))
+			{
+				modified |= matchSlowParamUI(params.matchRecover, standard.matchRecover);
+				EndCollapsingSubsection();
+			}
+			EndCollapsingSubsection();
 		}
 		ImGui::SetItemTooltip("A complex matching algorithm that may recover from severe prediction errors (mostly translational).\n"
 			"It may also perform worse than fast matching in simpler cases, so it is only used as a fallback if needed.");
-		if (ImGui::TreeNode("Select Single Camera Uncertainty"))
+
+		if (BeginCollapsingSubsection("Single Camera Compensation"))
 		{
+			ImGui::SeparatorText("Select Uncertain Matches");
 			modified |= ScalarProperty<int>("Min Good Cameras", "", &params.selectUncertain.maxCamerasGood, &standard.selectUncertain.maxCamerasGood, 0, 10);
+			modified |= ScalarProperty<int>("Good Camera Min Obs", "", &params.selectUncertain.cameraGoodObs, &standard.selectUncertain.cameraGoodObs, 0, 20);
+			modified |= ScalarProperty<float>("Good Camera Sample Ratio", "", &params.selectUncertain.cameraGoodRatio, &standard.selectUncertain.cameraGoodRatio, 0, 1, 0.05f);
 			modified |= ScalarProperty<float>("Max Dominant Factor", "x", &params.selectUncertain.maxDominantFactor, &standard.selectUncertain.maxDominantFactor, 0, 50, 1.0f);
-			ImGui::TreePop();
-		}
-		ImGui::SetItemTooltip("These parameters influence whether Single Camera Uncertainty Matching is used.");
-		if (ImGui::TreeNode("Single Camera Uncertainty Axis"))
-		{
+
+			ImGui::SeparatorText("Uncertain Axis Sweep");
 			modified |= ScalarProperty<float>("Axis Perp Deviation", "", &params.matchUncertain.perpDeviation, &standard.matchUncertain.perpDeviation, 1.0f, 2.0f, 0.1f, 1, "%.1f");
 			modified |= ScalarProperty<float>("Step Length", "px", &params.matchUncertain.stepLength, &standard.matchUncertain.stepLength, 1.0f, 10, 0.5f, PixelFactor, "%.1f");
 			modified |= ScalarProperty<int>("Max Steps", "", &params.matchUncertain.maxSteps, &standard.matchUncertain.maxSteps, 5, 100);
-			ImGui::SeparatorText("Matching in other cameras");
+
+			ImGui::SeparatorText("Matching in Other Cameras");
 			modified |= ScalarProperty<float>("Match Radius", "px", &params.matchUncertain.subMatch.matchRadius, &standard.matchUncertain.subMatch.matchRadius, 0, 100, 1.0f, PixelFactor);
 			modified |= matchAlgParamUI(params.matchUncertain.subMatch.match, standard.matchUncertain.subMatch.match, "px", PixelFactor);
-			ImGui::TreePop();
+
+			EndCollapsingSubsection();
 		}
-		if (ImGui::TreeNode("Final Fast Matching"))
+		ImGui::SetItemTooltip("Compensation when only a single camera is good and dominant, and thus pose is very uncertain among its view axis.");
+
+		if (BeginCollapsingSubsection("Final Matching (Fast)"))
 		{
 			modified |= ScalarProperty<float>("Match Radius", "px", &params.matchFastFinal.matchRadius, &standard.matchFastFinal.matchRadius, 0, 100, 1.0f, PixelFactor);
 			modified |= matchAlgParamUI(params.matchFastFinal.match, standard.matchFastFinal.match, "px", PixelFactor);
-			ImGui::TreePop();
+
+			EndCollapsingSubsection();
 		}
 		ImGui::SetItemTooltip("Fast matching used at the end to increase points matched.");
+
+		EndSection();
+
+		BeginSection("Optimisation");
+		modified |= BooleanProperty("Always do final Optimisation", &params.alwaysFinalOpt, &standard.alwaysFinalOpt);
+		if (BeginCollapsingSubsection("Target Optimisation Options"))
+		{
+			modified |= tgtOptParamUI(params.opt, standard.opt);
+			EndCollapsingSubsection();
+		}
 		EndSection();
 
 		BeginSection("Quality");
-		modified |= ScalarProperty<int>("Good Camera Min Obs", "", &params.quality.cameraGoodObs, &standard.quality.cameraGoodObs, 0, 20);
-		modified |= ScalarProperty<float>("Good Camera Sample Ratio", "", &params.quality.cameraGoodRatio, &standard.quality.cameraGoodRatio, 0, 1, 0.05f);
-		modified |= ScalarProperty<int>("Min Points To Improve", "", &params.quality.minImprovePoints, &standard.quality.minImprovePoints, 0, 20);
-		modified |= ScalarProperty<float>("Min Factor To Improve", "x", &params.quality.minImproveFactor, &standard.quality.minImproveFactor, 0, 10, 0.1f);
 		modified |= ScalarProperty<int>("Min total Observations", "", &params.quality.minTotalObs, &standard.quality.minTotalObs, 1, 50); // 6 needed to optimise 6 parameters
 		modified |= ScalarProperty<int>("Min camera Observations", "", &params.quality.minCameraObs, &standard.quality.minCameraObs, 0, 50);
 		modified |= ScalarProperty<float>("Max total Error", "px", &params.quality.maxTotalError, &standard.quality.maxTotalError, 0, 10, 0.1f, PixelFactor, "%.2f");
 		EndSection();
 
-		BeginSection("Mistrust");
-		trustMod |= ScalarProperty<float>("Tracked Marker Trust", "x", &params.mistrust.matchedMarkerFactor, &standard.mistrust.matchedMarkerFactor, 0, 1, 0.01f);
-		trustMod |= ScalarProperty<float>("High Error Threshold", "px", &params.mistrust.highErrorThreshold, &standard.mistrust.highErrorThreshold, 0, 10, 0.1f, PixelFactor, "%.2f");
-		trustMod |= ScalarProperty<float>("High Error Mistrust", "x", &params.mistrust.highErrorFactor, &standard.mistrust.highErrorFactor, 0, 1000, 1.0f);
-		trustMod |= ScalarProperty<float>("No-Tracking Mistrust", "", &params.mistrust.noTrackingAccum, &standard.mistrust.noTrackingAccum, 0, 1, 0.1f);
-		trustMod |= ScalarProperty<float>("Marker Conflict Mistrust", "", &params.mistrust.conflictedMarkerAccum, &standard.mistrust.conflictedMarkerAccum, 0, 1, 0.01f);
-		trustMod |= ScalarProperty<float>("Unmatched Pair Mistrust", "", &params.mistrust.unmatchedCertainAccum, &standard.mistrust.unmatchedCertainAccum, 0, 1, 0.001f);
-		trustMod |= ScalarProperty<float>("Free Observations Mistrust", "", &params.mistrust.unmatchedObservationsAccum, &standard.mistrust.unmatchedObservationsAccum, 0, 1, 0.001f);
-		trustMod |= ScalarProperty<float>("Free Projections Mistrust", "", &params.mistrust.unmatchedProjectionsAccum, &standard.mistrust.unmatchedProjectionsAccum, 0, 1, 0.0001f, 1, "%.4f");
-		trustMod |= ScalarProperty<float>("Closeby Observation Range", "x", &params.mistrust.closebyObservationsRange, &standard.mistrust.closebyObservationsRange, 0, 10, 0.01f, 1, "%.4f");
-		trustMod |= ScalarProperty<float>("Maximum Mistrust", "", &params.mistrust.maxMistrust, &standard.mistrust.maxMistrust, 0, 10, 0.1f);
-		trustMod |= ScalarProperty<float>("Start Maximum Mistrust", "", &params.mistrust.maxMistrustStart, &standard.mistrust.maxMistrustStart, 0, 10, 0.1f);
-		trustMod |= ScalarProperty<int>("Start Ease Period", "frames", &params.mistrust.mistrustEasePeriod, &standard.mistrust.mistrustEasePeriod, 0, 100, 10);
-		EndSection();
+		EndCollapsingRegion();
+	}
 
-		BeginSection("Optimisation");
-		modified |= ScalarProperty<int>("Max Refine Iterations", "", &params.opt.maxRefineIterations, &standard.opt.maxRefineIterations, 0, 100);
-		modified |= ScalarProperty<float>("Refine Tolerances", "x", &params.opt.refineTolerances, &standard.opt.refineTolerances, 0, 1000, 0.1f, 1, "%.4f");
-		modified |= ScalarProperty<int>("Max Outlier Iterations", "", &params.opt.maxOutlierIterations, &standard.opt.maxOutlierIterations, 0, 100);
-		modified |= ScalarProperty<float>("Outlier Tolerances", "x", &params.opt.outlierTolerances, &standard.opt.outlierTolerances, 0, 1000, 0.1f, 1, "%.4f");
-		modified |= ScalarProperty<float>("Outlier Error Limit", "px", &params.opt.outlierErrorLimit, &standard.opt.outlierErrorLimit, 0, 10, 0.1f, PixelFactor, "%.2f");
-		modified |= ScalarProperty<float>("Outlier Grouping", "x", &params.opt.outlierGrouping, &standard.opt.outlierGrouping, 0, 1, 0.05f, 1, "%.4f");
-		modified |= ScalarProperty<float>("Outlier Sigma", "o", &params.opt.outlierSigma, &standard.opt.outlierSigma, 0, 10, 0.1f);
-		modified |= ScalarProperty<float>("Outlier Min Variance", "px", &params.opt.outlierVarMin, &standard.opt.outlierVarMin, 0, 10, 0.1f, PixelFactor, "%.2f");
-		modified |= ScalarProperty<double>("Prediction Influence", "x", &params.opt.predictionInfluence, &standard.opt.predictionInfluence, 0, 1, 0.0001f, 1000, "%.8f");
-		modified |= ScalarProperty<double>("Jacobian Epsilon", "", &params.opt.jacobianEpsilon, &standard.opt.jacobianEpsilon, 0, 1, 0.0001f, 1000, "%.8f");
-		EndSection();
+	if (BeginCollapsingRegion("Target Tracking"))
+	{
+		auto &params = state.pipeline.params.track;
+		const auto &standard = defaultParams.track;
+		bool trustMod = false, filterMod = false;
 
-		BeginSection("Filtering");
-
-		filterMod |= ScalarProperty<float>("Sigma Init State", "x", &params.filter.sigmaInitState, &standard.filter.sigmaInitState, 0, 10000, 1.0f, 1, "%.1f");
-		filterMod |= ScalarProperty<float>("Sigma Init Change", "x", &params.filter.sigmaInitChange, &standard.filter.sigmaInitChange, 0, 10000, 1.0f, 1, "%.1f");
-		filterMod |= ScalarProperty<float>("Sigma Track", "x", &params.filter.trackSigma, &standard.filter.trackSigma, 0, 10000, 0.05f, 1, "%.1f");
-		filterMod |= ScalarProperty<float>("Pos Dampening", "x", &params.filter.dampeningPos, &standard.filter.dampeningPos, 0, 1, 0.01f, 1, "%.4f");
-		filterMod |= ScalarProperty<float>("Rot Dampening", "x", &params.filter.dampeningRot, &standard.filter.dampeningRot, 0, 1, 0.01f, 1, "%.4f");
-		filterMod |= ScalarProperty<float>("Pos Noise", "mm", &params.filter.noisePos, &standard.filter.noisePos, 0, 1000, 0.01f, 1000, "%.4f");
-		filterMod |= ScalarProperty<float>("Rot Noise", "", &params.filter.noiseRot, &standard.filter.noiseRot, 0, 1000, 0.05f, 1000, "%.4f");
-
-		ImGui::Separator();
-
-		filterMod |= ScalarProperty<float>("Unscented Alpha", "", &params.filter.sigmaAlpha, &standard.filter.sigmaAlpha, 0, 1, 0.1f, 1, "%.4f");
-		filterMod |= ScalarProperty<float>("Unscented Beta", "", &params.filter.sigmaBeta, &standard.filter.sigmaBeta, 0, 10, 0.1f, 1, "%.4f");
-		filterMod |= ScalarProperty<float>("Unscented Kappa", "", &params.filter.sigmaKappa, &standard.filter.sigmaKappa, 0, 10, 0.1f, 1, "%.4f");
-
-		ImGui::SeparatorText("Full Target Pose Update");
-		ImGui::BeginDisabled(true);
-		filterMod |= BooleanProperty("Use Unscented (UKF)##Pose", &params.filter.pose.useUnscented, &standard.filter.pose.useUnscented);
-		ImGui::EndDisabled();
-		filterMod |= BooleanProperty("Use Synthetic Covariance", &params.filter.pose.useSyntheticCov, &standard.filter.pose.useSyntheticCov);
-		ImGui::BeginDisabled(!params.filter.pose.useSyntheticCov);
-		filterMod |= ScalarProperty<float>("StdDev Pos", "mm", &params.filter.pose.stdDevPos, &standard.filter.pose.stdDevPos, 0, 10, 0.01f, 1000, "%.4f");
-		filterMod |= ScalarProperty<float>("StdDev Rot", "", &params.filter.pose.stdDevEXP, &standard.filter.pose.stdDevEXP, 0, 10, 0.05f, 1000, "%.4f");
-		ImGui::EndDisabled();
-
-		ImGui::BeginDisabled(params.filter.pose.useSyntheticCov);
-		if (ImGui::TreeNode("Pose Covariance Estimation"))
+		if (BeginCollapsingSubsection("Mistrust Rating"))
 		{
+			trustMod |= ScalarProperty<float>("Tracked Marker Trust", "x", &params.mistrust.matchedMarkerFactor, &standard.mistrust.matchedMarkerFactor, 0, 1, 0.01f);
+			trustMod |= ScalarProperty<float>("High Error Threshold", "px", &params.mistrust.highErrorThreshold, &standard.mistrust.highErrorThreshold, 0, 10, 0.1f, PixelFactor, "%.2f");
+			trustMod |= ScalarProperty<float>("High Error Mistrust", "x", &params.mistrust.highErrorFactor, &standard.mistrust.highErrorFactor, 0, 1000, 1.0f);
+			trustMod |= ScalarProperty<float>("No-Tracking Mistrust", "", &params.mistrust.noTrackingAccum, &standard.mistrust.noTrackingAccum, 0, 1, 0.1f);
+			trustMod |= ScalarProperty<float>("Marker Conflict Mistrust", "", &params.mistrust.conflictedMarkerAccum, &standard.mistrust.conflictedMarkerAccum, 0, 1, 0.01f);
+			trustMod |= ScalarProperty<float>("Unmatched Pair Mistrust", "", &params.mistrust.unmatchedCertainAccum, &standard.mistrust.unmatchedCertainAccum, 0, 1, 0.001f);
+			trustMod |= ScalarProperty<float>("Free Observations Mistrust", "", &params.mistrust.unmatchedObservationsAccum, &standard.mistrust.unmatchedObservationsAccum, 0, 1, 0.001f);
+			trustMod |= ScalarProperty<float>("Free Projections Mistrust", "", &params.mistrust.unmatchedProjectionsAccum, &standard.mistrust.unmatchedProjectionsAccum, 0, 1, 0.0001f, 1, "%.4f");
+			trustMod |= ScalarProperty<float>("Closeby Observation Range", "x", &params.mistrust.closebyObservationsRange, &standard.mistrust.closebyObservationsRange, 0, 10, 0.01f, 1, "%.4f");
+			trustMod |= ScalarProperty<float>("Maximum Mistrust", "", &params.mistrust.maxMistrust, &standard.mistrust.maxMistrust, 0, 10, 0.1f);
+			trustMod |= ScalarProperty<float>("Start Maximum Mistrust", "", &params.mistrust.maxMistrustStart, &standard.mistrust.maxMistrustStart, 0, 10, 0.1f);
+			trustMod |= ScalarProperty<int>("Start Ease Period", "frames", &params.mistrust.mistrustEasePeriod, &standard.mistrust.mistrustEasePeriod, 0, 100, 10);
+
+			EndCollapsingSubsection();
+		}
+
+		if (BeginCollapsingSubsection("Filter Options"))
+		{
+			filterMod |= ScalarProperty<float>("Sigma Init State", "x", &params.filter.sigmaInitState, &standard.filter.sigmaInitState, 0, 10000, 1.0f, 1, "%.1f");
+			filterMod |= ScalarProperty<float>("Sigma Init Change", "x", &params.filter.sigmaInitChange, &standard.filter.sigmaInitChange, 0, 10000, 1.0f, 1, "%.1f");
+			filterMod |= ScalarProperty<float>("Sigma Track", "x", &params.filter.trackSigma, &standard.filter.trackSigma, 0, 10000, 0.05f, 1, "%.1f");
+			filterMod |= ScalarProperty<float>("Pos Dampening", "x", &params.filter.dampeningPos, &standard.filter.dampeningPos, 0, 1, 0.01f, 1, "%.4f");
+			filterMod |= ScalarProperty<float>("Rot Dampening", "x", &params.filter.dampeningRot, &standard.filter.dampeningRot, 0, 1, 0.01f, 1, "%.4f");
+			filterMod |= ScalarProperty<float>("Pos Noise", "mm", &params.filter.noisePos, &standard.filter.noisePos, 0, 1000, 0.01f, 1000, "%.4f");
+			filterMod |= ScalarProperty<float>("Rot Noise", "", &params.filter.noiseRot, &standard.filter.noiseRot, 0, 1000, 0.05f, 1000, "%.4f");
+
+			ImGui::SeparatorText("Unscented (UKF) Options");
+			filterMod |= ScalarProperty<float>("Unscented Alpha", "", &params.filter.sigmaAlpha, &standard.filter.sigmaAlpha, 0, 1, 0.1f, 1, "%.4f");
+			filterMod |= ScalarProperty<float>("Unscented Beta", "", &params.filter.sigmaBeta, &standard.filter.sigmaBeta, 0, 10, 0.1f, 1, "%.4f");
+			filterMod |= ScalarProperty<float>("Unscented Kappa", "", &params.filter.sigmaKappa, &standard.filter.sigmaKappa, 0, 10, 0.1f, 1, "%.4f");
+
+			EndCollapsingSubsection();
+		}
+
+		if (BeginCollapsingSubsection("Full Target Pose Update"))
+		{
+			ImGui::BeginDisabled(true);
+			filterMod |= BooleanProperty("Use Unscented (UKF)##Pose", &params.filter.pose.useUnscented, &standard.filter.pose.useUnscented);
+			ImGui::EndDisabled();
+			filterMod |= BooleanProperty("Use Synthetic Covariance", &params.filter.pose.useSyntheticCov, &standard.filter.pose.useSyntheticCov);
+			ImGui::BeginDisabled(!params.filter.pose.useSyntheticCov);
+			filterMod |= ScalarProperty<float>("StdDev Pos", "mm", &params.filter.pose.stdDevPos, &standard.filter.pose.stdDevPos, 0, 10, 0.01f, 1000, "%.4f");
+			filterMod |= ScalarProperty<float>("StdDev Rot", "", &params.filter.pose.stdDevEXP, &standard.filter.pose.stdDevEXP, 0, 10, 0.05f, 1000, "%.4f");
+			ImGui::EndDisabled();
+
+			ImGui::BeginDisabled(params.filter.pose.useSyntheticCov);
+
+			ImGui::SeparatorText("Pose Covariance Estimation");
 			filterMod |= ScalarProperty<float>("Obs Error Std Dev", "px", &params.filter.pose.cov.obsStdDev, &standard.filter.pose.cov.obsStdDev, 0, 10, 0.1f, PixelFactor, "%.4f");
 			filterMod |= BooleanProperty("Sum Obs Error", &params.filter.pose.cov.sumObsError, &standard.filter.pose.cov.sumObsError);
 			filterMod |= BooleanProperty("Relinearise Rotation", &params.filter.pose.cov.relineariseRotation, &standard.filter.pose.cov.relineariseRotation);
-			filterMod |= ScalarProperty<int>("Hessian Estimator", "", &params.filter.pose.cov.hessianEstimator, &standard.filter.pose.cov.hessianEstimator, 0, 2);
+			filterMod |= ComboProperty("Hessian Estimator", &params.filter.pose.cov.hessianEstimator, &standard.filter.pose.cov.hessianEstimator,
+				"Sampled Hessian\0Numeric Hessian\0Numeric Jacobian -> Hessian Estimate\0\0");
+			if (ImGui::TreeNode("Hessian Estimator Options"))
+			{
+				if (params.filter.pose.cov.hessianEstimator == 0)
+				{
+					filterMod |= ScalarProperty<int>("Sample Count", "", &params.filter.pose.cov.sampleCount, &standard.filter.pose.cov.sampleCount, 0, 10000);
+					filterMod |= ScalarProperty<int>("Sample Generator", "", &params.filter.pose.cov.sampleGenerator, &standard.filter.pose.cov.sampleGenerator, 0, 2);
+					filterMod |= BooleanProperty("Sample Remap Gaussian", &params.filter.pose.cov.sampleRemapGaussian, &standard.filter.pose.cov.sampleRemapGaussian);
+					filterMod |= ScalarProperty<int>("Sample Redistributor", "", &params.filter.pose.cov.sampleRedistributor, &standard.filter.pose.cov.sampleRedistributor, 0, 2);
+					filterMod |= ScalarProperty<float>("Sample Range Pos", "mm", &params.filter.pose.cov.sampleRangePos, &standard.filter.pose.cov.sampleRangePos, 0, 100, 0.02f, 1000, "%.5f");
+					filterMod |= ScalarProperty<float>("Sample Range Rot", "", &params.filter.pose.cov.sampleRangeRot, &standard.filter.pose.cov.sampleRangeRot, 0, 100, 0.02f, 1000, "%.5f");
+					filterMod |= ScalarProperty<float>("Sample Range Min", "", &params.filter.pose.cov.sampleRangeMin, &standard.filter.pose.cov.sampleRangeMin, 0, 10, 0.02f, 1000, "%.5f");
+				}
+				else if (params.filter.pose.cov.hessianEstimator == 1)
+				{
+					filterMod |= ScalarProperty<float>("Jacobian Pos Epsilon", "mm", &params.filter.pose.cov.epsJacPos, &standard.filter.pose.cov.epsJacPos, 0, 10, 0.01f, 1000, "%.5f");
+					filterMod |= ScalarProperty<float>("Jacobian Rot Epsilon", "", &params.filter.pose.cov.epsJacRot, &standard.filter.pose.cov.epsJacRot, 0, 10, 0.01f, 1000, "%.5f");
+					filterMod |= ScalarProperty<float>("Hessian Pos Epsilon", "mm", &params.filter.pose.cov.epsHessPos, &standard.filter.pose.cov.epsHessPos, 0, 10, 0.01f, 1000, "%.5f");
+					filterMod |= ScalarProperty<float>("Hessian Rot Epsilon", "", &params.filter.pose.cov.epsHessRot, &standard.filter.pose.cov.epsHessRot, 0, 10, 0.01f, 1000, "%.5f");
+				}
+				else if (params.filter.pose.cov.hessianEstimator == 2)
+				{
+					filterMod |= ScalarProperty<float>("Jacobian Pos Epsilon", "mm", &params.filter.pose.cov.epsJacPos, &standard.filter.pose.cov.epsJacPos, 0, 10, 0.01f, 1000, "%.5f");
+					filterMod |= ScalarProperty<float>("Jacobian Rot Epsilon", "", &params.filter.pose.cov.epsJacRot, &standard.filter.pose.cov.epsJacRot, 0, 10, 0.01f, 1000, "%.5f");
+				}
+				ImGui::TreePop();
+			}
 
-			ImGui::BeginDisabled(params.filter.pose.cov.hessianEstimator != 0);
-			ImGui::SeparatorText("Sampled Hessian");
-			filterMod |= ScalarProperty<int>("Sample Count", "", &params.filter.pose.cov.sampleCount, &standard.filter.pose.cov.sampleCount, 0, 10000);
-			filterMod |= ScalarProperty<int>("Sample Generator", "", &params.filter.pose.cov.sampleGenerator, &standard.filter.pose.cov.sampleGenerator, 0, 2);
-			filterMod |= BooleanProperty("Sample Remap Gaussian", &params.filter.pose.cov.sampleRemapGaussian, &standard.filter.pose.cov.sampleRemapGaussian);
-			filterMod |= ScalarProperty<int>("Sample Redistributor", "", &params.filter.pose.cov.sampleRedistributor, &standard.filter.pose.cov.sampleRedistributor, 0, 2);
-			filterMod |= ScalarProperty<float>("Sample Range Pos", "mm", &params.filter.pose.cov.sampleRangePos, &standard.filter.pose.cov.sampleRangePos, 0, 100, 0.02f, 1000, "%.5f");
-			filterMod |= ScalarProperty<float>("Sample Range Rot", "", &params.filter.pose.cov.sampleRangeRot, &standard.filter.pose.cov.sampleRangeRot, 0, 100, 0.02f, 1000, "%.5f");
-			filterMod |= ScalarProperty<float>("Sample Range Min", "", &params.filter.pose.cov.sampleRangeMin, &standard.filter.pose.cov.sampleRangeMin, 0, 10, 0.02f, 1000, "%.5f");
-			ImGui::EndDisabled();
-
-			ImGui::BeginDisabled(params.filter.pose.cov.hessianEstimator == 0);
-			ImGui::SeparatorText("Numeric Hessian & Jacobian");
-			filterMod |= ScalarProperty<float>("Jacobian Pos Epsilon", "mm", &params.filter.pose.cov.epsJacPos, &standard.filter.pose.cov.epsJacPos, 0, 10, 0.01f, 1000, "%.5f");
-			filterMod |= ScalarProperty<float>("Jacobian Rot Epsilon", "", &params.filter.pose.cov.epsJacRot, &standard.filter.pose.cov.epsJacRot, 0, 10, 0.01f, 1000, "%.5f");
-			ImGui::BeginDisabled(params.filter.pose.cov.hessianEstimator != 1);
-			filterMod |= ScalarProperty<float>("Hessian Pos Epsilon", "mm", &params.filter.pose.cov.epsHessPos, &standard.filter.pose.cov.epsHessPos, 0, 10, 0.01f, 1000, "%.5f");
-			filterMod |= ScalarProperty<float>("Hessian Rot Epsilon", "", &params.filter.pose.cov.epsHessRot, &standard.filter.pose.cov.epsHessRot, 0, 10, 0.01f, 1000, "%.5f");
-			ImGui::EndDisabled();
-			ImGui::EndDisabled();
-
-			ImGui::SeparatorText("Hessian Conditioning");
-			filterMod |= ScalarProperty<int>("Method", "", &params.filter.pose.cov.hessianConditioning, &standard.filter.pose.cov.hessianConditioning, 0, 3);
+			filterMod |= ComboProperty("Hessian Conditioning", &params.filter.pose.cov.hessianConditioning, &standard.filter.pose.cov.hessianConditioning,
+				"None\0Min\0Substract Min\0Substract Min, then Max\0\0");
+			ImGui::BeginDisabled(params.filter.pose.cov.hessianConditioning == 0);
 			filterMod |= ScalarProperty<float>("Hessian Min EV", "", &params.filter.pose.cov.minHessian, &standard.filter.pose.cov.minHessian, 0, 100, 1.0f, 1000, "%.5f");
+			ImGui::EndDisabled();
+			ImGui::BeginDisabled(params.filter.pose.cov.hessianConditioning != 3);
 			filterMod |= ScalarProperty<float>("Hessian Max EV", "", &params.filter.pose.cov.maxHessian, &standard.filter.pose.cov.maxHessian, 0, 100000, 10.0f, 1000, "%.5f");
-			ImGui::TreePop();
+			ImGui::EndDisabled();
+
+			ImGui::EndDisabled(); // useSyntheticCov
+
+			EndCollapsingSubsection();
 		}
-		ImGui::EndDisabled();
 
-		ImGui::SeparatorText("Partial Target Point Update");
-		filterMod |= ScalarProperty<int>("Max Observations", "", &params.filter.point.obsLimit, &standard.filter.point.obsLimit, 1, 50);
-		filterMod |= BooleanProperty("Use Unscented (UKF)##Point", &params.filter.point.useUnscented, &standard.filter.point.useUnscented);
-		filterMod |= BooleanProperty("Use Numerical Jacobian", &params.filter.point.useNumericJac, &standard.filter.point.useNumericJac);
-		ImGui::BeginDisabled(!params.filter.point.useNumericJac);
-		filterMod |= ScalarProperty<double>("Jacobian Epsilon", "", &params.filter.point.jacobianEpsilon, &standard.filter.point.jacobianEpsilon, 0, 100, 0.0001f, 1000, "%.5f");
-		ImGui::EndDisabled();
-		filterMod |= BooleanProperty("Use Separate Corrections", &params.filter.point.separateCorrections, &standard.filter.point.separateCorrections);
-		filterMod |= ScalarProperty<float>("StdDev Error", "px", &params.filter.point.stdDev, &standard.filter.point.stdDev, 0, 10, 0.01f, PixelFactor, "%.4f");
+		if (BeginCollapsingSubsection("Partial Target Point Update"))
+		{
+			filterMod |= ScalarProperty<int>("Max Observations", "", &params.filter.point.obsLimit, &standard.filter.point.obsLimit, 1, 50);
+			filterMod |= BooleanProperty("Use Unscented (UKF)##Point", &params.filter.point.useUnscented, &standard.filter.point.useUnscented);
+			filterMod |= BooleanProperty("Use Numerical Jacobian", &params.filter.point.useNumericJac, &standard.filter.point.useNumericJac);
+			ImGui::BeginDisabled(!params.filter.point.useNumericJac);
+			filterMod |= ScalarProperty<double>("Jacobian Epsilon", "", &params.filter.point.jacobianEpsilon, &standard.filter.point.jacobianEpsilon, 0, 100, 0.0001f, 1000, "%.5f");
+			ImGui::EndDisabled();
+			filterMod |= BooleanProperty("Use Separate Corrections", &params.filter.point.separateCorrections, &standard.filter.point.separateCorrections);
+			filterMod |= ScalarProperty<float>("StdDev Error", "px", &params.filter.point.stdDev, &standard.filter.point.stdDev, 0, 10, 0.01f, PixelFactor, "%.4f");
 
-		ImGui::SeparatorText("IMU Integration");
-		filterMod |= BooleanProperty("Use IMU Prediction", &params.filter.imu.useForPrediction, &standard.filter.imu.useForPrediction);
-		filterMod |= ScalarProperty<float>("StdDev IMU Quat", "", &params.filter.imu.stdDevIMU, &standard.filter.imu.stdDevIMU, 0, 10, 0.05f, 1000, "%.4f");
-		filterMod |= ScalarProperty<float>("StdDev IMU Accel", "", &params.filter.imu.stdDevAccel, &standard.filter.imu.stdDevAccel, 0, 10, 0.01f, 1000, "%.4f");
+			EndCollapsingSubsection();
+		}
 
-		EndSection();
+		if (BeginCollapsingSubsection("IMU Integration"))
+		{
+			filterMod |= BooleanProperty("Use IMU Prediction", &params.filter.imu.useForPrediction, &standard.filter.imu.useForPrediction);
+			filterMod |= ScalarProperty<float>("StdDev IMU Quat", "", &params.filter.imu.stdDevIMU, &standard.filter.imu.stdDevIMU, 0, 10, 0.05f, 1000, "%.4f");
+			filterMod |= ScalarProperty<float>("StdDev IMU Accel", "", &params.filter.imu.stdDevAccel, &standard.filter.imu.stdDevAccel, 0, 10, 0.01f, 1000, "%.4f");
 
-		modified |= trustMod;
-		modified |= filterMod;
-		if (modified)
-			frameRelevantParametersDirty = true;
+			EndCollapsingSubsection();
+		}
+
+		trackMod |= trustMod;
+		trackMod |= filterMod;
 		if (state.mode == MODE_Replay || state.mode == MODE_Simulation)
 		{ // In replay/simulation
-			auto &debugVis = visState.targetMatching.debug;
-			if (modified && state.sideline.advance.mode == 0 && debugVis.frameNum >= 0 && debugVis.frameNum == pipeline.frameNum)
-			{ // Debugging tracking, automatically track frame again
-				debugVis.needsUpdate = true;
-			}
 			if (trustMod)
 			{ // Debugging trust values, simulate new filter parameters on recent history
 				RetroactivelySimulateMistrust(pipeline, 0, pipeline.frameNum+1);
@@ -434,19 +494,41 @@ void InterfaceState::UpdateTrackingParameters(InterfaceWindow &window)
 		EndCollapsingRegion();
 	}
 
-	if (BeginCollapsingRegion("Marker Tracking"))
+	if (trackMod)
+	{
+		frameRelevantParametersDirty = true;
+		if (state.mode == MODE_Replay || state.mode == MODE_Simulation)
+		{ // In replay/simulation
+			auto &debugVis = visState.targetMatching.debug;
+			if (state.sideline.advance.mode == 0 && debugVis.frameNum >= 0 && debugVis.frameNum == pipeline.frameNum)
+			{ // Debugging tracking, automatically track frame again
+				debugVis.needsUpdate = true;
+			}
+		}
+	}
+
+	if (BeginCollapsingRegion("Marker Adoption"))
 	{
 		auto &params = state.pipeline.params.marker;
 		const auto &standard = defaultParams.marker;
 		bool modified = false;
 
-		modified |= BooleanProperty("Enable", &params.enabled, &standard.enabled);
+		modified |= BooleanProperty("Enable Tracked Markers", &params.enabled, &standard.enabled);
 
-		BeginSection("Detection");
+		ImGui::Spacing();
+
+		modified |= ScalarProperty<int>("Min Validation Period", "frames", &params.detect.minValidationFrames, &standard.detect.minValidationFrames, 2, 10);
 		modified |= ScalarProperty<float>("Max Inter-Frame Movement", "mm", &params.detect.maxMovement, &standard.detect.maxMovement, 0, 1000, 1.0f, 1000, "%.1f");
 		modified |= matchAlgParamUI(params.detect.match, standard.detect.match);
-		modified |= ScalarProperty<int>("Min Validation Period", "frames", &params.detect.minValidationFrames, &standard.detect.minValidationFrames, 2, 10);
-		EndSection();
+
+		EndCollapsingRegion();
+	}
+
+	if (BeginCollapsingRegion("Marker Matching"))
+	{
+		auto &params = state.pipeline.params.marker;
+		const auto &standard = defaultParams.marker;
+		bool modified = false;
 
 		BeginSection("Prediction");
 		modified |= ScalarProperty<float>("Min 3D Std Dev", "mm", &params.minStdDev3D, &standard.minStdDev3D, 0, 100, 1.0f, 1000, "%.1f");
@@ -454,20 +536,37 @@ void InterfaceState::UpdateTrackingParameters(InterfaceWindow &window)
 		modified |= ScalarProperty<float>("Uncertainty Sigma", "o", &params.uncertaintySigma, &standard.uncertaintySigma, 0, 100, 0.1f, 1, "%.1f");
 		EndSection();
 
-		BeginSection("Initial Matching");
-		modified |= ScalarProperty<float>("Find Radius", "px", &params.find.radius, &standard.find.radius, 0, 100, 1.0f, PixelFactor);
-		modified |= matchAlgParamUI(params.find.match, standard.find.match, "px", PixelFactor);
-		EndSection();
+		BeginSection("Matching");
 
-		BeginSection("Final Matching");
-		modified |= ScalarProperty<float>("Fit Radius", "px", &params.fit.radius, &standard.fit.radius, 0, 10, 0.1f, PixelFactor);
-		modified |= matchAlgParamUI(params.fit.match, standard.fit.match, "px", PixelFactor);
+		modified |= ScalarProperty<float>("Find Radius", "px", &params.find.radius, &standard.find.radius, 0, 100, 1.0f, PixelFactor);
+		if (ImGui::TreeNode("Find Matching"))
+		{
+			modified |= matchAlgParamUI(params.find.match, standard.find.match, "px", PixelFactor);
+			ImGui::TreePop();
+		}
+
+		modified |= ScalarProperty<float>("Fit Radius", "px", &params.fit.radius, &standard.fit.radius, 0, 100, 1.0f, PixelFactor);
+		if (ImGui::TreeNode("Fit Matching"))
+		{
+			modified |= matchAlgParamUI(params.fit.match, standard.fit.match, "px", PixelFactor);
+			ImGui::TreePop();
+		}
+
 		EndSection();
 
 		BeginSection("Quality");
 		modified |= ScalarProperty<int>("Min Initial Obs", "", &params.minObservations, &standard.minObservations, 1, 20);
 		modified |= ScalarProperty<int>("Max Dropout Frames", "", &params.maxDropoutFrames, &standard.maxDropoutFrames, 0, 50);
 		EndSection();
+
+		EndCollapsingRegion();
+	}
+
+	if (BeginCollapsingRegion("Marker Tracking"))
+	{
+		auto &params = state.pipeline.params.marker;
+		const auto &standard = defaultParams.marker;
+		bool modified = false;
 
 		BeginSection("Filtering");
 
@@ -476,15 +575,16 @@ void InterfaceState::UpdateTrackingParameters(InterfaceWindow &window)
 		modified |= ScalarProperty<float>("Pos Dampening", "x", &params.filter.dampeningPos, &standard.filter.dampeningPos, 0, 1, 0.1f, 1, "%.4f");
 		modified |= ScalarProperty<float>("Pos Noise", "mm", &params.filter.noisePos, &standard.filter.noisePos, 0, 1000, 0.01f, 1000, "%.4f");
 
-		ImGui::Separator();
-
+		ImGui::SeparatorText("Unscented (UKF) Options");
 		modified |= ScalarProperty<float>("Unscented Alpha", "", &params.filter.sigmaAlpha, &standard.filter.sigmaAlpha, 0, 1, 0.1f, 1, "%.4f");
 		modified |= ScalarProperty<float>("Unscented Beta", "", &params.filter.sigmaBeta, &standard.filter.sigmaBeta, 0, 10, 0.1f, 1, "%.4f");
 		modified |= ScalarProperty<float>("Unscented Kappa", "", &params.filter.sigmaKappa, &standard.filter.sigmaKappa, 0, 10, 0.1f, 1, "%.4f");
 
-		ImGui::Separator();
-
-		modified |= ScalarProperty<int>("Pos Update Obs Limit", "", &params.filter.obsLimit, &standard.filter.obsLimit, 0, 20);
+		ImGui::SeparatorText("Position / Observation Update");
+		modified |= ScalarProperty<int>("Observation Update Limit", "", &params.filter.obsLimit, &standard.filter.obsLimit, 0, 20);
+		ImGui::SetItemTooltip("Set the observation limit to switch between position and observation update.\n"
+			"At or below this, the filter is updated with individual observations for a better covariance estimation.\n"
+			"Above this, the filter is updated with the optimised triangulated position for better accuracy.");
 		modified |= ScalarProperty<float>("StdDev Pos", "mm", &params.filter.stdDevPos, &standard.filter.stdDevPos, 0, 10, 0.01f, 1000, "%.4f");
 		modified |= ScalarProperty<float>("StdDev Obs", "px", &params.filter.stdDevObs, &standard.filter.stdDevObs, 0, 10, 0.1f, PixelFactor, "%.2f");
 
@@ -493,100 +593,45 @@ void InterfaceState::UpdateTrackingParameters(InterfaceWindow &window)
 		EndCollapsingRegion();
 	}
 
-	if (BeginCollapsingRegion("Triangulation Algorithms"))
-	{
-		TrackingParameters &params = state.pipeline.params;
-		const auto &standard = defaultParams;
-
-		BeginSection("Triangulation");
-		ScalarProperty<float>("Min Intersection Error", "mm", &params.tri.minIntersectError, &standard.tri.minIntersectError, 0, 10, 0.1f, 1000);
-		ScalarProperty<float>("Max Intersection Error", "mm", &params.tri.maxIntersectError, &standard.tri.maxIntersectError, 0, 10, 0.1f, 1000);
-		ScalarProperty<float>("Min Intersection Confidence", "", &params.tri.minIntersectionConfidence, &standard.tri.minIntersectionConfidence, 0, 10, 0.5f, 1, "%.1f");
-		ScalarProperty<int>("Max Refine Iterations", "", &params.tri.refineIterations, &standard.tri.refineIterations, 0, 50);
-		EndSection();
-
-		BeginSection("3D Target Detection / Registration");
-		ImGui::Checkbox("Quick Assign Target Matches", &params.detect.tri.quickAssignTargetMatches);
-		ScalarProperty<float>("Sigma Error", "o", &params.detect.tri.sigmaError, &standard.detect.tri.sigmaError, 0, 10, 0.1f);
-		ScalarProperty<float>("Pose Sigma Error", "o", &params.detect.tri.poseSigmaError, &standard.detect.tri.poseSigmaError, 0, 10, 0.1f);
-		ScalarProperty<int>("Min Point Count", "", &params.detect.tri.minPointCount, &standard.detect.tri.minPointCount, 0, 50);
-		ScalarProperty<float>("Max Error RMSE", "mm", &params.detect.tri.maxErrorRMSE, &standard.detect.tri.maxErrorRMSE, 0, 50, 0.1f);
-		ImGui::Spacing();
-		ScalarInput<int>("Min Relations Count", "", &triTargetMinRelations, 0, 100);
-		ScalarInput<float>("Min Relations Range", "mm", &triTargetMinDistance, 0, 100, 5.0f, 1000, "%.1f");
-		ScalarProperty<float>("Synthetic Covariance Sigma", "x", &params.detect.tri.covSigma, &standard.detect.tri.covSigma, 0, 10000000, 1.0f, 1, "%.1f");
-		EndSection();
-
-		EndCollapsingRegion();
-	}
-
-	if (BeginCollapsingRegion("Continuous Calibration"))
-	{
-		auto &params = state.pipeline.params.cont;
-		const auto &standard = defaultParams.cont;
-
-		BeginSection("Adding Target Observations");
-		ScalarProperty<int>("Min Strong Camera Samples ", "", &params.targetObs.minStrongCameraSamples, &standard.targetObs.minStrongCameraSamples, 0, 100);
-		ScalarProperty<int>("Min Strong Cameras", "", &params.targetObs.minStrongCameras, &standard.targetObs.minStrongCameras, 0, 10);
-		ScalarProperty<int>("Min Camera Samples ", "", &params.targetObs.minCameraSamples, &standard.targetObs.minCameraSamples, 0, 100);
-		ScalarProperty<int>("Min Total Samples", "", &params.targetObs.minTotalSamples, &standard.targetObs.minTotalSamples, 0, 100);
-		EndSection();
-
-		BeginSection("Camera Optimisation Subsampling");
-		{
-			auto &params = state.pipeline.params.cont.cameraOptSubsampling;
-			const auto &standard = defaultParams.cont.cameraOptSubsampling;
-			UpdateSubsamplingParameters(params, standard);
-		}
-		EndSection();
-
-		BeginSection("Target Optimisation Subsampling");
-		{
-			auto &params = state.pipeline.params.cont.targetOptSubsampling;
-			const auto &standard = defaultParams.cont.targetOptSubsampling;
-			UpdateSubsamplingParameters(params, standard);
-		}
-		EndSection();
-
-		EndCollapsingRegion();
-	}
-
-
 	if (BeginCollapsingRegion("Virtual Tracker"))
 	{
 		auto &params = state.pipeline.params.virt;
 		const auto &standard = defaultParams.virt;
 		bool modified = false;
 
-		BeginSection("Filtering");
+		if (BeginCollapsingSubsection("Filter Options"))
+		{
+			modified |= ScalarProperty<float>("Sigma Init State", "x", &params.filter.sigmaInitState, &standard.filter.sigmaInitState, 0, 10000, 1.0f, 1, "%.1f");
+			modified |= ScalarProperty<float>("Sigma Init Change", "x", &params.filter.sigmaInitChange, &standard.filter.sigmaInitChange, 0, 10000, 1.0f, 1, "%.1f");
+			modified |= ScalarProperty<float>("Sigma Track", "x", &params.filter.trackSigma, &standard.filter.trackSigma, 0, 10000, 1.0f, 1, "%.1f");
+			modified |= ScalarProperty<float>("Dampening Pos", "x", &params.filter.dampeningPos, &standard.filter.dampeningPos, 0, 1, 0.1f, 1, "%.4f");
+			modified |= ScalarProperty<float>("Dampening Rot", "x", &params.filter.dampeningRot, &standard.filter.dampeningRot, 0, 1, 0.1f, 1, "%.4f");
+			modified |= ScalarProperty<float>("Pos Noise", "mm", &params.filter.noisePos, &standard.filter.noisePos, 0, 1000, 0.01f, 1000, "%.4f");
+			modified |= ScalarProperty<float>("Rot Noise", "", &params.filter.noiseRot, &standard.filter.noiseRot, 0, 1000, 0.05f, 1000, "%.4f");
 
-		modified |= ScalarProperty<float>("Sigma Init State", "x", &params.filter.sigmaInitState, &standard.filter.sigmaInitState, 0, 10000, 1.0f, 1, "%.1f");
-		modified |= ScalarProperty<float>("Sigma Init Change", "x", &params.filter.sigmaInitChange, &standard.filter.sigmaInitChange, 0, 10000, 1.0f, 1, "%.1f");
-		modified |= ScalarProperty<float>("Sigma Track", "x", &params.filter.trackSigma, &standard.filter.trackSigma, 0, 10000, 1.0f, 1, "%.1f");
-		modified |= ScalarProperty<float>("Dampening Pos", "x", &params.filter.dampeningPos, &standard.filter.dampeningPos, 0, 1, 0.1f, 1, "%.4f");
-		modified |= ScalarProperty<float>("Dampening Rot", "x", &params.filter.dampeningRot, &standard.filter.dampeningRot, 0, 1, 0.1f, 1, "%.4f");
-		modified |= ScalarProperty<float>("Pos Noise", "mm", &params.filter.noisePos, &standard.filter.noisePos, 0, 1000, 0.01f, 1000, "%.4f");
-		modified |= ScalarProperty<float>("Rot Noise", "", &params.filter.noiseRot, &standard.filter.noiseRot, 0, 1000, 0.05f, 1000, "%.4f");
+			ImGui::SeparatorText("Unscented (UKF) Options");
+			modified |= ScalarProperty<float>("Unscented Alpha", "", &params.filter.sigmaAlpha, &standard.filter.sigmaAlpha, 0, 1, 0.1f, 1, "%.4f");
+			modified |= ScalarProperty<float>("Unscented Beta", "", &params.filter.sigmaBeta, &standard.filter.sigmaBeta, 0, 10, 0.1f, 1, "%.4f");
+			modified |= ScalarProperty<float>("Unscented Kappa", "", &params.filter.sigmaKappa, &standard.filter.sigmaKappa, 0, 10, 0.1f, 1, "%.4f");
 
-		ImGui::Separator();
+			EndCollapsingSubsection();
+		}
 
-		modified |= ScalarProperty<float>("Unscented Alpha", "", &params.filter.sigmaAlpha, &standard.filter.sigmaAlpha, 0, 1, 0.1f, 1, "%.4f");
-		modified |= ScalarProperty<float>("Unscented Beta", "", &params.filter.sigmaBeta, &standard.filter.sigmaBeta, 0, 10, 0.1f, 1, "%.4f");
-		modified |= ScalarProperty<float>("Unscented Kappa", "", &params.filter.sigmaKappa, &standard.filter.sigmaKappa, 0, 10, 0.1f, 1, "%.4f");
+		if (BeginCollapsingSubsection("Pose Update"))
+		{
+			modified |= ScalarProperty<float>("StdDev Pos", "mm", &params.filter.stdDevPos, &standard.filter.stdDevPos, 0, 10, 0.01f, 1000, "%.4f");
+			modified |= ScalarProperty<float>("StdDev Rot", "", &params.filter.stdDevEXP, &standard.filter.stdDevEXP, 0, 10, 0.05f, 1000, "%.4f");
 
-		ImGui::Separator();
+			EndCollapsingSubsection();
+		}
 
-		modified |= ScalarProperty<float>("StdDev Pos", "mm", &params.filter.stdDevPos, &standard.filter.stdDevPos, 0, 10, 0.01f, 1000, "%.4f");
-		modified |= ScalarProperty<float>("StdDev Rot", "", &params.filter.stdDevEXP, &standard.filter.stdDevEXP, 0, 10, 0.05f, 1000, "%.4f");
+		if (BeginCollapsingSubsection("Continuous Calibration (Experimental)"))
+		{
+			modified |= ScalarProperty<float>("Lerp Factor Pos", "x", &params.calibration.lerpFactorPos, &standard.calibration.lerpFactorPos, 0, 1, 0.001f, 1, "%.5f");
+			modified |= ScalarProperty<float>("Lerp Factor Rot", "x", &params.calibration.lerpFactorRot, &standard.calibration.lerpFactorRot, 0, 1, 0.001f, 1, "%.5f");
 
-		EndSection();
-
-		BeginSection("Calibration");
-
-		modified |= ScalarProperty<float>("Lerp Factor Pos", "x", &params.calibration.lerpFactorPos, &standard.calibration.lerpFactorPos, 0, 1, 0.001f, 1, "%.5f");
-		modified |= ScalarProperty<float>("Lerp Factor Rot", "x", &params.calibration.lerpFactorRot, &standard.calibration.lerpFactorRot, 0, 1, 0.001f, 1, "%.5f");
-
-		EndSection();
+			EndCollapsingSubsection();
+		}
 
 		EndCollapsingRegion();
 	}

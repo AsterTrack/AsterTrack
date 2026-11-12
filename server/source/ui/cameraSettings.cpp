@@ -173,16 +173,16 @@ void InterfaceState::UpdateCameraSettings(InterfaceWindow &window)
 			ImGui::SetItemTooltip("Do not refine blobs with pixel count above this threshold.");
 		};
 
-		if (ImGui::TreeNodeEx("Classification & Limits", ImGuiTreeNodeFlags_Framed))
+		if (BeginCollapsingRegion("Classification & Limits"))
 		{
 			limitsUI(proc.limits);
-			ImGui::TreePop();
+			EndCollapsingRegion();
 		}
 
-		if (ImGui::TreeNodeEx("Classification & Limits for Weak SBCs", ImGuiTreeNodeFlags_Framed))
+		if (BeginCollapsingRegion("Classification & Limits for Weak SBCs"))
 		{
 			limitsUI(config.limitsWeak);
-			ImGui::TreePop();
+			EndCollapsingRegion();
 		}
 
 		if (BeginCollapsingRegion("Preprocessing"))
@@ -190,10 +190,7 @@ void InterfaceState::UpdateCameraSettings(InterfaceWindow &window)
 			auto &params = proc.preproc;
 
 			ImGui::SeparatorText("Satellites");
-
-			BeginLabelledGroup("Handle Satellites");
-			updateProc |= ImGui::Combo("##Handle", &params.satellites.handle, "Keep\0Discard\0Merge\0\0");
-			ImGui::EndGroup();
+			updateProc |= ComboProperty("Handle Satellites", &params.satellites.handle, nullptr, "Keep\0Discard\0Merge\0\0");
 			ImGui::BeginDisabled(params.satellites.handle == 0);
 			updateProc |= ScalarInput<int>("Min Points in Main Blob", "pts", &params.satellites.minPointsMain, 1, 10000);
 			updateProc |= ScalarInput<int>("Max Points in Satellite", "pts", &params.satellites.maxPointsSatellite, 1, 100);
@@ -226,7 +223,7 @@ void InterfaceState::UpdateCameraSettings(InterfaceWindow &window)
 
 			ImGui::BeginDisabled(!config.overwriteInternals);
 
-			if (ImGui::TreeNodeEx("Resegmentation / Peak Detection", ImGuiTreeNodeFlags_Framed))
+			if (BeginCollapsingSubsection("Resegmentation / Peak Detection"))
 			{
 				auto &params = proc.peakDetect;
 
@@ -250,10 +247,10 @@ void InterfaceState::UpdateCameraSettings(InterfaceWindow &window)
 				updateProc |= SliderInput<int>("Min Stable Scales", &params.maximaHints.minStable, 0, 10);
 				updateProc |= SliderInput<int>("Min Scales", &params.maximaHints.minScale, 0, 10);
 
-				ImGui::TreePop();
+				EndCollapsingSubsection();
 			}
 
-			if (ImGui::TreeNodeEx("Resegmentation / Iterative Floodfill", ImGuiTreeNodeFlags_Framed))
+			if (BeginCollapsingSubsection("Resegmentation / Iterative Floodfill"))
 			{
 				auto &params = proc.floodfilling;
 
@@ -271,16 +268,16 @@ void InterfaceState::UpdateCameraSettings(InterfaceWindow &window)
 				updateProc |= SliderInput<float>("Limit Expansion Factor", &params.blob.limitExpansionFactor, 1.0f, 2.0f);
 				updateProc |= SliderInput<float>("Limit Expansion Base", &params.blob.limitExpansionBase, 0.0f, 10.0f);
 
-				ImGui::TreePop();
+				EndCollapsingSubsection();
 			}
 
-			if (ImGui::TreeNodeEx("Refinement", ImGuiTreeNodeFlags_Framed))
+			if (BeginCollapsingSubsection("Refinement"))
 			{
 				updateProc |= SliderInput<int>("Edge Target Value", &proc.refinement.targetEdgeVal, 0, 255);
 				updateProc |= SliderInput<float>("Max Edge Offset [px]", &proc.refinement.maxEdgeOffsetPX, 0.0f, 10.0f);
 				updateProc |= SliderInput<int>("Fitting Iterations", &proc.refinement.iterations, 0, 10);
 
-				ImGui::TreePop();
+				EndCollapsingSubsection();
 			}
 
 			ImGui::EndDisabled();

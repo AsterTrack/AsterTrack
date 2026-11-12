@@ -464,6 +464,7 @@ void InterfaceState::ResetWindowLayout()
 	ImGui::DockBuilderDockWindow(windows[WIN_POINT_CALIB_PARAMS].title.c_str(), sidePanelID);
 	ImGui::DockBuilderDockWindow(windows[WIN_TARGET_CALIB_PARAMS].title.c_str(), sidePanelID);
 	ImGui::DockBuilderDockWindow(windows[WIN_TRACKING_PARAMS].title.c_str(), sidePanelID);
+	ImGui::DockBuilderDockWindow(windows[WIN_PIPELINE_PARAMS].title.c_str(), sidePanelID);
 	ImGui::DockBuilderDockWindow(windows[WIN_SIMULATION_PARAMS].title.c_str(), sidePanelID);
 
 	ImGui::DockBuilderDockWindow(windows[WIN_LENS_SELECTION_TOOL].title.c_str(), sidePanelID);
@@ -771,6 +772,7 @@ bool InterfaceState::Init()
 	windows[WIN_POINT_CALIB_PARAMS] = InterfaceWindow(ICON_LA_SLIDERS_H " Point Calib", &InterfaceState::UpdatePointCalibParameters, false);
 	windows[WIN_TARGET_CALIB_PARAMS] = InterfaceWindow(ICON_LA_SLIDERS_H " Target Calib", &InterfaceState::UpdateTargetCalibParameters, false);
 	windows[WIN_TRACKING_PARAMS] = InterfaceWindow(ICON_LA_SLIDERS_H " Tracking", &InterfaceState::UpdateTrackingParameters, false);
+	windows[WIN_PIPELINE_PARAMS] = InterfaceWindow(ICON_LA_SLIDERS_H " Pipeline", &InterfaceState::UpdatePipelineParameters, false);
 	windows[WIN_SIMULATION_PARAMS] = InterfaceWindow(ICON_LA_SLIDERS_H " Simulation", &InterfaceState::UpdateSimulationParameters, false);
 	// Tools
 	windows[WIN_LENS_SELECTION_TOOL] = InterfaceWindow(ICON_LA_TOOLS " Lens Selection", &InterfaceState::UpdateLensSelectionTool, false);
@@ -1226,7 +1228,7 @@ void InterfaceState::StyleSizingAsterDark(ImGuiStyle *dst)
 	//style.SelectableTextAlign			= ImVec2(0.0f,0.0f);	// Alignment of selectable text. Defaults to (0.0f, 0.0f) (top-left aligned). It's generally important to keep this left-aligned if you want to lay multiple items on a same line.
 	style.SeparatorTextBorderSize		= 2.0f;					// Thickness of border in SeparatorText()
 	//style.SeparatorTextAlign			= ImVec2(0.0f,0.5f);	// Alignment of text within the separator. Defaults to (0.0f, 0.5f) (left aligned, center).
-	//style.SeparatorTextPadding			= ImVec2(20.0f,3.f);	// Horizontal offset of text from each edge of the separator + spacing on other axis. Generally small values. .y is recommended to be == FramePadding.y.
+	style.SeparatorTextPadding			= ImVec2(30.0f,3.f);	// Horizontal offset of text from each edge of the separator + spacing on other axis. Generally small values. .y is recommended to be == FramePadding.y.
 	//style.DisplayWindowPadding			= ImVec2(19,19);		// Window position are clamped to be visible within the display area or monitors by at least this amount. Only applies to regular windows.
 	style.DisplaySafeAreaPadding		= ImVec2(0,0);		// If you cannot see the edge of your screen (e.g. on a TV) increase the safe area padding. Covers popups/tooltips as well regular windows.
 	style.DockingSeparatorSize			= 3.0f;					// Thickness of resizing border between docked windows

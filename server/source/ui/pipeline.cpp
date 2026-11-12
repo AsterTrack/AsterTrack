@@ -1026,8 +1026,7 @@ static void ShowTrackingResults()
 		std::erase_if(trackers, [](auto &tracker){ return tracker.second.tracked.loaded == 0 && tracker.second.tracked.current == 0; });
 	}
 
-	ImGui::AlignTextToFramePadding();
-	if (ImGui::TreeNode("Filtering Options"))
+	if (BeginCollapsingSubsection("Filtering Options"))
 	{
 		ImGui::BeginGroup();
 		ImGui::Checkbox("Trim Trackers", &trimTrackers);
@@ -1051,7 +1050,7 @@ static void ShowTrackingResults()
 
 		ImGui::Checkbox("Ignore Virtual Trackers", &ignoreVirtualTrackers);
 
-		ImGui::TreePop();
+		EndCollapsingSubsection();
 	}
 
 	#define FMT_SUM(label, stat, t, fac, fmt) ImGui::Text(label fmt "  [" fmt "]  +" fmt " -" fmt "", (t)stat.current.sum*fac, (t)stat.loaded.sum*fac, (t)stat.added.sum*fac, (t)stat.removed.sum*fac)
@@ -1066,9 +1065,7 @@ static void ShowTrackingResults()
 
 	if (markers.count.current > 0 || markers.count.loaded > 0)
 	{
-		ImGui::AlignTextToFramePadding();
-		bool open = ImGui::TreeNodeEx("Markers", ImGuiTreeNodeFlags_SpanFullWidth | ImGuiTreeNodeFlags_AllowOverlap);
-		if (open)
+		if (BeginCollapsingSubsection("Markers"))
 		{
 			ImGui::Text("Total Points: %u  [%u]  +%u -%u", markers.count.current, markers.count.loaded, markers.count.added, markers.count.removed);
 			ImGui::Text("Triangulations: %u  [%u]  +%u -%u", markers.triCount.current, markers.triCount.loaded, markers.triCount.added, markers.triCount.removed);
@@ -1086,7 +1083,7 @@ static void ShowTrackingResults()
 			ImGui::Text("    Marker Tracking: %.2fms  [%.2fms]", markers.dtCurrent.markerTrack, markers.dtLoaded.markerTrack);
 			ImGui::Text("    Triangulation: %.2fms  [%.2fms]", markers.dtCurrent.triangulation, markers.dtLoaded.triangulation);
 			ImGui::Text("    Marker Clustering: %.2fms  [%.2fms]", markers.dtCurrent.markerCluster, markers.dtLoaded.markerCluster);
-			ImGui::TreePop();
+			EndCollapsingSubsection();
 		}
 	}
 
@@ -1102,8 +1099,7 @@ static void ShowTrackingResults()
 	for (auto &trackedTarget : trackers)
 	{
 		ImGui::PushID(trackedTarget.first);
-		ImGui::AlignTextToFramePadding();
-		bool open = ImGui::TreeNodeEx(trackedTarget.second.label.c_str(), ImGuiTreeNodeFlags_SpanFullWidth | ImGuiTreeNodeFlags_AllowOverlap);
+		bool open = BeginCollapsingSubsection(trackedTarget.second.label.c_str());
 		SameLineTrailing(ImGui::CalcTextSize("Compare").x + ImGui::GetStyle().FramePadding.x*2);
 		if (ImGui::Button("Compare"))
 		{
@@ -1143,7 +1139,7 @@ static void ShowTrackingResults()
 				FMT_DIST(tgt.error, float, PixelFactor, "%.2fpx", "%.3fpx", "%.2fpx")
 			ImGui::Text("Times :");
 			FMT_DIST(tgt.time, float, 1, "%.2fms", "%.3fms", "%.2fms")
-			ImGui::TreePop();
+			EndCollapsingSubsection();
 		}
 		ImGui::PopID();
 	}

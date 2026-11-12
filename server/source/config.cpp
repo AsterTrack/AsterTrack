@@ -1393,6 +1393,8 @@ std::optional<ErrorMessage> saveRecording(const std::string &path, const std::st
 					jsBlobs.push_back(std::move(jsBlob));
 				}
 			}
+			else
+				jsCamera["received"] = false;
 			if (camera.image)
 			{
 				auto &image = *camera.image;
@@ -1647,6 +1649,8 @@ std::optional<ErrorMessage> saveTrackingResults(std::string &path, const Trackin
 		jsFrame["markers"] = json::array();
 		for (const auto &mk : frame.markers3D)
 		{
+			if (mk.pos.hasNaN())
+				continue;
 			jsFrame["markers"].emplace_back(json::array({
 				mk.id,
 				mk.pos.x(),

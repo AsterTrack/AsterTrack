@@ -964,10 +964,14 @@ void InterfaceState::UpdateControl(InterfaceWindow &window)
 
 		EndCollapsingRegion();
 	}
-	else
+	else if (controlThread)
 	{
+		controlThread->request_stop();
+		state.sideline.advance.mode.notify_all();
 		controlThread = nullptr;
-		frameRanges.clear();
+		for (auto &range : frameRanges)
+			range.dirty = range.updated = true;
+		//frameRanges.clear();
 	}
 
 	if (ImGui::CollapsingHeader("Disable Cameras"))

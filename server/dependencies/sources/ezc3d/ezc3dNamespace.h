@@ -42,6 +42,7 @@
 
 // Includes for standard library
 #include <memory>
+#include <fstream>
 
 #include "ezc3d/ezc3dConfig.h"
 #ifdef _WIN32

@@ -341,7 +341,9 @@ public:
 
 	virtual void DoubleClick(int index)
 	{
-		m_vis->target.markerSelect[index] = !m_vis->target.markerSelect[index];
+		if (index < m_vis->target.markerSelect.size())
+			m_vis->target.markerSelect[index] = !m_vis->target.markerSelect[index];
+		// else may not be associated with target calibration
 	}
 
 	virtual void CustomDrawCompact(int index, ImDrawList* draw_list, const ImRect& rc, const ImRect& clippingRect)

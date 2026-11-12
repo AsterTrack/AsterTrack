@@ -416,9 +416,10 @@ void InterfaceState::UpdateTrackingParameters(InterfaceWindow &window)
 			frameRelevantParametersDirty = true;
 		if (state.mode == MODE_Replay || state.mode == MODE_Simulation)
 		{ // In replay/simulation
-			if (modified && state.sideline.advance.mode == 0 && visState.targetMatching.debug.frameNum == pipeline.frameNum)
+			auto &debugVis = visState.targetMatching.debug;
+			if (modified && state.sideline.advance.mode == 0 && debugVis.frameNum >= 0 && debugVis.frameNum == pipeline.frameNum)
 			{ // Debugging tracking, automatically track frame again
-				visState.targetMatching.debug.needsUpdate = true;
+				debugVis.needsUpdate = true;
 			}
 			if (trustMod)
 			{ // Debugging trust values, simulate new filter parameters on recent history

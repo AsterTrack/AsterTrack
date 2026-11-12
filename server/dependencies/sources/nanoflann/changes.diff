@@ -1,0 +1,91 @@
+diff --git a/server/dependencies/sources/nanoflann/nanoflann.hpp b/server/dependencies/sources/nanoflann/nanoflann.hpp
+index 141a5085..1f73a7ad 100644
+--- a/server/dependencies/sources/nanoflann/nanoflann.hpp
++++ b/server/dependencies/sources/nanoflann/nanoflann.hpp
+@@ -1323,13 +1323,15 @@ struct KDTreeSingleIndexAdaptorParams
+ {
+     KDTreeSingleIndexAdaptorParams(
+         size_t                        _leaf_max_size  = 10,
++        double                        _dimensions_epsilon = 0.00001,
+         KDTreeSingleIndexAdaptorFlags _flags          = KDTreeSingleIndexAdaptorFlags::None,
+         unsigned int                  _n_thread_build = 1)
+-        : leaf_max_size(_leaf_max_size), flags(_flags), n_thread_build(_n_thread_build)
++        : leaf_max_size(_leaf_max_size), dimensions_epsilon(_dimensions_epsilon), flags(_flags), n_thread_build(_n_thread_build)
+     {
+     }
+ 
+     size_t                        leaf_max_size;
++    double                        dimensions_epsilon;
+     KDTreeSingleIndexAdaptorFlags flags;
+     unsigned int                  n_thread_build;
+ };
+@@ -1723,6 +1725,7 @@ class KDTreeBaseClass
+     };
+ 
+     Size leaf_max_size_ = 0;
++    DistanceType dimensions_epsilon_ = 0.00001;
+ 
+     /// Number of thread for concurrent tree build
+     Size n_thread_build_ = 1;
+@@ -2345,10 +2348,10 @@ class KDTreeBaseClass
+ 
+     void middleSplit_(
+         const Derived& obj, const Offset ind, const Size count, Offset& index, Dimension& cutfeat,
+-        DistanceType& cutval, const BoundingBox& bbox)
++        DistanceType& cutval, BoundingBox& bbox)
+     {
+         const Dimension dims = static_cast<Dimension>(veclen(obj));
+-        const auto      EPS  = static_cast<DistanceType>(0.00001);
++        const auto      EPS  = static_cast<DistanceType>(obj.dimensions_epsilon_);
+ 
+         // Spans, spreads and the split value below are all computed in
+         // DistanceType, which detail::checked_distance_type guarantees to be
+@@ -2373,7 +2376,6 @@ class KDTreeBaseClass
+         cutfeat                       = 0;
+         bool               first      = true;
+         DistanceType       max_spread = DistanceType();
+-        ElementType        min_elem = 0, max_elem = 0;
+         const DistanceType threshold = (1 - EPS) * max_span;
+ 
+         for (Dimension dim = 0; dim < dims; ++dim)
+@@ -2405,14 +2407,15 @@ class KDTreeBaseClass
+                 local_max       = std::max(local_max, val);
+             }
+ 
++            bbox[dim].low = local_min;
++            bbox[dim].high = local_max;
++
+             const DistanceType spread = detail::diff_as<DistanceType>(local_max, local_min);
+             if (first || spread > max_spread)
+             {
+                 first      = false;
+                 cutfeat    = dim;
+                 max_spread = spread;
+-                min_elem   = local_min;
+-                max_elem   = local_max;
+             }
+         }
+ 
+@@ -2422,13 +2425,7 @@ class KDTreeBaseClass
+         const DistanceType lo = static_cast<DistanceType>(bbox[cutfeat].low);
+         const DistanceType hi = static_cast<DistanceType>(bbox[cutfeat].high);
+ 
+-        DistanceType split_val = lo + (hi - lo) / 2;
+-        if (split_val < static_cast<DistanceType>(min_elem))
+-            split_val = static_cast<DistanceType>(min_elem);
+-        if (split_val > static_cast<DistanceType>(max_elem))
+-            split_val = static_cast<DistanceType>(max_elem);
+-
+-        cutval = split_val;
++        cutval = lo + (hi - lo) / 2;
+ 
+         // Optimized partitioning
+         Offset lim1, lim2;
+@@ -2865,6 +2862,7 @@ class KDTreeSingleIndexAdaptor
+         Base::dim_                 = dimensionality;
+         if (DIM > 0) Base::dim_ = DIM;
+         Base::leaf_max_size_ = params.leaf_max_size;
++        Base::dimensions_epsilon_ = params.dimensions_epsilon;
+         if (params.n_thread_build > 0)
+         {
+             Base::n_thread_build_ = params.n_thread_build;

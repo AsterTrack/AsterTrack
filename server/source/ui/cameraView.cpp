@@ -278,8 +278,9 @@ void InterfaceState::UpdateCameraUI(CameraView &view)
 	{
 		displaySceneLabels(view.vis.observations.labels);
 	}
-	if (state.pipeline.phase == PHASE_Tracking && visState.targetMatching.debug.frameNum > 0 &&
-		visState.targetMatching.debug.trackerID == visState.tracker.focusedID && visState.targetMatching.debugMatchingState)
+	auto &debugVis = visState.targetMatching.debug;
+	if (state.pipeline.phase == PHASE_Tracking && visState.targetMatching.debugMatchingState &&
+		debugVis.frameNum >= 0 && debugVis.trackerID == visState.tracker.focusedID)
 	{
 		auto &trkVis = visState.targetMatching;
 		int camera = view.camera->pipeline->index;
@@ -1178,7 +1179,7 @@ static void visualiseCamera(const ServerState &state, VisualisationState &visSta
 			}
 
 			auto &debugVis = visState.targetMatching.debug;
-			if (debugVis.frameNum > 0 && debugVis.frameNum != frame->num)
+			if (debugVis.frameNum >= 0 && debugVis.frameNum != frame->num)
 				debugVis = {}; // Any one camera can reset
 			if (displayInternalDebug && visState.targetMatching.debugMatchingState &&
 				debugVis.frameNum == frame->num && debugVis.trackerID == visState.tracker.focusedID)

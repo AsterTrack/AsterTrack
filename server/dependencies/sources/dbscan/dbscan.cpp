@@ -5,6 +5,7 @@
 
 #include "nanoflann/nanoflann.hpp"
 
+#include <iterator>
 #include <vector>
 
 /**
@@ -77,7 +78,7 @@ template<int N, typename Scalar, typename Index, typename Adaptor>
 static std::vector<std::vector<Index>> dbscanImpl(const Adaptor &adapt, Scalar eps, int min_pts)
 {
 	using KDTree = nanoflann::KDTreeSingleIndexAdaptor<nanoflann::L2_Simple_Adaptor<Scalar, Adaptor>, Adaptor, N, Index>;
-	KDTree index(N, adapt, nanoflann::KDTreeSingleIndexAdaptorParams(10));
+	KDTree index(N, adapt, nanoflann::KDTreeSingleIndexAdaptorParams(10, nanoflann::KDTreeSingleIndexAdaptorFlags::None, 1, 0.2));
 	index.buildIndex();
 
 	eps *= eps;
@@ -92,7 +93,7 @@ static std::vector<std::vector<Index>> dbscanImpl(const Adaptor &adapt, Scalar e
 	{
 		if (visited[i]) continue;
 
-		index.radiusSearch(adapt.elem_ptr(i), eps, matches, nanoflann::SearchParameters(0.0, false));
+		int found = index.radiusSearch(adapt.elem_ptr(i), eps, matches, nanoflann::SearchParameters(0.0, false));
 		if (matches.size() < static_cast<Index>(min_pts)) continue;
 		visited[i] = true;
 
@@ -105,10 +106,10 @@ static std::vector<std::vector<Index>> dbscanImpl(const Adaptor &adapt, Scalar e
 			if (visited[nb_idx]) continue;
 			visited[nb_idx] = true;
 
-			index.radiusSearch(adapt.elem_ptr(nb_idx), eps, sub_matches, nanoflann::SearchParameters(0.0, false));
+			found = index.radiusSearch(adapt.elem_ptr(nb_idx), eps, sub_matches, nanoflann::SearchParameters(0.0, false));
 
-			if (sub_matches.size() >= static_cast<Index>(min_pts))
-			{
+			//if (sub_matches.size() >= static_cast<Index>(min_pts))
+			{ // Condition is not intended, and may easily result in non-deterministic clustering, so ignore
 				std::copy(sub_matches.begin(), sub_matches.end(), std::back_inserter(matches));
 			}
 			cluster.push_back((Index)adapt.index(nb_idx));

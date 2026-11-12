@@ -26,6 +26,7 @@ SOFTWARE.
 #ifndef BLOCKED_VECTOR_H
 #define BLOCKED_VECTOR_H
 
+#include <cmath>
 #include <cassert>
 #include <iterator>
 #include <vector>

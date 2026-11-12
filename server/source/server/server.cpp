@@ -45,6 +45,7 @@ std::atomic<bool> dbg_isBreaking;
 std::atomic<int> dbg_debugging;
 
 #include <fstream>
+#include <filesystem>
 
 // ----------------------------------------------------------------------------
 // Server Lifetime

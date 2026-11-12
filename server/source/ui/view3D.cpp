@@ -801,8 +801,9 @@ static void visualiseState3D(const ServerState &state, VisualisationState &visSt
 	thread_local std::vector<VisModel> covariances;
 	covariances.clear();
 
-	auto &trkDbg = visState.targetMatching.debug;
-	bool debugging = state.pipeline.phase == PHASE_Tracking && trkDbg.frameNum == frame.num && trkDbg.trackerID == visState.tracker.focusedID;
+	auto &debugVis = visState.targetMatching.debug;
+	bool debugging = state.pipeline.phase == PHASE_Tracking && debugVis.trackerID == visState.tracker.focusedID &&
+		debugVis.frameNum >= 0 && debugVis.frameNum == frame.num;
 	for (auto &trackRecord : frame.trackers)
 	{
 		if (!trackRecord.result.isDetected() && !trackRecord.result.isTracked()) continue;
@@ -810,7 +811,7 @@ static void visualiseState3D(const ServerState &state, VisualisationState &visSt
 			[&](auto &t){ return t.id == trackRecord.id; });
 		if (trackerIt == state.trackerConfigs.end()) continue;
 		auto tracker = *trackerIt;
-		bool trackerDebugged = debugging && trkDbg.trackerID == tracker.id;
+		bool trackerDebugged = debugging && debugVis.trackerID == tracker.id;
 		bool hidePose = view3D.virtualCameraTrackerID == tracker.id; // Obstructing view
 		if (tracker.type == TrackerConfig::TRACKER_MARKER)
 		{
@@ -1010,8 +1011,8 @@ static void visualiseState3D(const ServerState &state, VisualisationState &visSt
 		{ // Visualise samples on covariance ellipsoid shell
 			thread_local std::vector<VisPoint> samples;
 			const auto &tgtMatch = !trackerDebugged? *trackRecord.match2D.get() :
-				(trkDbg.showInitial? trkDbg.initialMatch2D :
-					(trkDbg.showEdited? trkDbg.editedMatch2D : trkDbg.targetMatch2D));
+				(debugVis.showInitial? debugVis.initialMatch2D :
+					(debugVis.showEdited? debugVis.editedMatch2D : debugVis.targetMatch2D));
 			samples.clear();
 			Color devCol = { 1.0f, 1.0f, 1.0f, 1.0f };
 			Color hypCol = { 0.5f, 1.0f, 1.0f, 0.4f };
@@ -1051,8 +1052,8 @@ static void visualiseState3D(const ServerState &state, VisualisationState &visSt
 			if (visState.tracking.showTargetObserved && trackerDebugged)
 			{
 				covariances.pop_back(); // Replace observed with debugging state
-				const auto &tgtMatch = trkDbg.showInitial? trkDbg.initialMatch2D :
-					(trkDbg.showEdited? trkDbg.editedMatch2D : trkDbg.targetMatch2D);
+				const auto &tgtMatch = debugVis.showInitial? debugVis.initialMatch2D :
+					(debugVis.showEdited? debugVis.editedMatch2D : debugVis.targetMatch2D);
 				covariances.emplace_back(composeCovarianceTransform(
 					tgtMatch.pose.translation(), tgtMatch.covariance.topLeftCorner<3,3>(),
 					visState.tracking.scaleCovariance), colObserved);

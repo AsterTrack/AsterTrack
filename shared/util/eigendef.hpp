@@ -99,8 +99,8 @@ typedef LensCalib_t<CVScalar> LensCalib;
 template<typename Scalar>
 struct CameraCalib_t
 {
-	CameraID id = CAMERA_ID_NONE;
-	int index = -1; // Merely for algorithms to organise that only have access to camera calibrations
+	CameraID id;
+	int index; // Merely for algorithms to organise that only have access to camera calibrations
 	Eigen::Transform<Scalar,3,Eigen::Isometry> transform; // Source camera transform
 	Eigen::Transform<Scalar,3,Eigen::Isometry> view; // := Inverse transform
 	Eigen::Transform<Scalar,3,Eigen::Projective> projection; // := Projection(f, principalPoint)
@@ -114,14 +114,14 @@ struct CameraCalib_t
 		Scalar p1;
 		Scalar p2;
 		Scalar k3;
-	} distortion = {};
+	} distortion;
 	int lensID;
 
 	/**
 	 * Scale factor for resolution of camera over default assumed by PixelFactor.
 	 * May scale errors and parameters when appropriate.
 	 */
-	float resFactor = 1.0f;
+	float resFactor;
 
 	/**
 	 * Update the view and camera matrix when transform or intrinsiv parameters of cameras changed
@@ -156,21 +156,22 @@ struct CameraCalib_t
 	}
 
 	CameraCalib_t()
+		: id(CAMERA_ID_NONE), index(-1), lensID(-1), resFactor(1.0)
 	{
 		transform.setIdentity();
-		f = 1;
-		fInv = 1;
+		f = (Scalar)1;
+		fInv = (Scalar)1;
 		principalPoint.setZero();
-		distortion.k1 = 0;
-		distortion.k2 = 0;
-		distortion.p1 = 0;
-		distortion.p2 = 0;
-		distortion.k3 = 0;
-		lensID = -1;
+		distortion.k1 = (Scalar)0;
+		distortion.k2 = (Scalar)0;
+		distortion.p1 = (Scalar)0;
+		distortion.p2 = (Scalar)0;
+		distortion.k3 = (Scalar)0;
 		UpdateDerived();
 	}
 
 	CameraCalib_t(LensCalib_t<Scalar> lens)
+		: id(CAMERA_ID_NONE), index(-1), lensID(lens.id), resFactor(1.0)
 	{
 		transform.setIdentity();
 		f = lens.f;
@@ -178,10 +179,9 @@ struct CameraCalib_t
 		principalPoint.setZero();
 		distortion.k1 = lens.k1;
 		distortion.k2 = lens.k2;
-		distortion.p1 = 0;
-		distortion.p2 = 0;
+		distortion.p1 = (Scalar)0;
+		distortion.p2 = (Scalar)0;
 		distortion.k3 = lens.k3;
-		lensID = lens.id;
 		UpdateDerived();
 	}
 };

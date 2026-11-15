@@ -73,10 +73,10 @@ void InterfaceState::UpdateTargetCalibParameters(InterfaceWindow &window)
 	{
 		auto &view = calibParams.view;
 		const auto &standard = defaultParams.view;
-		ScalarProperty<float>("Initial Tolerance", "x", &view.initialOptTolerance, &standard.initialOptTolerance, 0, 100, 0.1f);
-		ScalarProperty<int>("Initial Iterations Max", "", &view.initialOptLimit, &standard.initialOptLimit, 1, 100);
-		ScalarProperty<float>("Manual Tolerance", "x", &view.manualOptTolerance, &standard.manualOptTolerance, 0, 100, 0.01f);
-		ScalarProperty<int>("Manual Iterations Max", "", &view.manualOptLimitIncrease, &standard.manualOptLimitIncrease, 1, 100);
+		ScalarProperty<float>("Initial Tolerance", "x", &view.initialOptTolerance, &standard.initialOptTolerance, 0, 1000, 0.1f);
+		ScalarProperty<int>("Initial Iterations Max", "", &view.initialOptLimit, &standard.initialOptLimit, 1, 1000);
+		ScalarProperty<float>("Manual Tolerance", "x", &view.manualOptTolerance, &standard.manualOptTolerance, 0, 1000, 0.01f);
+		ScalarProperty<int>("Manual Iterations Max", "", &view.manualOptLimitIncrease, &standard.manualOptLimitIncrease, 1, 1000);
 		ScalarProperty<float>("Trigger Outlier Sigma", "o", &view.outlierSigmas.trigger, &standard.outlierSigmas.trigger, 1, 10, 0.1f);
 		ScalarProperty<float>("Sample Outlier Sigma", "o", &view.outlierSigmas.sample, &standard.outlierSigmas.sample, 1, 10, 0.1f);
 		ScalarProperty<float>("Frame Outlier Sigma", "o", &view.outlierSigmas.frame, &standard.outlierSigmas.frame, 1, 10, 0.1f);

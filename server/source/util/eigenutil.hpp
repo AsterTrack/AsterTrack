@@ -157,7 +157,6 @@ Eigen::Matrix<Scalar, 3, 3> DecodeAARot(const Eigen::MatrixBase<Derived> &rotVec
 {
 	Eigen::Matrix<Scalar,3,1> axis = rotVec.template cast<Scalar>();
 	Scalar angle = axis.norm();
-	Eigen::Transform<Scalar, 3, Eigen::Isometry> pose;
 	return Eigen::AngleAxis<Scalar>(angle - (Scalar)1, axis / angle).toRotationMatrix();
 }
 
@@ -217,15 +216,24 @@ inline Eigen::Projective3f createProjectionMatrixGL(const CameraCalib &calib, co
 /**
  * Create projection matrix given field of view
  */
-template<typename Scalar = CVScalar>
-inline Eigen::Transform<Scalar,3,Eigen::Projective> createProjectionMatrixCV(const CameraCalib &calib)
+template<typename Scalar = CVScalar, typename CameraScalar>
+inline Eigen::Transform<Scalar,3,Eigen::Projective> createProjectionMatrixCV(const CameraCalib_t<CameraScalar> &calib)
 {
 	Eigen::Transform<Scalar,3,Eigen::Projective> p;
-	p.matrix() << 
+	p.setIdentity();
+	p(0,0) = calib.f;
+	p(1,1) = calib.f;
+	p(2,2) = (Scalar)1;
+	p(3,3) = (Scalar)0;
+	p(3,2) = (Scalar)1;
+	p(0,2) = calib.principalPoint.x();
+	p(1,2) = calib.principalPoint.y();
+	// Following doesn't work if Scalar is an AutoDiff object (e.g. ceres jet)
+	/* p.matrix() << 
 		calib.f, 0, calib.principalPoint.x(), 0,
 		0, calib.f, calib.principalPoint.y(), 0,
 		0, 0, 1, 0,
-		0, 0, 1, 0;
+		0, 0, 1, 0; */
 	return p;
 }
 
@@ -339,7 +347,7 @@ template<typename Scalar>
 inline void CameraCalib_t<Scalar>::UpdateDerived()
 {
 	view = transform.inverse(); // Very cheap inverse 
-	projection = createProjectionMatrixCV<Scalar>(*this);
+	projection = createProjectionMatrixCV<Scalar, Scalar>(*this);
 	camera = projection * view;
 }
 
@@ -528,9 +536,7 @@ inline Eigen::Matrix<Scalar,2,1> distortPointUnstable(const CameraCalib_t<CalibS
 template<typename Scalar, typename CalibScalar = double>
 inline Eigen::Matrix<Scalar,2,1> undistortPoint(const CameraCalib_t<CalibScalar> &camera, const Eigen::Matrix<Scalar,2,1> &point)
 {
-	// NOTE: This is different from most theory
-	// Usually you multiply with fInv
-	// And in other libraries (OpenCV), distort and undistort is switched
+	// In other libraries like OpenCV, distort and undistort is switched
 	// As there, undistortion is done by a lookup into a table (which is generated with the distort function)
 	// In the end, what exact distortion model is used doesn't really matter
 	// Optimisation will try to fit it to the data either way

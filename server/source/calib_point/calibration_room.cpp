@@ -19,9 +19,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "calib/optimisation.hpp"
 #include "calib/detail/utilities.hpp" // getErrorStats
-#include "calib/detail/ReprojectionError.hpp"
+#include "calib/detail/residuals.hpp"
 
 #include "util/log.hpp"
+#include "util/util.hpp"
 #include "util/eigenutil.hpp"
 #include "util/eigenalg.hpp"
 
@@ -49,26 +50,22 @@ OptErrorRes determinePointOutliers(ObsData &data, const std::vector<CameraCalib>
 	assert(data.targets.empty());
 
 	typedef ScalarInternal Scalar;
-	std::vector<CameraCalib_t<Scalar>> camerasInternal(cameraCalibs.size());
-	for (int c = 0; c < cameraCalibs.size(); c++)
-		camerasInternal[c] = cameraCalibs[c];
 
 	// Initialise optimisation error term, preparing the data (minus existing outliers)
-	ReprojectionError<Scalar> errorTerm(camerasInternal, data);
-	if (errorTerm.values() == 0)
+	ObservationErrorTerms<Scalar, false> errorTerm(data, cameraCalibs);
+	if (errorTerm.residualCount == 0)
 	{
 		LOGC(LWarn, "Got no data to calculate outliers for!\n");
 		return {};
 	}
-	VectorX<Scalar> errorVec(errorTerm.values());
 	VectorX<Scalar> cameraErrorsIn = VectorX<Scalar>::Zero(cameraCalibs.size());
 	VectorX<Scalar> cameraErrorsTotal = VectorX<Scalar>::Zero(cameraCalibs.size());
 	std::vector<int> cameraInCounts(cameraCalibs.size(), 0);
 	std::vector<int> cameraTotalCounts(cameraCalibs.size(), 0);
 
 	// Create initial error stats
-	errorTerm.m_options.ignoreOutliers = false;
-	errorTerm.calculateError(camerasInternal, errorVec);
+	VectorX<Scalar> errorVec(errorTerm.residualCount);
+	errorTerm.evaluateErrorsOnInput<false>(errorVec);
 	if (errorVec.hasNaN())
 	{
 		LOGC(LWarn, "Error Vector has NaNs!\n");

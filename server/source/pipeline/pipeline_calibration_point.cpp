@@ -377,11 +377,10 @@ static void ThreadCalibrationOptimisation(PipelineState *pipeline, std::shared_p
 			LOGC(LWarn, "Current errors has NaNs after optimisation step %d: (%f, %f, %f)\n",
 				state->numSteps, errors.mean, errors.stdDev, errors.max);
 
-		{ // Update calibration
-			auto camera_lock = pipeline->cameras.contextualLock();
-			AdoptNewCalibrations(*pipeline, *camera_lock, calibs);
-		}
-		SignalCameraCalibUpdate(calibs);
+		// Update copied calibrations (to not disturb optimisation)
+		std::vector<CameraCalib> updateCalibs = calibs;
+		AdoptNewCalibrations(*pipeline, *pipeline->cameras.contextualLock(), updateCalibs);
+		SignalCameraCalibUpdate(updateCalibs);
 
 		if (errors.max > errors.mean + params.outliers.sigma.trigger*errors.stdDev)
 		{
@@ -509,11 +508,10 @@ static void ThreadCalibrationOptimisationTarget(PipelineState *pipeline, std::sh
 			LOGC(LWarn, "Current errors has NaNs after optimisation step %d: (%f, %f, %f)\n",
 				state->numSteps, errors.mean, errors.stdDev, errors.max);
 
-		{ // Update calibration
-			auto camera_lock = pipeline->cameras.contextualLock();
-			AdoptNewCalibrations(*pipeline, *camera_lock, calibs);
-		}
-		SignalCameraCalibUpdate(calibs);
+		// Update copied calibrations (to not disturb optimisation)
+		std::vector<CameraCalib> updateCalibs = calibs;
+		AdoptNewCalibrations(*pipeline, *pipeline->cameras.contextualLock(), updateCalibs);
+		SignalCameraCalibUpdate(updateCalibs);
 
 		LOGCL("Intermediate result with subsampled tracker database:");
 		updateReprojectionErrors(subsampled, calibs, false, true, false);

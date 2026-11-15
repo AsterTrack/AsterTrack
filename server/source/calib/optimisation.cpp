@@ -18,13 +18,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 #define EIGEN_HAS_OPENMP
 
 #include "optimisation.hpp"
+
 #include "calib/detail/utilities.hpp"
-#include "calib/detail/ReprojectionError.hpp"
+#include "calib/detail/parameters.hpp"
+#include "calib/detail/residuals.hpp"
 
 #include "util/log.hpp"
-
-#include "unsupported/Eigen/NonLinearOptimization"
-#include "Eigen-custom/LevenbergMarquardtSparse.hpp"
 
 #include <float.h>
 #include <algorithm>
@@ -38,54 +37,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 /* Functions */
 
-const char *getStopCodeText(int status)
-{
-	switch (status)
-	{
-	case Eigen::LevenbergMarquardtSpace::ImproperInputParameters:
-		return "Improper optimisation input parameters!";
-	case Eigen::LevenbergMarquardtSpace::RelativeReductionTooSmall:
-		return "Reached ftol limit, relative reduction too small!";
-	case Eigen::LevenbergMarquardtSpace::RelativeErrorTooSmall:
-		return "Reached xtol limit, relative error too small!";
-	case Eigen::LevenbergMarquardtSpace::RelativeErrorAndReductionTooSmall:
-		return "Reached ftol and xtol limit, relative error and reduction too small!";
-	case Eigen::LevenbergMarquardtSpace::CosinusTooSmall:
-		return "Reached gtol limit, gradient too small!";
-	case Eigen::LevenbergMarquardtSpace::TooManyFunctionEvaluation:
-		return "Reached function evaluation limit!";
-	case Eigen::LevenbergMarquardtSpace::FtolTooSmall:
-		return "Reached F Tolerance limit!";
-	case Eigen::LevenbergMarquardtSpace::XtolTooSmall:
-		return "Reached X Tolerance limit!";
-	case Eigen::LevenbergMarquardtSpace::GtolTooSmall:
-		return "Reached G Tolerance limit!";
-	case Eigen::LevenbergMarquardtSpace::UserAsked:
-		return "User asked!";
-	default:
-		if (status > 0 && status < 10)
-		{
-			thread_local std::string text = "Ending optimisation with unknown error code 0!";
-			thread_local const int len = text.length();
-			text[len-2] = '0' + ((uint8_t)status)%10;
-			return text.c_str();
-		}
-		else
-			return "";
-	}
-}
-
-OptStopCode getStopCode(int status)
-{
-	if (status == Eigen::LevenbergMarquardtSpace::ImproperInputParameters)
-		return OptStopCode::BAD_PARAMS;
-	else if (status == Eigen::LevenbergMarquardtSpace::UserAsked)
-		return OptStopCode::ABORTED;
-	else if (status == Eigen::LevenbergMarquardtSpace::TooManyFunctionEvaluation)
-		return OptStopCode::BAD_SOLUTION;
-	else
-		return OptStopCode::SUCCESS;
-}
+OptStopCode optimiseDataCeres(const OptimisationOptions &opt, ObsData &data, std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor);
 
 /**
  * Calculates, logs and returns overall camera reprojection errors
@@ -100,28 +52,23 @@ OptErrorRes updateReprojectionErrors(ObsData &data, const std::vector<CameraCali
 		return {};
 	}
 	ScopedLogCategory optLogCategory(LOptimisation, false);
-	
-	// NOTE: Currently, target outliers are actually removed, so lm.fvec does not actually include them, so no need to compensate for them here
-	int removedOutlierCount = 0;
-	for (auto &tgt : data.targets)
-		removedOutlierCount += tgt.outlierSamples;
 
 	typedef ScalarInternal Scalar;
-	std::vector<CameraCalib_t<Scalar>> camerasInternal(cameraCalibs.size());
-	for (int c = 0; c < cameraCalibs.size(); c++)
-		camerasInternal[c] = cameraCalibs[c];
 
-	// Initialise optimisation error term, preparing the data (minus existing outliers)
-	ReprojectionError<Scalar> errorTerm(camerasInternal, data);
-	errorTerm.m_options.ignoreOutliers = false;
+	// NOTE: Currently, target outliers are actually removed, so lm.fvec does not actually include them, so no need to compensate for them here
+	int removedOutliers = 0;
+	for (auto &tgt : data.targets)
+		removedOutliers += tgt.outlierSamples;
 
-	// Create error stats
-	VectorX<Scalar> errorVec(errorTerm.values());
-	errorTerm.calculateError(camerasInternal, errorVec);
+	// Evaluate error including outliers
+	ObservationErrorTerms<Scalar, false> errorTerm(data, cameraCalibs);
+	VectorX<Scalar> errorVec = VectorX<Scalar>::Constant(errorTerm.residualCount, NAN);
+	errorTerm.evaluateErrorsOnInput<false>(errorVec);
 
 	// Calculate outlier limit
-	OptErrorRes errors = logErrorStats(logFilteredErrors? "    Errors Unfiltered" : 
-		"    Errors", errorVec, 0, removedOutlierCount);
+	OptErrorRes errors = logErrorStats(
+		logFilteredErrors? "    Errors Unfiltered" : "    Errors",
+		errorVec, 0, removedOutliers);
 
 	// Per-camera error accumulation
 	VectorX<Scalar> cameraErrors = VectorX<Scalar>::Zero(cameraCalibs.size());
@@ -170,7 +117,7 @@ OptErrorRes updateReprojectionErrors(ObsData &data, const std::vector<CameraCali
 	// Log additional errors
 
 	if (logFilteredErrors)
-		logErrorStats("    Errors Filtered", errorVec, outlierCnt, removedOutlierCount);
+		logErrorStats("    Errors Filtered", errorVec, outlierCnt, removedOutliers);
 
 	ScopedLogLevel scopedLogLevel(LDebug);
 
@@ -224,9 +171,6 @@ OptErrorRes updateCameraErrorMaps(const ObsData &data, const std::vector<CameraC
 	// TODO: Consider using target errors for error maps if it will be relevant for continuous calibration
 
 	typedef ScalarInternal Scalar;
-	std::vector<CameraCalib_t<Scalar>> camerasInternal(cameraCalibs.size());
-	for (int c = 0; c < cameraCalibs.size(); c++)
-		camerasInternal[c] = cameraCalibs[c];
 
 	// Initialise maps
 	std::vector<std::vector<float>> mapErrorAccum(cameraCalibs.size());
@@ -244,13 +188,10 @@ OptErrorRes updateCameraErrorMaps(const ObsData &data, const std::vector<CameraC
 		camErrors[c].reserve(cameraErrorMaps[c]->pointErrors.size()*3/2);
 	}
 
-	// Calculate error values
-	ReprojectionError<Scalar> errorTerm(camerasInternal, data);
-	errorTerm.m_options.ignoreOutliers = false;
-
-	// Create error stats
-	VectorX<Scalar> errorVec(errorTerm.values());
-	errorTerm.calculateError(camerasInternal, errorVec);
+	// Evaluate error including outliers
+	ObservationErrorTerms<Scalar, false> errorTerm(data, cameraCalibs);
+	VectorX<Scalar> errorVec = VectorX<Scalar>::Constant(errorTerm.residualCount, NAN);
+	errorTerm.evaluateErrorsOnInput<false>(errorVec);
 
 	// Calculate outlier limit
 	auto errors = logErrorStats("    Error Total", errorVec, 0);
@@ -333,347 +274,219 @@ OptErrorRes updateCameraErrorMaps(const ObsData &data, const std::vector<CameraC
 	return errors;
 }
 
-/**
- * Optimises a set of parameters (defined by options) to conform to the dataset of observations
- * Parameters may include camera extrinsics and intrinsics, target structure and motion, etc.
- * iteration receives errors each iteration and can return false to abort further optimisation
- */
-template<int Options>
-OptStopCode optimiseData(const OptimisationOptions &options, ObsData &data, std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor)
+
+template<typename Scalar>
+class OptimisationCallback final : public ceres::IterationCallback
+{
+public:
+	const ObservationErrorTerms<Scalar, true> &errorTerm;
+	const ObsData &data;
+	std::function<void()> readParams;
+	std::function<bool(OptErrorRes)> iteration;
+	std::stop_token stopToken;
+
+	VectorX<Scalar> errorVec;
+
+	OptimisationCallback(const ObservationErrorTerms<Scalar, true> &errorTerm,
+		const ObsData &data,
+		const std::function<void()> &readParams,
+		const std::function<bool(OptErrorRes)> &iteration,
+		std::stop_token stopToken)
+		: errorTerm(errorTerm), data(data), readParams(readParams), iteration(iteration), stopToken(stopToken)
+	{
+		errorVec = VectorX<Scalar>::Constant(errorTerm.residualCount, NAN);
+	}
+
+	ceres::CallbackReturnType operator()(const ceres::IterationSummary &summary) override
+	{
+		if (stopToken.stop_requested())
+			return ceres::SOLVER_ABORT;
+
+		int outlierCount = data.points.outlierSamples;
+		int removedOutlierCount = 0;
+		for (auto &tgt : data.targets)
+			removedOutlierCount += tgt.outlierSamples;
+
+		errorTerm.evaluateErrorsOnParams(errorVec);
+		OptErrorRes res = logErrorStats("    New Errors", errorVec, outlierCount, removedOutlierCount);
+
+		readParams();
+
+		if (!iteration(res))
+			return ceres::SOLVER_TERMINATE_SUCCESSFULLY;
+
+		return ceres::SOLVER_CONTINUE;
+	}
+};
+
+OptStopCode optimiseDataCeres(const OptimisationOptions &opt, ObsData &data, std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor)
 {
 	if (data.points.totalSamples == 0 && data.targets.empty())
 	{
 		LOGC(LError, "Got no points nor targets in optimisation data!");
 		return OptStopCode::BAD_PARAMS;
 	}
-	ScopedLogCategory optLogCategory(LOptimisation, false);
-
-	std::vector<CameraCalib_t<ScalarInternal>> camerasInternal(cameraCalibs.size());
-	for (int c = 0; c < cameraCalibs.size(); c++)
-		camerasInternal[c] = cameraCalibs[c];
-
 	// Norm the camera transforms and record for later
-	if (options.normaliseScale && !data.targets.empty())
+	if (opt.normaliseScale && !data.targets.empty())
 	{ // TODO: Allow scaling of targets too? Or just don't normalise, probably not worth it
 		LOGC(LError, "Can not normalise scale for optimisation when data contains targets!");
 		return OptStopCode::BAD_PARAMS;
 	}
-	auto norm = setCameraNorms<ScalarInternal>(camerasInternal, options, 1.0);
-
-	// Initialise optimisation error term, preparing the data
-	ReprojectionError<ScalarInternal, Options> errorTerm(camerasInternal, data);
-	errorTerm.setOptimisationOptions(options);
-	errorTerm.stopToken = stopToken;
-	if constexpr (Options & OptTgtMotionOpt)
-		errorTerm.m_targetOptTolerance = toleranceFactor;
-	if (errorTerm.values() < errorTerm.inputs())
-	{
-		LOGC(LError, "Got only %d inputs to optimise %d parameters!\n", errorTerm.values(), errorTerm.inputs());
-		return OptStopCode::BAD_PARAMS;
-	}
-	VectorX<ScalarInternal> errorVec(errorTerm.values());
-
-	// Create initial parameter vector
-	VectorX<ScalarInternal> calibParams(errorTerm.m_paramCount);
-	writeCameraParameters<ScalarInternal>(camerasInternal, options, calibParams);
-	int tgtIdx = 0;
-	for (auto &tgt : data.targets)
-	{
-		int paramIdx = errorTerm.m_paramTarget[tgtIdx], paramLen = errorTerm.m_paramTarget[tgtIdx+1]-paramIdx;
-		writeTargetParameters<ScalarInternal>(tgt, options, norm, calibParams.segment(paramIdx, paramLen));
-		tgtIdx++;
-	}
-	if (calibParams.hasNaN())
-	{
-		LOGC(LError, "Written parameters contain NAN!\n");
-		writeCameraParameters<ScalarInternal>(camerasInternal, options, calibParams);
-		return OptStopCode::BAD_NUMERICS;
-	}
-
-	auto readFromParameters = [&]()
-	{
-		// Read camera parameters
-		readCameraParameters<ScalarInternal>(camerasInternal, options, calibParams);
-		// Reapply previous norm
-		setCameraNorms(camerasInternal, options, norm.second, norm.first);
-		// Convert
-		for (int c = 0; c < cameraCalibs.size(); c++)
-			cameraCalibs[c] = camerasInternal[c];
-
-		// Read out target parameters
-		tgtIdx = 0;
-		for (auto &tgt : data.targets)
-		{
-			int paramIdx = errorTerm.m_paramTarget[tgtIdx], paramLen = errorTerm.m_paramTarget[tgtIdx+1]-paramIdx;
-			readTargetParameters<ScalarInternal>(tgt, options, norm, calibParams.segment(paramIdx, paramLen));
-			tgtIdx++;
-		}
-		// Apply alternate target motion update
-		if constexpr (Options & OptTgtMotionOpt)
-			errorTerm.updateTargetMotions(data); // TODO: Use camera norms, currently incompatible with normaliseScale
-	};
-
-	{
-		errorTerm.calculateError(camerasInternal, errorVec);
-		auto errors = logErrorStats("    Error Before", errorVec, 0);
-		if (std::isnan(errors.mean)) return {};
-	}
-
-	readFromParameters();
-
-	{
-		errorTerm.calculateError(camerasInternal, errorVec);
-		auto errors = logErrorStats("    Error Parsed", errorVec, 0);
-		if (std::isnan(errors.mean)) return {};
-	}
-
-	typedef std::conditional_t<(Options & OptSparse) == OptSparse, 
-		Eigen::LevenbergMarquardtSparse<ReprojectionError<ScalarInternal, Options>, ScalarInternal>,
-		Eigen::LevenbergMarquardt<ReprojectionError<ScalarInternal, Options>, ScalarInternal>> LM;
-
-	// Initialise optimisation algorithm
-	LM lm(errorTerm);
-	Eigen::LevenbergMarquardtSpace::Status status = lm.minimizeInit(calibParams);
-	lm.parameters.maxfev = 500; // fev+jev since we always return 1 fev for each jev
-	lm.parameters.xtol = toleranceFactor * 0.001 * PixelSize;
-	lm.parameters.ftol = toleranceFactor * 0.001;
-	lm.parameters.gtol = toleranceFactor * 0.001;
-	if constexpr (Options & OptSparse)
-		lm.stopToken = stopToken;
-	 // Seems to work well enough
-	if (status == Eigen::LevenbergMarquardtSpace::ImproperInputParameters)
-		return OptStopCode::BAD_PARAMS;
-
-	// Optimisation steps
-	OptErrorRes lastError;
-	while (!stopToken.stop_requested())
-	{
-		status = lm.minimizeOneStep(calibParams);
-		if (status == Eigen::LevenbergMarquardtSpace::UserAsked)
-			break;
-
-		int outlierCount = data.points.outlierSamples;
-		// NOTE: Currently, target outliers are actually removed, so lm.fvec does not actually include them, so no need to compensate for them here
-		int removedOutlierCount = 0;
-		for (auto &tgt : data.targets)
-			removedOutlierCount += tgt.outlierSamples;
-
-		errorTerm.calculateError(camerasInternal, errorVec);
-		lastError = logErrorStats("    New Errors", errorVec, outlierCount, removedOutlierCount);
-
-		readFromParameters();
-		if (!iteration(lastError))
-			break; // Decided to abort
-
-		if (status != Eigen::LevenbergMarquardtSpace::Running)
-			break;
-	}
-
-	LOGC(LInfo, "%s", getStopCodeText(status));
-
-	return getStopCode(status);
-}
-
-/**
- * Optimises a set of parameters (defined by options) to conform to the dataset of observations
- * Parameters may include camera extrinsics and intrinsics, target structure and motion, etc.
- * iteration receives errors each iteration and can return false to abort further optimisation
- */
-OptStopCode compareOptimiseData(const OptimisationOptions &options, ObsData &data, std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor)
-{
-	if (data.points.totalSamples == 0 && data.targets.empty())
-	{
-		LOGC(LError, "Got no points nor targets in optimisation data!");
-		return OptStopCode::BAD_PARAMS;
-	}
 	ScopedLogCategory optLogCategory(LOptimisation, false);
+	ScopedLogLevel optLogLevel(LDebug);
 
-	std::vector<CameraCalib_t<ScalarInternal>> camerasInternal(cameraCalibs.size());
-	for (int c = 0; c < cameraCalibs.size(); c++)
-		camerasInternal[c] = cameraCalibs[c];
+	// Prepare error terms including parameter blocking
+	ObservationErrorTerms<ScalarInternal, true> errorTerm(data, cameraCalibs, opt, stopToken);
+	// Condition cameras, then write all parameters to their blocks
+	auto norm = setCameraNorms<CVScalar>(cameraCalibs, opt, 1.0);
+	errorTerm.cameraParams.writeParameters(cameraCalibs);
+	for (int t = 0; t < data.targets.size(); t++)
+		errorTerm.targetParams[t].writeParameters(data.targets[t], norm);
 
-	// Norm the camera transforms and record for later
-	auto norm = setCameraNorms<ScalarInternal>(camerasInternal, options, 1.0);
-
-	constexpr int OPT1 = OptParallel | OptTgtMotionOpt;
-	constexpr int OPT2 = OptSparse;
-	constexpr int OPT3 = OptSparse;
-
-	// Initialise optimisation error term, preparing the data
-	ReprojectionError<ScalarInternal, OPT1> errorTerm1(camerasInternal, data);
-	errorTerm1.setOptimisationOptions(options);
-	errorTerm1.stopToken = stopToken;
-
-	ReprojectionError<ScalarInternal, OPT2> errorTerm2(camerasInternal, data);
-	errorTerm2.setOptimisationOptions(options);
-	errorTerm2.stopToken = stopToken;
-
-	ReprojectionError<ScalarInternal, OPT3> errorTerm3(camerasInternal, data);
-	errorTerm3.setOptimisationOptions(options);
-	errorTerm3.stopToken = stopToken;
-
-	assert(errorTerm1.m_paramCount == errorTerm2.m_paramCount);
-	assert(errorTerm1.m_paramCount == errorTerm3.m_paramCount);
-	auto &errorTerm = errorTerm1;
-	if (errorTerm.values() < errorTerm.inputs())
-		return OptStopCode::BAD_PARAMS;
-
-	// Create initial parameter vector
-	std::array<VectorX<ScalarInternal>, 3> calibParamsOpt;
-	auto &calibParams = calibParamsOpt[0];
-	for (int i = 0; i < 3; i++)
-	{
-		calibParamsOpt[i].resize(errorTerm1.m_paramCount);
-		writeCameraParameters<ScalarInternal>(camerasInternal, options, calibParamsOpt[i]);
-		int tgtIdx = 0;
-		for (auto &tgt : data.targets)
-		{
-			int paramIdx = errorTerm1.m_paramTarget[tgtIdx], paramLen = errorTerm1.m_paramTarget[tgtIdx+1]-paramIdx;
-			writeTargetParameters<ScalarInternal>(tgt, options, norm, calibParamsOpt[i].segment(paramIdx, paramLen));
-			tgtIdx++;
-		}
-	}
-
-	auto readFromParameters = [&]()
+	auto readParams = [&]()
 	{
 		// Read camera parameters
-		readCameraParameters<ScalarInternal>(camerasInternal, options, calibParams);
+		errorTerm.cameraParams.readParameters(cameraCalibs);
 		// Reapply previous norm
-		setCameraNorms(camerasInternal, options, norm.second, norm.first);
-		// Convert
-		for (int c = 0; c < cameraCalibs.size(); c++)
-			cameraCalibs[c] = camerasInternal[c];
-
+		setCameraNorms(cameraCalibs, opt, norm.second, norm.first);
 		// Read out target parameters
-		int tgtIdx = 0;
-		for (auto &tgt : data.targets)
-		{
-			int paramIdx = errorTerm.m_paramTarget[tgtIdx], paramLen = errorTerm.m_paramTarget[tgtIdx+1]-paramIdx;
-			readTargetParameters<ScalarInternal>(tgt, options, norm, calibParams.segment(paramIdx, paramLen));
-			tgtIdx++;
-		}
-		// Apply alternate target motion update
-		if constexpr ((OPT1 & OptTgtMotionOpt) == OptTgtMotionOpt)
-			errorTerm1.updateTargetMotions(data); // TODO: Use camera norms, currently incompatible with normaliseScale
-		if constexpr ((OPT2 & OptTgtMotionOpt) == OptTgtMotionOpt)
-			errorTerm2.updateTargetMotions(data); // TODO: Use camera norms, currently incompatible with normaliseScale
-		if constexpr ((OPT3 & OptTgtMotionOpt) == OptTgtMotionOpt)
-			errorTerm3.updateTargetMotions(data); // TODO: Use camera norms, currently incompatible with normaliseScale
+		for (int t = 0; t < data.targets.size(); t++)
+			errorTerm.targetParams[t].readParameters(data.targets[t], norm);
 	};
 
+	// Outliers still in datat, in error vector as zeros
+	int outliers = data.points.outlierSamples;
+	// Outliers removed from data, not in error vector
+	int removedOutliers = 0;
+	for (auto &tgt : data.targets)
+		removedOutliers += tgt.outlierSamples;
 
-	typedef std::conditional_t<(OPT1 & OptSparse) == OptSparse, 
-		Eigen::LevenbergMarquardtSparse<ReprojectionError<ScalarInternal, OPT1>, ScalarInternal>,
-		Eigen::LevenbergMarquardt<ReprojectionError<ScalarInternal, OPT1>, ScalarInternal>> LM1;
-	typedef std::conditional_t<(OPT2 & OptSparse) == OptSparse, 
-		Eigen::LevenbergMarquardtSparse<ReprojectionError<ScalarInternal, OPT2>, ScalarInternal>,
-		Eigen::LevenbergMarquardt<ReprojectionError<ScalarInternal, OPT2>, ScalarInternal>> LM2;
-	typedef std::conditional_t<(OPT3 & OptSparse) == OptSparse, 
-		Eigen::LevenbergMarquardtSparse<ReprojectionError<ScalarInternal, OPT3>, ScalarInternal>,
-		Eigen::LevenbergMarquardt<ReprojectionError<ScalarInternal, OPT3>, ScalarInternal>> LM3;
-
-	// Initialise optimisation algorithm
-	LM1 lm1(errorTerm1);
-	Eigen::LevenbergMarquardtSpace::Status status1 = lm1.minimizeInit(calibParamsOpt[0]);
-	lm1.parameters.maxfev = 500; // fev+jev since we always return 1 fev for each jev
-	lm1.parameters.xtol = toleranceFactor * 0.001 * PixelSize;
-	lm1.parameters.ftol = toleranceFactor * 0.001;
-	lm1.parameters.gtol = toleranceFactor * 0.001;
-	 // Seems to work well enough
-	if (status1 == Eigen::LevenbergMarquardtSpace::ImproperInputParameters)
-		return OptStopCode::BAD_PARAMS;
-	status1 = Eigen::LevenbergMarquardtSpace::Running;
-
-	LM2 lm2(errorTerm2);
-	Eigen::LevenbergMarquardtSpace::Status status2 = lm2.minimizeInit(calibParamsOpt[1]);
-	lm2.parameters.maxfev = 500; // fev+jev since we always return 1 fev for each jev
-	lm2.parameters.xtol = toleranceFactor * 0.001 * PixelSize;
-	lm2.parameters.ftol = toleranceFactor * 0.001;
-	lm2.parameters.gtol = toleranceFactor * 0.001;
-	 // Seems to work well enough
-	if (status2 == Eigen::LevenbergMarquardtSpace::ImproperInputParameters)
-		return OptStopCode::BAD_PARAMS;
-	status2 = Eigen::LevenbergMarquardtSpace::Running;
-
-	LM3 lm3(errorTerm3);
-	Eigen::LevenbergMarquardtSpace::Status status3 = lm3.minimizeInit(calibParamsOpt[2]);
-	lm3.parameters.maxfev = 500; // fev+jev since we always return 1 fev for each jev
-	lm3.parameters.xtol = toleranceFactor * 0.001 * PixelSize;
-	lm3.parameters.ftol = toleranceFactor * 0.001;
-	lm3.parameters.gtol = toleranceFactor * 0.001;
-	 // Seems to work well enough
-	if (status3 == Eigen::LevenbergMarquardtSpace::ImproperInputParameters)
-		return OptStopCode::BAD_PARAMS;
-	//status3 = Eigen::LevenbergMarquardtSpace::Running;
-	status3 = Eigen::LevenbergMarquardtSpace::UserAsked;
-
-	// Optimisation steps
-	std::array<OptErrorRes, 3> lastError;
-	std::array<float, 3> totalTime;
-	std::array<int, 3> itCount;
-	while (!stopToken.stop_requested())
+	VectorX<ScalarInternal> errorVec = VectorX<ScalarInternal>::Constant(errorTerm.residualCount, NAN);
 	{
-		ScopedLogLevel scopedLogLevel(LInfo);
-
-		int outlierCount = data.points.outlierSamples;
-		// NOTE: Currently, target outliers are actually removed, so lm.fvec does not actually include them, so no need to compensate for them here
-		int removedOutlierCount = 0;
-		for (auto &tgt : data.targets)
-			removedOutlierCount += tgt.outlierSamples;
-
-		if (status1 == Eigen::LevenbergMarquardtSpace::Running)
-		{
-			auto s = sclock::now();
-			status1 = lm1.minimizeOneStep(calibParamsOpt[0]);
-			totalTime[0] += dtMS(s, sclock::now());
-			LOGCL("  Option 1 time %fms, status %d", dtMS(s, sclock::now()), status1);
-			lastError[0] = logErrorStats("    Errors", lm1.fvec, outlierCount, removedOutlierCount);
-			itCount[0]++;
-		}
-
-
-		if (status2 == Eigen::LevenbergMarquardtSpace::Running)
-		{
-			auto s = sclock::now();
-			status2 = lm2.minimizeOneStep(calibParamsOpt[1]);
-			totalTime[1] += dtMS(s, sclock::now());
-			LOGCL("  Option 2 time %fms, status %d", dtMS(s, sclock::now()), status2);
-			lastError[1] = logErrorStats("    Errors", lm2.fvec, outlierCount, removedOutlierCount);
-			itCount[1]++;
-		}
-
-		if (status3 == Eigen::LevenbergMarquardtSpace::Running)
-		{
-			auto s = sclock::now();
-			status3 = lm3.minimizeOneStep(calibParamsOpt[2]);
-			totalTime[2] += dtMS(s, sclock::now());
-			LOGCL("  Option 3 time %fms, status %d", dtMS(s, sclock::now()), status3);
-			lastError[2] = logErrorStats("    Errors", lm3.fvec, outlierCount, removedOutlierCount);
-			itCount[2]++;
-		}
-
-		readFromParameters();
-		if (!iteration(lastError[0]))
-			break; // Decided to abort
-
-		if (status1 != Eigen::LevenbergMarquardtSpace::Running && status2 != Eigen::LevenbergMarquardtSpace::Running && status3 != Eigen::LevenbergMarquardtSpace::Running)
-			break;
+		errorTerm.evaluateErrorsOnInput(errorVec);
+		logErrorStats("    Error Before", errorVec, outliers, removedOutliers);
+		errorTerm.evaluateErrorsOnParams(errorVec);
+		logErrorStats("    Error Parsed", errorVec, outliers, removedOutliers);
 	}
 
-	LOGC(LInfo, "Option 1 took %fms to optimise to %.2fpx RMSE in %d its",
-		totalTime[0], lastError[0].rmse*PixelFactor, itCount[0]);
-	LOGC(LInfo, "Option 2 took %fms to optimise to %.2fpx RMSE in %d its",
-		totalTime[1], lastError[1].rmse*PixelFactor, itCount[1]);
-	LOGC(LInfo, "Option 3 took %fms to optimise to %.2fpx RMSE in %d its",
-		totalTime[2], lastError[2].rmse*PixelFactor, itCount[2]);
+	// CANNOT let it take ownership, because alloc/free may just differ depending on compilation options of program vs library
+	ceres::Problem::Options problem_options = {};
+	problem_options.cost_function_ownership = ceres::DO_NOT_TAKE_OWNERSHIP;
+	problem_options.loss_function_ownership = ceres::DO_NOT_TAKE_OWNERSHIP;
+	problem_options.manifold_ownership = ceres::DO_NOT_TAKE_OWNERSHIP;
 
-	return getStopCode(status1);
+	// Setup problem with all parameter blocks
+	ceres::Problem problem(problem_options);
+	errorTerm.cameraParams.addParameterBlocks(problem);
+	for (auto &tgtParam : errorTerm.targetParams)
+		tgtParam.addParameterBlocks(problem);
+
+	// Add parameter blocks and error terms as residuals 
+	std::vector<ceres::CostFunction*> allocatedCostFunctions;
+	auto registerError = [&problem, &allocatedCostFunctions](auto &error)
+	{
+		if (error.residuals() == 0) return;
+		using ErrorType = std::remove_reference<decltype(error)>::type;
+		auto cost = new ceres::DynamicAutoDiffCostFunction<ErrorType, JetStride>(&error, ceres::DO_NOT_TAKE_OWNERSHIP);
+		cost->SetNumResiduals(error.residuals());
+		error.registerParameterBlocks(cost);
+		auto blocks = error.getUsedBlocks();
+		problem.AddResidualBlock(cost, nullptr, blocks.data(), blocks.size());
+		allocatedCostFunctions.push_back(cost);
+	};
+	registerError(errorTerm.pointErrors);
+	for (auto &targetError : errorTerm.targetErrors)
+		registerError(targetError);
+
+	if (problem.NumResiduals() < problem.NumParameters())
+	{
+		LOGC(LError, "Got only %d residuals to optimise %d parameters!\n", problem.NumResiduals(), problem.NumParameters());
+		return OptStopCode::BAD_PARAMS;
+	}
+
+	ceres::Solver::Options options = {};
+	options.num_threads = 8;
+	options.max_num_iterations = 100;
+	options.function_tolerance = toleranceFactor * 1e-6;
+	options.gradient_tolerance = toleranceFactor * 1e-10;
+	options.parameter_tolerance = toleranceFactor * 1e-8;
+	// Setup solver type (default)
+	options.linear_solver_type = ceres::LinearSolverType::SPARSE_NORMAL_CHOLESKY;
+	options.sparse_linear_algebra_library_type = ceres::SparseLinearAlgebraLibraryType::EIGEN_SPARSE;
+	options.dense_linear_algebra_library_type = ceres::DenseLinearAlgebraLibraryType::EIGEN;
+	// Disable logging
+	options.logging_type = ceres::LoggingType::SILENT;
+	// Setup full-information callbacks
+	options.update_state_every_iteration = true;
+	options.callbacks.push_back(new OptimisationCallback<ScalarInternal>(errorTerm, data, readParams, iteration, stopToken));
+	if (false)
+	{
+		// Report discrepancies between automatic diff and numerical diff
+		options.check_gradients = true;
+		// Numerical diff isn't even that accurate, 2% difference to it is expected, higher also exists
+		options.gradient_check_relative_precision = 0.02f;
+	}
+
+	ceres::Solver::Summary summary;
+	ceres::Solve(options, &problem, &summary);
+
+	OptStopCode code;
+	switch (summary.termination_type)
+	{
+	case ceres::CONVERGENCE:
+		LOG(LOptimisation, LDebug, "Optimisation converged: %s", summary.message.c_str());
+		code = OptStopCode::SUCCESS;
+		break;
+	case ceres::NO_CONVERGENCE:
+		LOG(LOptimisation, LDarn, "Optimisation hit max iterations (%d): %s", options.max_num_iterations, summary.message.c_str());
+		code = OptStopCode::BAD_SOLUTION;
+		break;
+	case ceres::FAILURE:
+		LOG(LOptimisation, LWarn, "Optimisation failed: %s", summary.message.c_str());
+		code = OptStopCode::BAD_SOLUTION;
+		break;
+	case ceres::USER_SUCCESS:
+		LOG(LOptimisation, LDebug, "Optimisation succeeded on user decision: %s", summary.message.c_str());
+		code = OptStopCode::SUCCESS;
+		break;
+	case ceres::USER_FAILURE:
+		LOG(LOptimisation, LDarn, "Optimisation failed on user decision: %s", summary.message.c_str());
+		code = OptStopCode::ABORTED;
+		break;
+	default:
+		LOG(LOptimisation, LWarn, "Optimisation encountered unknown state: %s", summary.message.c_str());
+		code = OptStopCode::BAD_NUMERICS;
+		break;
+	}
+
+	if (summary.termination_type != ceres::USER_SUCCESS)
+	{ // May have modified data to add outliers in iteration callback
+		errorTerm.evaluateErrorsOnParams(errorVec);
+		logErrorStats("    Error Total", errorVec, outliers, removedOutliers);
+	}
+
+	if (SHOULD_LOG(LOptimisation, LTrace))
+	{
+		LOG(LOptimisation, LTrace, "%s", summary.FullReport().c_str());
+	}
+
+	for (auto &cost : allocatedCostFunctions)
+		delete cost;
+	allocatedCostFunctions.clear();
+
+	if (!summary.IsSolutionUsable())
+		return OptStopCode::BAD_SOLUTION;
+
+	if (!errorTerm.allFinite())
+		return OptStopCode::BAD_NUMERICS;
+
+	return code;
 }
 
 [[gnu::flatten, gnu::target_clones("arch=x86-64-v4", "default")]]
 OptStopCode optimiseDataSparse(const OptimisationOptions &options, const ObsData &data, std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor)
 {
-	return optimiseData<OptSparse>(options, const_cast<ObsData&>(data), cameraCalibs, iteration, stopToken, toleranceFactor);
+	return optimiseDataCeres(options, const_cast<ObsData&>(data), cameraCalibs, iteration, stopToken, toleranceFactor);
 }
 
 /**
@@ -685,8 +498,7 @@ OptStopCode optimiseDataSparse(const OptimisationOptions &options, const ObsData
 OptStopCode optimiseCameras(const OptimisationOptions &options, const ObsData &data, std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken)
 {
 	assert(data.targets.empty() || (!options.motion && !options.structure));
-	// Does not make sense to use OptSparse only for points, generally over 10x slower - only benefit is for targets
-	return optimiseData<OptParallel>(options, const_cast<ObsData&>(data), cameraCalibs, iteration, stopToken, 1.0f);
+	return optimiseDataCeres(options, const_cast<ObsData&>(data), cameraCalibs, iteration, stopToken, 10.0f);
 }
 
 /**
@@ -698,21 +510,7 @@ OptStopCode optimiseTargets(const ObsData &data, const std::vector<CameraCalib> 
 {
 	assert(data.points.points.empty());
 	if (data.targets.empty()) return OptStopCode::BAD_PARAMS;
-	return optimiseData<OptSparse>(
+	return optimiseDataCeres(
 		OptimisationOptions(false, false, false, true, false), 
-		const_cast<ObsData&>(data), const_cast<std::vector<CameraCalib>&>(cameraCalibs), iteration, stopToken, toleranceFactor);
-}
-
-/**
- * Optimises target structure and motion to conform to the dataset of observations
- * iteration receives errors each iteration and can return false to abort further optimisation
- */
-[[gnu::flatten, gnu::target_clones("arch=x86-64-v4", "default")]]
-OptStopCode optimiseTargetsCompare(const ObsData &data, const std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor)
-{
-	assert(data.points.points.empty());
-	if (data.targets.empty()) return OptStopCode::BAD_PARAMS;
-	return compareOptimiseData(
-		OptimisationOptions(false, false, false, true, false),
 		const_cast<ObsData&>(data), const_cast<std::vector<CameraCalib>&>(cameraCalibs), iteration, stopToken, toleranceFactor);
 }

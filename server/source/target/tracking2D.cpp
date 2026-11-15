@@ -44,7 +44,42 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 /* Functions */
 
-const char *getStopCodeText(int status); // calib/optimisation.cpp
+const char *getStopCodeText(int status)
+{
+	switch (status)
+	{
+	case Eigen::LevenbergMarquardtSpace::ImproperInputParameters:
+		return "Improper optimisation input parameters!";
+	case Eigen::LevenbergMarquardtSpace::RelativeReductionTooSmall:
+		return "Reached ftol limit, relative reduction too small!";
+	case Eigen::LevenbergMarquardtSpace::RelativeErrorTooSmall:
+		return "Reached xtol limit, relative error too small!";
+	case Eigen::LevenbergMarquardtSpace::RelativeErrorAndReductionTooSmall:
+		return "Reached ftol and xtol limit, relative error and reduction too small!";
+	case Eigen::LevenbergMarquardtSpace::CosinusTooSmall:
+		return "Reached gtol limit, gradient too small!";
+	case Eigen::LevenbergMarquardtSpace::TooManyFunctionEvaluation:
+		return "Reached function evaluation limit!";
+	case Eigen::LevenbergMarquardtSpace::FtolTooSmall:
+		return "Reached F Tolerance limit!";
+	case Eigen::LevenbergMarquardtSpace::XtolTooSmall:
+		return "Reached X Tolerance limit!";
+	case Eigen::LevenbergMarquardtSpace::GtolTooSmall:
+		return "Reached G Tolerance limit!";
+	case Eigen::LevenbergMarquardtSpace::UserAsked:
+		return "User asked!";
+	default:
+		if (status > 0 && status < 10)
+		{
+			thread_local std::string text = "Ending optimisation with unknown error code 0!";
+			thread_local const int len = text.length();
+			text[len-2] = '0' + ((uint8_t)status)%10;
+			return text.c_str();
+		}
+		else
+			return "";
+	}
+}
 
 UncertaintyAxisAlignment::UncertaintyAxisAlignment()
 {

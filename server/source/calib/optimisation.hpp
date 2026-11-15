@@ -70,14 +70,6 @@ struct CameraErrorMaps
 	std::vector<Eigen::Vector3f> pointErrors;
 };
 
-enum OptOptions {
-	OptNone = 0,
-	OptAutoDiff = 1<<0,			// TODO: Use instead of #define OPT_AUTODIFF
-	OptTgtMotionOpt = 1<<1,		// Optimise target motion with nested optimisations instead of adding them to main parameters
-	OptSparse = 1<<2,
-	OptParallel = 1<<3
-};
-
 struct OptErrorRes
 {
 	int num = 0;
@@ -125,11 +117,5 @@ OptStopCode optimiseCameras(const OptimisationOptions &options, const ObsData &d
  * iteration receives errors each iteration and can return false to abort further optimisation
  */
 OptStopCode optimiseTargets(const ObsData &data, const std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor = 1.0f);
-
-/**
- * Optimises target structure and motion to conform to the dataset of observations
- * iteration receives errors each iteration and can return false to abort further optimisation
- */
-OptStopCode optimiseTargetsCompare(const ObsData &data, const std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor = 1.0f);
 
 #endif // OPTIMISATION_H

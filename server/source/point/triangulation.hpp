@@ -116,21 +116,13 @@ Scalar getTriReprojectionRMSE(const std::vector<std::vector<Eigen::Matrix<PointS
 	const std::vector<CameraCalib_t<CalibScalar>> &cameras, TriangulatedPoint_t<TriScalar> &point3D);
 
 /**
- * Refine triangulation accuracy of point by minimising the reprojection error (not projection invariant)
+ * Refine triangulation accuracy of point by minimising the reprojection error iteratively (nearly projection invariant)
  * NOTE: Relies on TriangulatedPoint::TriSample::camera indexing into given subset of cameras
  */
-template<typename Scalar, typename PointScalar, typename CalibScalar = CVScalar>
-Eigen::Matrix<Scalar,3,1> refineTriangulation(const std::vector<std::vector<Eigen::Matrix<PointScalar,2,1>> const *> &points2D,
-	const std::vector<CameraCalib_t<CalibScalar>> &cameras, TriangulatedPoint &point3D);
-
-/**
- * Refine triangulation accuracy of point by minimising the reprojection error (not projection invariant)
- * NOTE: Relies on TriangulatedPoint::TriSample::camera indexing into given subset of cameras
- */
-template<typename Scalar, typename PointScalar, typename CalibScalar = CVScalar>
-Eigen::Matrix<Scalar,3,1> refineTriangulation(const std::vector<std::vector<Eigen::Matrix<PointScalar,2,1>> const *> &points2D,
-	const std::vector<std::vector<BlobProperty> const *> &properties,
-	const std::vector<CameraCalib_t<CalibScalar>> &cameras, TriangulatedPoint &point3D);
+template<typename Scalar, typename PointScalar, typename CalibScalar = CVScalar, typename TriScalar = float>
+Eigen::Matrix<Scalar,3,1> refineTriangulationIterative(const std::vector<std::vector<Eigen::Matrix<PointScalar,2,1>> const *> &points2D,
+	const std::vector<std::vector<BlobProperty> const *> &properties, const std::vector<CameraCalib_t<CalibScalar>> &cameras,
+	TriangulatedPoint_t<TriScalar> &point3D, int maxIterations = 20, float threshold3D = 0.000001f);
 
 /**
  * Refine triangulation accuracy of point by minimising the reprojection error iteratively (nearly projection invariant)
@@ -138,15 +130,34 @@ Eigen::Matrix<Scalar,3,1> refineTriangulation(const std::vector<std::vector<Eige
  */
 template<typename Scalar, typename PointScalar, typename CalibScalar = CVScalar, typename TriScalar = float>
 Eigen::Matrix<Scalar,3,1> refineTriangulationIterative(const std::vector<std::vector<Eigen::Matrix<PointScalar,2,1>> const *> &points2D,
-	const std::vector<CameraCalib_t<CalibScalar>> &cameras, TriangulatedPoint_t<TriScalar> &point3D, int maxIterations = 20, float threshold3D = 0.000001f);
+	const std::vector<CameraCalib_t<CalibScalar>> &cameras,
+	TriangulatedPoint_t<TriScalar> &point3D, int maxIterations = 20, float threshold3D = 0.000001f)
+{
+	return refineTriangulationIterative<Scalar>(points2D, {}, cameras, point3D, maxIterations, threshold3D);
+}
 
 /**
- * Refine triangulation accuracy of point by minimising the reprojection error iteratively (nearly projection invariant)
+ * Refine triangulation accuracy of point by minimising the reprojection error (not projection invariant)
  * NOTE: Relies on TriangulatedPoint::TriSample::camera indexing into given subset of cameras
  */
 template<typename Scalar, typename PointScalar, typename CalibScalar = CVScalar, typename TriScalar = float>
-Eigen::Matrix<Scalar,3,1> refineTriangulationIterative(const std::vector<std::vector<Eigen::Matrix<PointScalar,2,1>> const *> &points2D,
-	const std::vector<std::vector<BlobProperty> const *> &properties,
-	const std::vector<CameraCalib_t<CalibScalar>> &cameras, TriangulatedPoint_t<TriScalar> &point3D, int maxIterations = 20, float threshold3D = 0.000001f);
+Eigen::Matrix<Scalar,3,1> refineTriangulation(const std::vector<std::vector<Eigen::Matrix<PointScalar,2,1>> const *> &points2D,
+	const std::vector<CameraCalib_t<CalibScalar>> &cameras,
+	TriangulatedPoint_t<TriScalar> &point3D)
+{
+	return refineTriangulationIterative<Scalar>(points2D, {}, cameras, point3D, 0, 0); // Not refining iterations
+}
+
+/**
+ * Refine triangulation accuracy of point by minimising the reprojection error (not projection invariant)
+ * NOTE: Relies on TriangulatedPoint::TriSample::camera indexing into given subset of cameras
+ */
+template<typename Scalar, typename PointScalar, typename CalibScalar = CVScalar, typename TriScalar = float>
+Eigen::Matrix<Scalar,3,1> refineTriangulation(const std::vector<std::vector<Eigen::Matrix<PointScalar,2,1>> const *> &points2D,
+	const std::vector<std::vector<BlobProperty> const *> &properties, const std::vector<CameraCalib_t<CalibScalar>> &cameras,
+	TriangulatedPoint_t<TriScalar> &point3D)
+{
+	return refineTriangulationIterative<Scalar>(points2D, properties, cameras, point3D, 0, 0); // Not refining iterations
+}
 
 #endif // POINT_TRIANGULATION_H

@@ -47,9 +47,9 @@ struct TargetOutlierErrors
 
 struct TargetViewParameters
 {
-	float initialOptTolerance = 10.0f;
+	float initialOptTolerance = 50.0f;
 	int initialOptLimit = 40;
-	float manualOptTolerance = 0.1f;
+	float manualOptTolerance = 0.5f;
 	int manualOptLimitIncrease = 40;
 	TargetOutlierErrors outlierSigmas = {};
 };
@@ -108,7 +108,7 @@ struct TargetAssemblyParameters
 	MatchingParameters match = { 1.0f/1000, 3, 3, 2, 1 };
 
 	float optThresh = 1.2f;
-	float optTolerance = 5.0f;
+	float optTolerance = 20.0f;
 	int optMaxIt = 15;
 	TargetOutlierErrors outlierSigmas = {};
 	TargetOutlierErrors outlierSigmasConservative = { 10, 6, 6, 10 };

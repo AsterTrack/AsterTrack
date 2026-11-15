@@ -26,10 +26,6 @@ SOFTWARE.
 #ifndef DIFFERENTIATION_H
 #define DIFFERENTIATION_H
 
-#ifdef OPT_AUTODIFF
-#include "unsupported/Eigen/AutoDiff"
-#endif
-
 #include "util/eigendef.hpp"
 
 enum NumericalDiffMode { NumericDiffForward, NumericDiffCentral };
@@ -206,33 +202,5 @@ static inline int NumericDiffHessian(Functor &&functor, const Eigen::MatrixBase<
 
 	return ret;
 }
-
-#ifdef OPT_AUTODIFF
-
-template<typename Scalar>
-using AutoDiffScalar = Eigen::AutoDiffScalar<VectorX<Scalar>>;
-
-template<typename Scalar, typename ActiveScalar = AutoDiffScalar<Scalar>, typename Functor>
-static inline int AutoDiffJacobian(Functor &&functor, const VectorX<Scalar> &input, Eigen::Ref<MatrixX<Scalar>> jacobian)
-{
-	VectorX<ActiveScalar> activeParams = input.template cast<ActiveScalar>();
-	VectorX<ActiveScalar> activeErrors(jacobian.rows());
-
-	// Initialise output sizes (needed?)
-	for (int i = 0; i < jacobian.rows(); i++)
-		activeErrors[i].derivatives().resize(input.rows());
-
-	// Initialise input derivatives
-	for (int i = 0; i < input.rows(); i++)
-		activeParams[i].derivatives() = VectorX<Scalar>::Unit(input.rows(), i);
-
-	int ret = functor(activeParams, activeErrors);
-
-	for (int i = 0; i < jacobian.rows(); i++)
-		jacobian.row(i) = activeErrors[i].derivatives();
-
-	return ret;
-}
-#endif
 
 #endif // DIFFERENTIATION_H

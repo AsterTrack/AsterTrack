@@ -432,10 +432,9 @@ static void ThreadTargetViewReconstruction(PipelineState *pipeline, std::shared_
 			continueOptimisation = false;
 			viewPtr->state.lastStopCode = optimiseTargets(obsData, calibs, itUpdate, stopToken, tolerances);
 		}
-		while (continueOptimisation && viewPtr->state.lastStopCode < 0);
-		LOGC(LDebug, "%s", getStopCodeText(viewPtr->state.lastStopCode));
+		while (continueOptimisation && (viewPtr->state.lastStopCode == OptStopCode::SUCCESS || viewPtr->state.lastStopCode == OptStopCode::ABORTED));
 
-		if (viewPtr->state.lastStopCode == Eigen::LevenbergMarquardtSpace::ImproperInputParameters)
+		if (viewPtr->state.lastStopCode == OptStopCode::BAD_PARAMS)
 		{ // Not enough data, abort completely
 			LOGC(LWarn, "Not enough data, deleting Target View!");
 			obsData.targets.front().frames.clear();
@@ -540,7 +539,7 @@ static OptErrorRes optimiseTargetDataLoop(ObsTarget &target, const std::vector<C
 	auto lastIt = pclock::now();
 	bool continueOptimisation = false;
 	int steps = 0;
-	int lastStopCode;
+	OptStopCode lastStopCode;
 	OptErrorRes lastErrors;
 
 	auto applySubsampledChanges = [](const ObsTarget &subsampled, ObsTarget &target)
@@ -614,7 +613,7 @@ static OptErrorRes optimiseTargetDataLoop(ObsTarget &target, const std::vector<C
 		continueOptimisation = false;
 		lastStopCode = optimiseTargets(obsData, calibs, itUpdate, stopToken, tolerances);
 	}
-	while (continueOptimisation && lastStopCode < 0);
+	while (continueOptimisation && (lastStopCode == OptStopCode::SUCCESS || lastStopCode == OptStopCode::ABORTED));
 
 	if (enableResampling && steps % params.resampleInterval == 0)
 	{
@@ -628,8 +627,6 @@ static OptErrorRes optimiseTargetDataLoop(ObsTarget &target, const std::vector<C
 	else
 		target = std::move(obsData.targets.front());
 
-	if (lastStopCode > 0)
-		LOGC(LInfo, "    %s", getStopCodeText(lastStopCode));
 	LOGC(LInfo, "  After Optimisation to tolerance %f in %d steps: 2D reprojection rmse of %fpx for all %d samples (%d frames and %d markers)\n",
 		tolerances, steps, lastErrors.rmse*PixelFactor, target.totalSamples,
 		(int)target.frames.size(), (int)target.markers.size());

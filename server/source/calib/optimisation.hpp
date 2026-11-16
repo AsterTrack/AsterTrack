@@ -87,10 +87,10 @@ struct OptErrorRes
 	float max = std::numeric_limits<float>::max();
 };
 
+enum class OptStopCode { SUCCESS, ABORTED, BAD_PARAMS, BAD_SOLUTION, BAD_NUMERICS };
+
 
 /* Functions */
-
-const char *getStopCodeText(int status);
 
 /**
  * Calculates, logs and returns overall reprojection errors
@@ -111,25 +111,25 @@ OptErrorRes updateCameraErrorMaps(const ObsData &data, const std::vector<CameraC
  * Parameters may include camera extrinsics and intrinsics, target structure and motion, etc.
  * iteration receives errors each iteration and can return false to abort further optimisation
  */
-int optimiseDataSparse(const OptimisationOptions &options, const ObsData &data, std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor = 1.0f);
+OptStopCode optimiseDataSparse(const OptimisationOptions &options, const ObsData &data, std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor = 1.0f);
 
 /**
  * Optimises a set of parameters (defined by options) to conform to the dataset of observations
  * Parameters may include camera extrinsics and intrinsics, but NOT target parameters, as they would need to be written back to data
  * iteration receives errors each iteration and can return false to abort further optimisation
  */
-int optimiseCameras(const OptimisationOptions &options, const ObsData &data, std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken);
+OptStopCode optimiseCameras(const OptimisationOptions &options, const ObsData &data, std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken);
 
 /**
  * Optimises target structure and motion to conform to the dataset of observations
  * iteration receives errors each iteration and can return false to abort further optimisation
  */
-int optimiseTargets(const ObsData &data, const std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor = 1.0f);
+OptStopCode optimiseTargets(const ObsData &data, const std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor = 1.0f);
 
 /**
  * Optimises target structure and motion to conform to the dataset of observations
  * iteration receives errors each iteration and can return false to abort further optimisation
  */
-int optimiseTargetsCompare(const ObsData &data, const std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor = 1.0f);
+OptStopCode optimiseTargetsCompare(const ObsData &data, const std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor = 1.0f);
 
 #endif // OPTIMISATION_H

@@ -181,7 +181,7 @@ struct PipelineState
 	{
 		int numSteps = 0;
 		OptErrorRes errors = {};
-		int lastStopCode;
+		OptStopCode lastStopCode;
 		bool complete = false;
 	};
 	struct

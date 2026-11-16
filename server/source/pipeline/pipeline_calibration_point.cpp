@@ -390,6 +390,7 @@ static void ThreadCalibrationOptimisation(PipelineState *pipeline, std::shared_p
 			state->errors = determinePointOutliers(pointData, calibs, params.outliers);
 		}
 		LOGC(LDebug, "-- Finished optimisation step in %.2fms + %.2fms", dtOpt, dtMS(lastIt, pclock::now()));
+		lastIt = pclock::now();
 
 		return !stopToken.stop_requested() && state->numSteps < settings.maxSteps && !hasNaN;
 	};
@@ -397,7 +398,6 @@ static void ThreadCalibrationOptimisation(PipelineState *pipeline, std::shared_p
 	if (!stopToken.stop_requested() && state->numSteps < settings.maxSteps)
 	{
 		state->lastStopCode = optimiseCameras(settings.options, pointData, calibs, itUpdate, stopToken);
-		LOGC(LInfo, "%s", getStopCodeText(state->lastStopCode));
 	}
 
 	state->complete = !stopToken.stop_requested() && state->numSteps < settings.maxSteps;
@@ -528,7 +528,6 @@ static void ThreadCalibrationOptimisationTarget(PipelineState *pipeline, std::sh
 		LOGCL("Optimising camera position:");
 		OptimisationOptions options(true, false, false, false, false);
 		state->lastStopCode = optimiseDataSparse(options, data, calibs, itUpdate, stopToken);
-		LOGC(LInfo, "%s", getStopCodeText(state->lastStopCode));
 	}
 
 	state->complete = !stopToken.stop_requested() && state->numSteps < settings.maxSteps;

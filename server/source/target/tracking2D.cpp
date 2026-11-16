@@ -44,7 +44,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 /* Functions */
 
-const char *getStopCodeText(int status); // calib/optimisation.hpp
+const char *getStopCodeText(int status); // calib/optimisation.cpp
 
 UncertaintyAxisAlignment::UncertaintyAxisAlignment()
 {

@@ -75,6 +75,18 @@ const char *getStopCodeText(int status)
 	}
 }
 
+OptStopCode getStopCode(int status)
+{
+	if (status == Eigen::LevenbergMarquardtSpace::ImproperInputParameters)
+		return OptStopCode::BAD_PARAMS;
+	else if (status == Eigen::LevenbergMarquardtSpace::UserAsked)
+		return OptStopCode::ABORTED;
+	else if (status == Eigen::LevenbergMarquardtSpace::TooManyFunctionEvaluation)
+		return OptStopCode::BAD_SOLUTION;
+	else
+		return OptStopCode::SUCCESS;
+}
+
 /**
  * Calculates, logs and returns overall camera reprojection errors
  * Returns avg, stdDev, max in -1 to 1 coordinates
@@ -327,12 +339,12 @@ OptErrorRes updateCameraErrorMaps(const ObsData &data, const std::vector<CameraC
  * iteration receives errors each iteration and can return false to abort further optimisation
  */
 template<int Options>
-int optimiseData(const OptimisationOptions &options, ObsData &data, std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor)
+OptStopCode optimiseData(const OptimisationOptions &options, ObsData &data, std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor)
 {
 	if (data.points.totalSamples == 0 && data.targets.empty())
 	{
 		LOGC(LError, "Got no points nor targets in optimisation data!");
-		return Eigen::LevenbergMarquardtSpace::ImproperInputParameters;
+		return OptStopCode::BAD_PARAMS;
 	}
 	ScopedLogCategory optLogCategory(LOptimisation, false);
 
@@ -344,7 +356,7 @@ int optimiseData(const OptimisationOptions &options, ObsData &data, std::vector<
 	if (options.normaliseScale && !data.targets.empty())
 	{ // TODO: Allow scaling of targets too? Or just don't normalise, probably not worth it
 		LOGC(LError, "Can not normalise scale for optimisation when data contains targets!");
-		return Eigen::LevenbergMarquardtSpace::ImproperInputParameters;
+		return OptStopCode::BAD_PARAMS;
 	}
 	auto norm = setCameraNorms<ScalarInternal>(camerasInternal, options, 1.0);
 
@@ -357,7 +369,7 @@ int optimiseData(const OptimisationOptions &options, ObsData &data, std::vector<
 	if (errorTerm.values() < errorTerm.inputs())
 	{
 		LOGC(LError, "Got only %d inputs to optimise %d parameters!\n", errorTerm.values(), errorTerm.inputs());
-		return Eigen::LevenbergMarquardtSpace::ImproperInputParameters;
+		return OptStopCode::BAD_PARAMS;
 	}
 	VectorX<ScalarInternal> errorVec(errorTerm.values());
 
@@ -375,7 +387,7 @@ int optimiseData(const OptimisationOptions &options, ObsData &data, std::vector<
 	{
 		LOGC(LError, "Written parameters contain NAN!\n");
 		writeCameraParameters<ScalarInternal>(camerasInternal, options, calibParams);
-		return Eigen::LevenbergMarquardtSpace::ImproperInputParameters;
+		return OptStopCode::BAD_NUMERICS;
 	}
 
 	auto readFromParameters = [&]()
@@ -430,7 +442,7 @@ int optimiseData(const OptimisationOptions &options, ObsData &data, std::vector<
 		lm.stopToken = stopToken;
 	 // Seems to work well enough
 	if (status == Eigen::LevenbergMarquardtSpace::ImproperInputParameters)
-		return status;
+		return OptStopCode::BAD_PARAMS;
 
 	// Optimisation steps
 	OptErrorRes lastError;
@@ -457,7 +469,9 @@ int optimiseData(const OptimisationOptions &options, ObsData &data, std::vector<
 			break;
 	}
 
-	return status;
+	LOGC(LInfo, "%s", getStopCodeText(status));
+
+	return getStopCode(status);
 }
 
 /**
@@ -465,12 +479,12 @@ int optimiseData(const OptimisationOptions &options, ObsData &data, std::vector<
  * Parameters may include camera extrinsics and intrinsics, target structure and motion, etc.
  * iteration receives errors each iteration and can return false to abort further optimisation
  */
-int compareOptimiseData(const OptimisationOptions &options, ObsData &data, std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor)
+OptStopCode compareOptimiseData(const OptimisationOptions &options, ObsData &data, std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor)
 {
 	if (data.points.totalSamples == 0 && data.targets.empty())
 	{
 		LOGC(LError, "Got no points nor targets in optimisation data!");
-		return Eigen::LevenbergMarquardtSpace::ImproperInputParameters;
+		return OptStopCode::BAD_PARAMS;
 	}
 	ScopedLogCategory optLogCategory(LOptimisation, false);
 
@@ -502,7 +516,7 @@ int compareOptimiseData(const OptimisationOptions &options, ObsData &data, std::
 	assert(errorTerm1.m_paramCount == errorTerm3.m_paramCount);
 	auto &errorTerm = errorTerm1;
 	if (errorTerm.values() < errorTerm.inputs())
-		return Eigen::LevenbergMarquardtSpace::ImproperInputParameters;
+		return OptStopCode::BAD_PARAMS;
 
 	// Create initial parameter vector
 	std::array<VectorX<ScalarInternal>, 3> calibParamsOpt;
@@ -567,7 +581,7 @@ int compareOptimiseData(const OptimisationOptions &options, ObsData &data, std::
 	lm1.parameters.gtol = toleranceFactor * 0.001;
 	 // Seems to work well enough
 	if (status1 == Eigen::LevenbergMarquardtSpace::ImproperInputParameters)
-		return status1;
+		return OptStopCode::BAD_PARAMS;
 	status1 = Eigen::LevenbergMarquardtSpace::Running;
 
 	LM2 lm2(errorTerm2);
@@ -578,7 +592,7 @@ int compareOptimiseData(const OptimisationOptions &options, ObsData &data, std::
 	lm2.parameters.gtol = toleranceFactor * 0.001;
 	 // Seems to work well enough
 	if (status2 == Eigen::LevenbergMarquardtSpace::ImproperInputParameters)
-		return status2;
+		return OptStopCode::BAD_PARAMS;
 	status2 = Eigen::LevenbergMarquardtSpace::Running;
 
 	LM3 lm3(errorTerm3);
@@ -589,7 +603,7 @@ int compareOptimiseData(const OptimisationOptions &options, ObsData &data, std::
 	lm3.parameters.gtol = toleranceFactor * 0.001;
 	 // Seems to work well enough
 	if (status3 == Eigen::LevenbergMarquardtSpace::ImproperInputParameters)
-		return status3;
+		return OptStopCode::BAD_PARAMS;
 	//status3 = Eigen::LevenbergMarquardtSpace::Running;
 	status3 = Eigen::LevenbergMarquardtSpace::UserAsked;
 
@@ -653,11 +667,11 @@ int compareOptimiseData(const OptimisationOptions &options, ObsData &data, std::
 	LOGC(LInfo, "Option 3 took %fms to optimise to %.2fpx RMSE in %d its",
 		totalTime[2], lastError[2].rmse*PixelFactor, itCount[2]);
 
-	return status1;
+	return getStopCode(status1);
 }
 
 [[gnu::flatten, gnu::target_clones("arch=x86-64-v4", "default")]]
-int optimiseDataSparse(const OptimisationOptions &options, const ObsData &data, std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor)
+OptStopCode optimiseDataSparse(const OptimisationOptions &options, const ObsData &data, std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor)
 {
 	return optimiseData<OptSparse>(options, const_cast<ObsData&>(data), cameraCalibs, iteration, stopToken, toleranceFactor);
 }
@@ -668,7 +682,7 @@ int optimiseDataSparse(const OptimisationOptions &options, const ObsData &data, 
  * iteration receives errors each iteration and can return false to abort further optimisation
  */
 [[gnu::flatten, gnu::target_clones("arch=x86-64-v4", "default")]]
-int optimiseCameras(const OptimisationOptions &options, const ObsData &data, std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken)
+OptStopCode optimiseCameras(const OptimisationOptions &options, const ObsData &data, std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken)
 {
 	assert(data.targets.empty() || (!options.motion && !options.structure));
 	// Does not make sense to use OptSparse only for points, generally over 10x slower - only benefit is for targets
@@ -680,10 +694,10 @@ int optimiseCameras(const OptimisationOptions &options, const ObsData &data, std
  * iteration receives errors each iteration and can return false to abort further optimisation
  */
 [[gnu::flatten, gnu::target_clones("arch=x86-64-v4", "default")]]
-int optimiseTargets(const ObsData &data, const std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor)
+OptStopCode optimiseTargets(const ObsData &data, const std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor)
 {
 	assert(data.points.points.empty());
-	if (data.targets.empty()) return Eigen::LevenbergMarquardtSpace::Status::ImproperInputParameters;
+	if (data.targets.empty()) return OptStopCode::BAD_PARAMS;
 	return optimiseData<OptSparse>(
 		OptimisationOptions(false, false, false, true, false), 
 		const_cast<ObsData&>(data), const_cast<std::vector<CameraCalib>&>(cameraCalibs), iteration, stopToken, toleranceFactor);
@@ -694,10 +708,10 @@ int optimiseTargets(const ObsData &data, const std::vector<CameraCalib> &cameraC
  * iteration receives errors each iteration and can return false to abort further optimisation
  */
 [[gnu::flatten, gnu::target_clones("arch=x86-64-v4", "default")]]
-int optimiseTargetsCompare(const ObsData &data, const std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor)
+OptStopCode optimiseTargetsCompare(const ObsData &data, const std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor)
 {
 	assert(data.points.points.empty());
-	if (data.targets.empty()) return Eigen::LevenbergMarquardtSpace::Status::ImproperInputParameters;
+	if (data.targets.empty()) return OptStopCode::BAD_PARAMS;
 	return compareOptimiseData(
 		OptimisationOptions(false, false, false, true, false),
 		const_cast<ObsData&>(data), const_cast<std::vector<CameraCalib>&>(cameraCalibs), iteration, stopToken, toleranceFactor);

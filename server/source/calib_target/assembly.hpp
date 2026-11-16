@@ -67,7 +67,7 @@ struct TargetView
 		CalibrationStep step;
 		int numSteps = 0, maxSteps = 0;
 		OptErrorRes errors = {};
-		int lastStopCode;
+		OptStopCode lastStopCode;
 		bool complete = false;
 	} state;
 	// Stepping through calibration

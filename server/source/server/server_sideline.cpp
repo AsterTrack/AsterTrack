@@ -106,7 +106,7 @@ void StartSimulation(ServerState &state)
 			std::vector<MarkerObservation> markers;
 			markers.reserve(calib.markers.size());
 			for (const auto &marker : calib.markers)
-				markers.emplace_back(0, marker.pos, state.pipeline.params.tri.maxIntersectError);
+				markers.emplace_back(marker.pos, state.pipeline.params.tri.maxIntersectError);
 			std::vector<int> indices(markers.size());
 			std::iota(indices.begin(), indices.end(), 0);
 

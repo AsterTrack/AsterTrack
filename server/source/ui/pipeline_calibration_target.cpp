@@ -142,36 +142,36 @@ void InterfaceState::UpdatePipelineTargetCalib()
 			UpdateSequences(true);
 		}
 		ImGui::SameLine();
-		static bool saveLoadObs = false;
-		ImGui::BeginDisabled(saveLoadObs);
-		if (ImGui::Button("Save##Observations", SizeWidthDiv3()))
+		static bool savingObs = false, loadingObs = false;
+		ImGui::BeginDisabled(savingObs || loadingObs);
+		if (ImGui::Button(savingObs? "Saving...##Obs" : "Save##Obs", SizeWidthDiv3()))
 		{
-			saveLoadObs = true;
+			savingObs = true;
 			threadPool.push([](int)
 			{
 				PipelineState &pipeline = GetState().pipeline;
 				// Make sure the relevant sequence data is saved alongside
 				if (!ensureSequencesSaved(pipeline, *pipeline.seqDatabase.contextualRLock()))
-					return saveLoadObs = false;
+					return savingObs = false;
 				auto error = dumpTargetViewRecords(temporaryStoreFolder + "/target_calib_views.json", *pipeline.targetCalib.views.contextualRLock());
 				if (error) SignalErrorToUser(error.value());
-				return saveLoadObs = false;
+				return savingObs = false;
 			});
 		}
 		ImGui::SameLine();
-		if (ImGui::Button("Load##Observations", SizeWidthDiv3()))
+		if (ImGui::Button(loadingObs? "Loading...##Obs" : "Load##Obs", SizeWidthDiv3()))
 		{
-			saveLoadObs = true;
+			loadingObs = true;
 			threadPool.push([](int)
 			{
 				PipelineState &pipeline = GetState().pipeline;
 				// Check if we need to load sequence database from checkpoint, too
 				if (!checkSequencesLoad(pipeline, *pipeline.seqDatabase.contextualLock()))
-					return saveLoadObs = false;
+					return loadingObs = false;
 				auto views_lock = pipeline.targetCalib.views.contextualLock();
 				auto error = parseTargetViewRecords(temporaryStoreFolder + "/target_calib_views.json", pipeline.record.frames, *views_lock);
 				if (error) SignalErrorToUser(error.value());
-				if (error) return saveLoadObs = false;
+				if (error) return loadingObs = false;
 				for (auto &view : *views_lock)
 				{
 					{ // Fill target observations and calculate errors
@@ -181,10 +181,10 @@ void InterfaceState::UpdatePipelineTargetCalib()
 					}
 					view->state.calibrated = true;
 					// Also start optimisation
-					view->plan = { TargetView::OPTIMISE_COARSE };
-					view->planned = true;
+					//view->plan = { TargetView::OPTIMISE_COARSE };
+					//view->planned = true;
 				}
-				return saveLoadObs = false;
+				return loadingObs = false;
 			});
 		}
 		ImGui::EndDisabled();

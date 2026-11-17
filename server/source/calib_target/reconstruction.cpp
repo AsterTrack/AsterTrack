@@ -619,11 +619,14 @@ bool reconstructTarget(const std::vector<CameraCalib> &cameraCalibs, ObsTarget &
 
 		if (targetGT)
 		{
-			LOGC(LTrace, "    GT Projective Depths mean %f, min %f, max %f\n",
+			if (mutableCount)
+			{
+				LOGC(LTrace, "    GT Projective Depths mean %f, min %f, max %f\n",
 				projectiveDepthsGT.mean(), projectiveDepthsGT.minCoeff(), projectiveDepthsGT.maxCoeff());
 
-			LOGC(LTrace, "    GT Estimated Projective Depths mean %f, min %f, max %f\n",
-				projectiveDepthsEstGT.mean(), projectiveDepthsEstGT.minCoeff(), projectiveDepthsEstGT.maxCoeff());
+				LOGC(LTrace, "    GT Estimated Projective Depths mean %f, min %f, max %f\n",
+					projectiveDepthsEstGT.mean(), projectiveDepthsEstGT.minCoeff(), projectiveDepthsEstGT.maxCoeff());
+			}
 
 			Eigen::VectorXd GTestProjDepthsErr = projectiveDepthsEstGT-projectiveDepthsGT;
 			Eigen::VectorXd GTestProjDepthsErrAbs = GTestProjDepthsErr.array().abs();
@@ -631,43 +634,49 @@ bool reconstructTarget(const std::vector<CameraCalib> &cameraCalibs, ObsTarget &
 				GTestProjDepthsErrAbs.mean(), GTestProjDepthsErrAbs.minCoeff(), GTestProjDepthsErrAbs.maxCoeff(), GTestProjDepthsErr.mean());
 		}
 
-		LOGC(LDebug, "    Estimated Projective Depths mean %f, min %f, max %f\n",
-			projectiveDepths.mean(), projectiveDepths.minCoeff(), projectiveDepths.maxCoeff());
-
-		if (targetGT)
+		if (mutableCount)
 		{
-			Eigen::VectorXd estProjDepthsErr = projectiveDepths-projectiveDepthsGT;
-			Eigen::VectorXd estProjDepthsErrAbs = estProjDepthsErr.array().abs();
-			LOGC(LTrace, "        Estimation Error mean %f, min %f, max %f, dir %f\n",
-				estProjDepthsErrAbs.mean(), estProjDepthsErrAbs.minCoeff(), estProjDepthsErrAbs.maxCoeff(), estProjDepthsErr.mean());
-		}
+			LOGC(LDebug, "    Estimated Projective Depths mean %f, min %f, max %f\n",
+				projectiveDepths.mean(), projectiveDepths.minCoeff(), projectiveDepths.maxCoeff());
 
-		getProjectiveDepths(tucker, dataTensor, projDepths);
-		LOGC(LDebug, "    Initial Reconstructed Projective Depths mean %f, min %f, max %f\n",
-			projDepths.mean(), projDepths.minCoeff(), projDepths.maxCoeff());
+			if (targetGT)
+			{
+				Eigen::VectorXd estProjDepthsErr = projectiveDepths-projectiveDepthsGT;
+				Eigen::VectorXd estProjDepthsErrAbs = estProjDepthsErr.array().abs();
+				LOGC(LTrace, "        Estimation Error mean %f, min %f, max %f, dir %f\n",
+					estProjDepthsErrAbs.mean(), estProjDepthsErrAbs.minCoeff(), estProjDepthsErrAbs.maxCoeff(), estProjDepthsErr.mean());
+			}
 
-		if (targetGT)
-		{
-			Eigen::VectorXd InitProjDepthsErr = projDepths-projectiveDepthsGT;
-			Eigen::VectorXd InitProjDepthsErrAbs = InitProjDepthsErr.array().abs();
-			LOGC(LTrace, "        Initial Error mean %f, min %f, max %f, dir %f\n",
-				InitProjDepthsErrAbs.mean(), InitProjDepthsErrAbs.minCoeff(), InitProjDepthsErrAbs.maxCoeff(), InitProjDepthsErr.mean());
+			getProjectiveDepths(tucker, dataTensor, projDepths);
+			LOGC(LDebug, "    Initial Reconstructed Projective Depths mean %f, min %f, max %f\n",
+				projDepths.mean(), projDepths.minCoeff(), projDepths.maxCoeff());
+
+			if (targetGT)
+			{
+				Eigen::VectorXd InitProjDepthsErr = projDepths-projectiveDepthsGT;
+				Eigen::VectorXd InitProjDepthsErrAbs = InitProjDepthsErr.array().abs();
+				LOGC(LTrace, "        Initial Error mean %f, min %f, max %f, dir %f\n",
+					InitProjDepthsErrAbs.mean(), InitProjDepthsErrAbs.minCoeff(), InitProjDepthsErrAbs.maxCoeff(), InitProjDepthsErr.mean());
+			}
 		}
 
 		enforceMotionIntegrity(tucker.factor<1>());
 
 		calculateErrors("After motion constraints", tucker, dataTensor, measurements, LTrace);
 
-		getProjectiveDepths(tucker, dataTensor, projDepths);
-		LOGC(LTrace, "    Constrained Projective Depths mean %f, min %f, max %f\n",
-			projDepths.mean(), projDepths.minCoeff(), projDepths.maxCoeff());
-
-		if (targetGT)
+		if (mutableCount)
 		{
-			Eigen::VectorXd ConstrProjDepthsErr = projDepths-projectiveDepthsGT;
-			Eigen::VectorXd ConstrProjDepthsErrAbs = ConstrProjDepthsErr.array().abs();
-			LOGC(LTrace, "        Constrained Error mean %f, min %f, max %f, dir %f\n",
-				ConstrProjDepthsErrAbs.mean(), ConstrProjDepthsErrAbs.minCoeff(), ConstrProjDepthsErrAbs.maxCoeff(), ConstrProjDepthsErr.mean());
+			getProjectiveDepths(tucker, dataTensor, projDepths);
+			LOGC(LTrace, "    Constrained Projective Depths mean %f, min %f, max %f\n",
+				projDepths.mean(), projDepths.minCoeff(), projDepths.maxCoeff());
+
+			if (targetGT)
+			{
+				Eigen::VectorXd ConstrProjDepthsErr = projDepths-projectiveDepthsGT;
+				Eigen::VectorXd ConstrProjDepthsErrAbs = ConstrProjDepthsErr.array().abs();
+				LOGC(LTrace, "        Constrained Error mean %f, min %f, max %f, dir %f\n",
+					ConstrProjDepthsErrAbs.mean(), ConstrProjDepthsErrAbs.minCoeff(), ConstrProjDepthsErrAbs.maxCoeff(), ConstrProjDepthsErr.mean());
+			}
 		}
 	}
 
@@ -728,8 +737,9 @@ bool reconstructTarget(const std::vector<CameraCalib> &cameraCalibs, ObsTarget &
 		enforceMotionIntegrity(tucker.factor<1>());
 		calculateErrors("    After motion constraints", tucker, dataTensor, measurements, LDebug);
 
-		LOGC(LDebug, "    Current stats:\n");
+		if (mutableCount)
 		{
+			LOGC(LDebug, "    Current stats:\n");
 			/* Eigen::VectorXd structureN = tucker.factor<2>().rightCols<1>();
 			LOGC(LDebug, "        Structure homogeneous coordinates mean %f, min %f, max %f\n", structureN.mean(), structureN.minCoeff(), structureN.maxCoeff());
 			Eigen::VectorXd motionN = tucker.factor<1>().rightCols<1>();

@@ -35,11 +35,12 @@ VisTargetLock VisualisationState::lockVisTarget() const
 		state.targetGT = targetCalib.edit->simulation.targetGT;
 	}
 	else if (targetCalib.view)
-	{
+	{ // Access target calib (target -> calib lock order, prevent race condition)
 		state.target_lock = targetCalib.view->target.contextualRLock();
 		state.obs = &*state.target_lock;
 		state.calib_lock = targetCalib.view->calib.contextualRLock();
 		state.calib = &*state.calib_lock;
+		assert(state.obs->markers.size() == state.calib->markers.size());
 		state.hasPose = targetCalib.view->state.calibrated;
 		state.targetGT = targetCalib.view->simulation.targetGT;
 	}

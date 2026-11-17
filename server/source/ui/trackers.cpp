@@ -1535,7 +1535,7 @@ static void HandleObjImportObj(ImGuiID popup)
 				std::vector<MarkerObservation> markers;
 				markers.reserve(refCalib.markers.size());
 				for (const auto &mk : refCalib.markers)
-					markers.emplace_back(0, mk.pos, params.alignPointError/1000);
+					markers.emplace_back(mk.pos, params.alignPointError/1000);
 				std::vector<int> indices(markers.size());
 				std::iota(indices.begin(), indices.end(), 0);
 

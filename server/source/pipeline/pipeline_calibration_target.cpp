@@ -179,8 +179,12 @@ void UpdateTargetCalibration(PipelineState &pipeline, std::vector<CameraPipeline
 					view->beginFrame = newRange.beginFrame;
 					view->endFrame = newRange.endFrame;
 					view->stats = newRange.stats;
-					view->calib.contextualLock()->initialise(newRange.target.markers);
-					*view->target.contextualLock() = std::move(newRange.target);
+					{ // Recreate target calib (target -> calib lock order, prevent race condition)
+						auto target_lock = view->target.contextualLock();
+						auto calib_lock = view->calib.contextualLock();
+						calib_lock->initialise(newRange.target.markers);
+						*target_lock = std::move(newRange.target);
+					}
 					if (pipeline.isSimulationMode)
 						view->simulation.targetGT = &pipeline.simulation.contextualRLock()->getPrimary().target;
 					// Reconstruct and optimise view immediately, and if good, even reevaluate to merge markers
@@ -319,8 +323,12 @@ static void ThreadTargetViewReconstruction(PipelineState *pipeline, std::shared_
 			LOGC(LDebug, "=======================\n");
 			return false;
 		}
-		*viewPtr->calib.contextualLock() = initialiseTargetCalib(calibs, target, params.post);
-		*viewPtr->target.contextualLock() = target;
+		{ // Recreate target calib (target -> calib lock order, prevent race condition)
+			auto target_lock = viewPtr->target.contextualLock();
+			auto calib_lock = viewPtr->calib.contextualLock();
+			*calib_lock = initialiseTargetCalib(calibs, target, params.post);
+			*target_lock = target; // Copy
+		}
 		viewPtr->stats.frameCount = target.frames.size();
 		viewPtr->stats.markerCount = target.markers.size();
 		viewPtr->stats.sampleCount = target.totalSamples;
@@ -445,7 +453,7 @@ static void ThreadTargetViewReconstruction(PipelineState *pipeline, std::shared_
 	auto reevaluateMarkers = [&]()
 	{
 		auto obs_lock = pipeline->seqDatabase.contextualRLock();
-		int mergeCount = reevaluateMarkerSequences<true>(calibs, obs_lock->markers, obsData.targets.front(), { 0.5f, 10, 3, 3 });
+		int mergeCount = reevaluateMarkerSequences<true>(calibs, obs_lock->markers, obsData.targets.front(), params.assembly.reevaluation);
 		updateTargetObservations(obsData.targets.front(), obs_lock->markers);
 		return mergeCount > 0;
 	};
@@ -636,7 +644,7 @@ static int findTargetAlignmentCandidates(const TargetCalibration3D &baseCalib, c
 	std::vector<MarkerObservation> markers;
 	markers.reserve(target.markers.size());
 	for (const Eigen::Vector3f &pos : target.markers)
-		markers.emplace_back(0, pos, params.alignPointError/1000);
+		markers.emplace_back(pos, params.alignPointError/1000);
 	std::vector<int> indices(markers.size());
 	std::iota(indices.begin(), indices.end(), 0);
 
@@ -697,7 +705,8 @@ static void realignTargetViewsToBase(TargetAssemblyBase &base, std::vector<std::
 		for (auto &marker : tgt_lock->markers)
 			marker = alignPoseInv * marker;
 
-		// Recreate target calib (target -> calib lock order)
+		// Recreate target calib (target -> calib lock order, prevent race condition)
+		// tgt_lock is still active
 		*targetView->calib.contextualLock() = initialiseTargetCalib(calibs, *tgt_lock, post);
 
 		// Record as successful alignment

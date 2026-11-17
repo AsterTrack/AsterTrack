@@ -68,6 +68,12 @@ struct MarkerObservation
 	float size;
 	int samples;
 	float confidence;
+
+	MarkerObservation(uint32_t id) : id(id) {}
+	MarkerObservation(Eigen::Vector3f pos, float uncertainty3D)
+		: id(0), pos(pos), uncertainty3D(uncertainty3D) {}
+	MarkerObservation(uint32_t id, Eigen::Vector3f pos, float error2D, float uncertainty3D, float size, int samples, float confidence)
+		: id(id), pos(pos), error2D(error2D), uncertainty3D(uncertainty3D), size(size), samples(samples), confidence(confidence) {}
 };
 
 // Forward-declared opaque structs

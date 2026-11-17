@@ -1538,9 +1538,8 @@ std::optional<ErrorMessage> parseTrackingResults(std::string &path, TrackingReco
 			for (auto &jsMk : jsMarkers)
 			{
 				if (!jsMk.is_array() || jsMk.size() < 9) continue;
-				frame.markers3D.emplace_back();
+				frame.markers3D.emplace_back(jsMk[0].get<uint32_t>());
 				auto &mk = frame.markers3D.back();
-				mk.id = jsMk[0].get<uint32_t>();
 				mk.pos = Eigen::Vector3f(
 					jsMk[1].get<float>(),
 					jsMk[2].get<float>(),
@@ -1753,12 +1752,15 @@ std::optional<ErrorMessage> parseSequenceDatabase(const std::string &path, std::
 					auto &jsBlobs = jsSequence["blobs"];
 					auto &points = camera.sequences[s].points;
 					auto &rawPoints = camera.sequences[s].rawPoints;
+					auto &values = camera.sequences[s].values;
 					points.reserve(jsBlobs.size());
 					rawPoints.reserve(jsBlobs.size());
+					values.reserve(jsBlobs.size());
 					for (auto &jsBlob : jsBlobs)
 					{
 						points.emplace_back(jsBlob["x"].get<float>(), jsBlob["y"].get<float>());
 						rawPoints.emplace_back(jsBlob["rx"].get<float>(), jsBlob["ry"].get<float>());
+						values.emplace_back(jsBlob.contains("v")? jsBlob["v"].get<float>() : 1.0);
 					}
 
 					marker.lastFrame = std::max(marker.lastFrame, camera.sequences[s].lastFrame());
@@ -1819,6 +1821,7 @@ std::optional<ErrorMessage> dumpSequenceDatabase(const std::string &path, const 
 					jsBlob["y"] = sequence.points[i].y();
 					jsBlob["rx"] = sequence.rawPoints[i].x();
 					jsBlob["ry"] = sequence.rawPoints[i].y();
+					jsBlob["v"] = sequence.values[i];
 					jsBlobs.push_back(std::move(jsBlob));
 				}
 				jsSequences.push_back(std::move(jsSequence));

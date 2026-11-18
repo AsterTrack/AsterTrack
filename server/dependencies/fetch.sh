@@ -2,7 +2,7 @@
 
 set -e
 
-DEPENDENCIES="Eigen glfw libusb vrpn"
+DEPENDENCIES="Eigen glfw libusb vrpn ceres"
 for DEP in $DEPENDENCIES; do
 	pushd buildfiles/$DEP > /dev/null
 	echo "====================================================================="

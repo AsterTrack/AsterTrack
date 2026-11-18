@@ -46,7 +46,7 @@ docker run --rm -v "$(pwd)/$ROOT_DIR/AsterTrack":/AsterTrack -w "/" --entrypoint
 cd AsterTrack/server/
 pushd dependencies
 ./clean.sh
-./build.sh
+./build.sh docker-release
 popd
 
 # Build AsterTrack application

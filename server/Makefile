@@ -7,7 +7,7 @@ ifneq ($(BUILD_CONFIG), clang-libc)
 ifneq ($(BUILD_CONFIG), clang-std)
 ifneq ($(BUILD_CONFIG), gcc)
 ifneq '' '$(findstring clang,$(CC))'
-BUILD_CONFIG=clang-gnu
+BUILD_CONFIG=clang-libc
 else
 BUILD_CONFIG=gcc
 endif
@@ -198,6 +198,7 @@ cflags = -Idependencies/include -Idependencies/sources \
 cxxflags = $(cflags) $(cstd) -I$(src) -I$(sh) -I$(dep)/imgui \
 	-Wno-deprecated-enum-enum-conversion -Wno-unknown-attributes \
 	-DEIGEN_MPL2_ONLY -DEIGEN_NO_AUTOMATIC_RESIZING -DEIGEN_INITIALIZE_MATRICES_BY_NAN \
+	-DEIGEN_MALLOC_ALREADY_ALIGNED=0 -DEIGEN_MAX_ALIGN_BYTES=32 \
 	-DBLOB_EMULATION \
 	-std=c++20
 lflags = $(lstd) $(lmode) $(march)
@@ -302,13 +303,14 @@ libdir = dependencies/lib/linux
 usblib = $(libdir)/libusb/libusb-1.0.so.0
 vrpnlibs = $(libdir)/vrpn/libvrpn.a $(libdir)/vrpn/libquat.a
 glfwlib = $(libdir)/libglfw3.a
+cereslib = $(libdir)/$(STDLIB)/libceres.a $(libdir)/$(STDLIB)/libabsl.a
 trackerlibs = -ludev
 ifneq '' '$(findstring static,$(BUILD_CONFIG))'
 	imagelibs = -Wl,-Bstatic -lturbojpeg -Wl,-Bdynamic 
 else
 	imagelibs = -lturbojpeg
 endif
-server_libs = $(usblib) $(vrpnlibs) $(trackerlibs) $(imagelibs) -lGL -lm
+server_libs = $(usblib) $(vrpnlibs) $(trackerlibs) $(imagelibs) $(cereslib) -lGL -lm
 interface_libs = $(glfwlib) -ldbus-1
 
 # Run prechecks before starting compilation
@@ -332,6 +334,14 @@ checkLibs := $(shell test -d "dependencies/include/vrpn"; echo $$?)
 ifneq ($(checkLibs),0)
   $(error vrpn include files are missing, make sure to build dependencies)
 endif
+checkLibs := $(shell test -d "dependencies/include/absl"; echo $$?)
+ifneq ($(checkLibs),0)
+  $(error absl include files are missing, make sure to build dependencies)
+endif
+checkLibs := $(shell test -d "dependencies/include/ceres"; echo $$?)
+ifneq ($(checkLibs),0)
+  $(error ceres include files are missing, make sure to build dependencies)
+endif
 checkLibs := $(shell test -f "$(glfwlib)"; echo $$?)
 ifneq ($(checkLibs),0)
   $(error GLFW library is missing ($(glfwlib)), make sure to build dependencies)
@@ -343,6 +353,14 @@ endif
 checkLibs := $(shell test -d "$(libdir)/vrpn"; echo $$?)
 ifneq ($(checkLibs),0)
   $(error vrpn library is missing ($(libdir)/vrpn), make sure to build dependencies)
+endif
+checkLibs := $(shell test -f "$(libdir)/libcpp/libabsl.a"; echo $$?)
+ifneq ($(checkLibs),0)
+  $(error absl library is missing ($(libdir)/libcpp/libabsl.a), make sure to build dependencies)
+endif
+checkLibs := $(shell test -f "$(libdir)/libcpp/libceres.a"; echo $$?)
+ifneq ($(checkLibs),0)
+  $(error ceres library is missing ($(libdir)/libcpp/libceres.a), make sure to build dependencies)
 endif
 
 # Force rebuild of version which includes a build indentifier

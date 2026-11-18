@@ -71,12 +71,12 @@ set(INTERFACE
 	ui/trackers.cpp ui/integrations.cpp
 	ui/tools/lens_selection.cpp ui/tools/testing.cpp ui/tools/production.cpp
 	ui/cameraPanels.cpp ui/cameraView.cpp ui/view3D.cpp ui/visSettings.cpp
-	ui/system/state.cpp ui/system/visGeneral.cpp ui/system/visTarget.cpp
+	ui/system/state.cpp ui/system/visGeneral.cpp ui/system/visTarget.cpp ui/system/visInteract.cpp
 	ui/gl/visualisation.cpp ui/gl/sharedGL.cpp
 	ui/gl/mesh.cpp ui/gl/shader.cpp
 	ui/imgui/imgui_custom.cpp ui/imgui/imgui_onDemand.cpp
 	ui/util/nfd.cpp
-	emulation/detection.cpp
+	emulation/detection.cpp emulation/integration.cpp
 )
 set(INTERFACE_SHARED
 	blob/blob.cpp
@@ -173,11 +173,15 @@ if(MSVC)
 	file(GLOB LIB_LUSB ${LIB_DIR}/libusb/libusb*.lib)
 	file(GLOB LIB_VRPN ${LIB_DIR}/vrpn/*.lib)
 	file(GLOB LIB_GLFW ${LIB_DIR}/glfw3.lib)
-	if(LIB_LUSB STREQUAL "" OR LIB_VRPN STREQUAL "" OR LIB_GLFW STREQUAL "")
+	file(GLOB LIB_CERES ${LIB_DIR}/ceres.lib)
+	file(GLOB LIB_ABSL ${LIB_DIR}/absl.lib)
+	if(LIB_LUSB STREQUAL "" OR LIB_VRPN STREQUAL "" OR LIB_GLFW STREQUAL "" OR LIB_CERES STREQUAL "" OR LIB_ABSL STREQUAL "")
 		message(STATUS "LIB_DIR: '${LIB_DIR}'")
 		message(STATUS "LIB_LUSB: '${LIB_LUSB}'")
 		message(STATUS "LIB_VRPN: '${LIB_VRPN}'")
 		message(STATUS "LIB_GLFW: '${LIB_GLFW}'")
+		message(STATUS "LIB_CERES: '${LIB_CERES}'")
+		message(STATUS "LIB_ABSL: '${LIB_ABSL}'")
 		message(FATAL_ERROR "Failed to find libraries! You may have to build the dependencies for the specific mode (release/debug)")
 	endif()
 	find_library(LIB_TJPEG NAMES turbojpeg-static PATHS ${PLT_LIB_DIR} "C:/libjpeg-turbo64/lib") # Built with -MT by default
@@ -189,7 +193,7 @@ if(MSVC)
 	set_property(TARGET astertrack APPEND_STRING PROPERTY LINK_FLAGS " -NODEFAULTLIB:cmt")
 
 	# Link libraries
-	target_link_libraries(astertrack ${LIB_VRPN} ${LIB_TJPEG} ${LIB_GLFW} ${LIB_LUSB})
+	target_link_libraries(astertrack ${LIB_VRPN} ${LIB_TJPEG} ${LIB_GLFW} ${LIB_CERES} ${LIB_ABSL} ${LIB_LUSB})
 	target_link_libraries(astertrack opengl32 gdi32 shell32 advapi32 ole32)
 
 	# Add windows-specific resource file

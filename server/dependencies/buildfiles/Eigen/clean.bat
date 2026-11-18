@@ -3,8 +3,13 @@
 set MODE=%1
 call :tolower MODE
 
-if not "%MODE%"=="build" (
-	echo Cleaning source
+if "%MODE%"=="build" (
+	echo Cleaning windows installs
+	if exist win rd /s /q win
+) else (
+	echo Cleaning all installs and sources
+	if exist win rd /s /q win
+	if exist linux rd /s /q linux
 	if exist source rd /s /q source
 )
 

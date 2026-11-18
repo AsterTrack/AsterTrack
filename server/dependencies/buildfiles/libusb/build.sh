@@ -8,6 +8,7 @@ if [[ ! -d "$SRC_PATH" ]]; then
 fi
 
 # Create temporary directories
+rm -r linux/install
 mkdir -p linux/install
 mkdir -p linux/build
 ABS_INSTALL_PATH=$(pwd)/linux/install

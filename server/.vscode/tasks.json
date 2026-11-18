@@ -199,7 +199,7 @@
 			"id": "depName",
 			"description": "Dependency name:",
 			"type": "pickString",
-			"options": [ "Eigen", "glfw", "libusb", "vrpn" ]
+			"options": [ "Eigen", "glfw", "libusb", "vrpn", "ceres" ]
 		},
 		{ // Clean sources and build or just build
 			"id": "cleanType",

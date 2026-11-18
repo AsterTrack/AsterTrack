@@ -32,20 +32,3 @@ if [[ ! -f "source/srcversion" ]]; then
 	echo $FETCH_VERSION > source/srcversion
 	echo Done downloading $FETCH_NAME $FETCH_VERSION!
 fi
-
-# Copy resulting files to project directory
-if [[ "${PWD:(-30)}" != "/dependencies/buildfiles/Eigen" ]]; then
-	echo "Not in dependencies/buildfiles/Eigen subfolder, can't automatically install files into project folder!"
-	exit 2
-fi
-
-echo "Installing dependency files..."
-
-rm -rf ../../include/Eigen
-rm -rf ../../include/unsupported
-mkdir -p ../../include/unsupported
-cp -r source/Eigen ../../include
-cp -r source/unsupported/Eigen ../../include/unsupported
-
-echo "Now you can call clean.sh if everything succeeded."
-exit 0

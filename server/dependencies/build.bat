@@ -12,7 +12,7 @@ if NOT "%1" == "" (
 	set MODE=%1
 )
 
-set DEPENDENCIES=Eigen,glfw,libusb,vrpn
+set DEPENDENCIES=Eigen,glfw,libusb,vrpn,ceres
 (for %%d in (%DEPENDENCIES%) do (
 	pushd buildfiles\%%d
 	echo =====================================================================

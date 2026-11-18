@@ -35,15 +35,3 @@ if not exist "source\srcversion" (
 	(echo %FETCH_VERSION%) > source/srcversion
 	echo Done downloading %FETCH_NAME% %FETCH_VERSION%!
 )
-
-:: Copy files to project directory
-if "%CD:~-30%" neq "\dependencies\buildfiles\Eigen" (
-	echo Not in dependencies\buildfiles\Eigen subfolder, can't automatically install files into project folder!
-	exit /B
-)
-
-echo Installing dependency files...
-if not exist ..\..\include\Eigen md ..\..\include\Eigen
-robocopy source\Eigen ..\..\include\Eigen\ /E /NFL /NDL /NJH /NJS /MIR
-if not exist ..\..\include\unsupported\Eigen md ..\..\include\unsupported\Eigen
-robocopy source\unsupported\Eigen ..\..\include\unsupported\Eigen\ /E /NFL /NDL /NJH /NJS /MIR

@@ -37,13 +37,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 /* Functions */
 
-OptStopCode optimiseDataCeres(const OptimisationOptions &opt, ObsData &data, std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor);
-
 /**
  * Calculates, logs and returns overall camera reprojection errors
  * Returns avg, stdDev, max in -1 to 1 coordinates
  */
-OptErrorRes updateReprojectionErrors(ObsData &data, const std::vector<CameraCalib> &cameraCalibs,
+OptErrorStats updateReprojectionErrors(ObsData &data, const std::vector<CameraCalib> &cameraCalibs,
 	bool logFilteredErrors, bool logCameraErrors, bool logMarkerErrors)
 {
 	if (data.points.totalSamples == 0 && data.targets.empty())
@@ -66,7 +64,7 @@ OptErrorRes updateReprojectionErrors(ObsData &data, const std::vector<CameraCali
 	errorTerm.evaluateErrorsOnInput<false>(errorVec);
 
 	// Calculate outlier limit
-	OptErrorRes errors = logErrorStats(
+	OptErrorRes errorsUnfiltered = logErrorStats(
 		logFilteredErrors? "    Errors Unfiltered" : "    Errors",
 		errorVec, 0, removedOutliers);
 
@@ -116,8 +114,11 @@ OptErrorRes updateReprojectionErrors(ObsData &data, const std::vector<CameraCali
 
 	// Log additional errors
 
+	OptErrorRes errorsFiltered;
 	if (logFilteredErrors)
-		logErrorStats("    Errors Filtered", errorVec, outlierCnt, removedOutliers);
+		errorsFiltered = logErrorStats("    Errors Filtered", errorVec, outlierCnt, removedOutliers);
+	else
+		errorsFiltered = getErrorStats(errorVec, outlierCnt);
 
 	ScopedLogLevel scopedLogLevel(LDebug);
 
@@ -149,7 +150,7 @@ OptErrorRes updateReprojectionErrors(ObsData &data, const std::vector<CameraCali
 				target.trackerID, m, std::sqrt(markerErrors[m]/markerBlobCounts[m])*PixelFactor, markerBlobCounts[m]);
 	}
 
-	return errors;
+	return { errorsFiltered, errorsUnfiltered };
 }
 
 /**
@@ -157,12 +158,12 @@ OptErrorRes updateReprojectionErrors(ObsData &data, const std::vector<CameraCali
  * Returns avg, stdDev, max in -1 to 1 coordinates
  * Also fills the error maps
  */
-OptErrorRes updateCameraErrorMaps(const ObsData &data, const std::vector<CameraCalib> &cameraCalibs, std::vector<CameraErrorMaps*> &cameraErrorMaps, std::vector<OptErrorRes> &cameraErrors)
+bool updateCameraErrorMaps(const ObsData &data, const std::vector<CameraCalib> &cameraCalibs, std::vector<CameraErrorMaps*> &cameraErrorMaps, std::vector<OptErrorRes> &cameraErrors)
 {
 	if (data.points.totalSamples == 0 && data.targets.empty())
 	{
 		LOGC(LError, "Got no points nor targets in optimisation data!");
-		return {};
+		return false;
 	}
 	assert(cameraCalibs.size() == cameraErrorMaps.size());
 	ScopedLogCategory optLogCategory(LOptimisation, false);
@@ -195,7 +196,7 @@ OptErrorRes updateCameraErrorMaps(const ObsData &data, const std::vector<CameraC
 
 	// Calculate outlier limit
 	auto errors = logErrorStats("    Error Total", errorVec, 0);
-	if (std::isnan(errors.mean)) return {};
+	if (std::isnan(errors.mean)) return false;
 	Scalar errorMax = errors.max;
 	//Scalar outlierMax = errors.mean + outlierSigma*errors.stdDev;
 
@@ -271,7 +272,7 @@ OptErrorRes updateCameraErrorMaps(const ObsData &data, const std::vector<CameraC
 		"avg capped cell error %f, among used cells, average cell error %f, avg capped cell error %f, max cell error %f\n", 
 		maxReportedError, errorMax, cellTotalErrorAccum/index, cellErrorAccum/index, cellTotalErrorAccum/usedCells, cellErrorAccum/usedCells, cellErrorMax);
 
-	return errors;
+	return true;
 }
 
 
@@ -282,7 +283,7 @@ public:
 	const ObservationErrorTerms<Scalar, true> &errorTerm;
 	const ObsData &data;
 	std::function<void()> readParams;
-	std::function<bool(OptErrorRes)> iteration;
+	std::function<bool(OptErrorStats)> iteration;
 	std::stop_token stopToken;
 
 	VectorX<Scalar> errorVec;
@@ -290,7 +291,7 @@ public:
 	OptimisationCallback(const ObservationErrorTerms<Scalar, true> &errorTerm,
 		const ObsData &data,
 		const std::function<void()> &readParams,
-		const std::function<bool(OptErrorRes)> &iteration,
+		const std::function<bool(OptErrorStats)> &iteration,
 		std::stop_token stopToken)
 		: errorTerm(errorTerm), data(data), readParams(readParams), iteration(iteration), stopToken(stopToken)
 	{
@@ -307,55 +308,47 @@ public:
 		for (auto &tgt : data.targets)
 			removedOutlierCount += tgt.outlierSamples;
 
-		errorTerm.evaluateErrorsOnParams(errorVec);
-		OptErrorRes res = logErrorStats("    New Errors", errorVec, outlierCount, removedOutlierCount);
+		OptErrorStats stats;
+		errorTerm.template evaluateErrorsOnParams<true>(errorVec);
+		stats.filtered = logErrorStats("    New Errors", errorVec, outlierCount, removedOutlierCount);
+		errorTerm.template evaluateErrorsOnParams<false>(errorVec);
+		stats.unfiltered = getErrorStats(errorVec, 0);
 
 		readParams();
 
-		if (!iteration(res))
+		if (!iteration(stats))
 			return ceres::SOLVER_TERMINATE_SUCCESSFULLY;
 
 		return ceres::SOLVER_CONTINUE;
 	}
 };
 
-OptStopCode optimiseDataCeres(const OptimisationOptions &opt, ObsData &data, std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor)
+[[gnu::flatten, gnu::target_clones("arch=x86-64-v4", "default")]]
+OptStopCode optimiseData(const OptimisationOptions &opt, ObsData &data, std::vector<CameraCalib> &cameraCalibs,
+	std::function<bool(OptErrorStats)> iteration, std::stop_token stopToken)
 {
 	if (data.points.totalSamples == 0 && data.targets.empty())
 	{
 		LOGC(LError, "Got no points nor targets in optimisation data!");
 		return OptStopCode::BAD_PARAMS;
 	}
-	// Norm the camera transforms and record for later
-	if (opt.normaliseScale && !data.targets.empty())
-	{ // TODO: Allow scaling of targets too? Or just don't normalise, probably not worth it
-		LOGC(LError, "Can not normalise scale for optimisation when data contains targets!");
-		return OptStopCode::BAD_PARAMS;
-	}
 	ScopedLogCategory optLogCategory(LOptimisation, false);
-	ScopedLogLevel optLogLevel(LDebug);
+	ScopedLogLevel optLogLevel(LInfo);
 
 	// Prepare error terms including parameter blocking
 	ObservationErrorTerms<ScalarInternal, true> errorTerm(data, cameraCalibs, opt, stopToken);
-	// Condition cameras, then write all parameters to their blocks
-	auto norm = setCameraNorms<CVScalar>(cameraCalibs, opt, 1.0);
+	// Write all parameters to their blocks
 	errorTerm.cameraParams.writeParameters(cameraCalibs);
 	for (int t = 0; t < data.targets.size(); t++)
-		errorTerm.targetParams[t].writeParameters(data.targets[t], norm);
+		errorTerm.targetParams[t].writeParameters(data.targets[t]);
 
 	auto readParams = [&]()
-	{
-		// Read camera parameters
+	{ // Read back parameters from blocks
 		errorTerm.cameraParams.readParameters(cameraCalibs);
-		// Reapply previous norm
-		setCameraNorms(cameraCalibs, opt, norm.second, norm.first);
-		// Read out target parameters
 		for (int t = 0; t < data.targets.size(); t++)
-			errorTerm.targetParams[t].readParameters(data.targets[t], norm);
+			errorTerm.targetParams[t].readParameters(data.targets[t]);
 	};
 
-	// Outliers still in datat, in error vector as zeros
-	int outliers = data.points.outlierSamples;
 	// Outliers removed from data, not in error vector
 	int removedOutliers = 0;
 	for (auto &tgt : data.targets)
@@ -363,10 +356,10 @@ OptStopCode optimiseDataCeres(const OptimisationOptions &opt, ObsData &data, std
 
 	VectorX<ScalarInternal> errorVec = VectorX<ScalarInternal>::Constant(errorTerm.residualCount, NAN);
 	{
-		errorTerm.evaluateErrorsOnInput(errorVec);
-		logErrorStats("    Error Before", errorVec, outliers, removedOutliers);
-		errorTerm.evaluateErrorsOnParams(errorVec);
-		logErrorStats("    Error Parsed", errorVec, outliers, removedOutliers);
+		errorTerm.evaluateErrorsOnInput<true>(errorVec);
+		logErrorStats("    Error Before", errorVec, data.points.outlierSamples, removedOutliers);
+		errorTerm.evaluateErrorsOnParams<true>(errorVec);
+		logErrorStats("    Error Parsed", errorVec, data.points.outlierSamples, removedOutliers);
 	}
 
 	// CANNOT let it take ownership, because alloc/free may just differ depending on compilation options of program vs library
@@ -407,9 +400,9 @@ OptStopCode optimiseDataCeres(const OptimisationOptions &opt, ObsData &data, std
 	ceres::Solver::Options options = {};
 	options.num_threads = 8;
 	options.max_num_iterations = 100;
-	options.function_tolerance = toleranceFactor * 1e-6;
-	options.gradient_tolerance = toleranceFactor * 1e-10;
-	options.parameter_tolerance = toleranceFactor * 1e-8;
+	options.function_tolerance = opt.toleranceFactor * 1e-6;
+	options.gradient_tolerance = opt.toleranceFactor * 1e-10;
+	options.parameter_tolerance = opt.toleranceFactor * 1e-8;
 	// Setup solver type (default)
 	options.linear_solver_type = ceres::LinearSolverType::SPARSE_NORMAL_CHOLESKY;
 	options.sparse_linear_algebra_library_type = ceres::SparseLinearAlgebraLibraryType::EIGEN_SPARSE;
@@ -461,8 +454,8 @@ OptStopCode optimiseDataCeres(const OptimisationOptions &opt, ObsData &data, std
 
 	if (summary.termination_type != ceres::USER_SUCCESS)
 	{ // May have modified data to add outliers in iteration callback
-		errorTerm.evaluateErrorsOnParams(errorVec);
-		logErrorStats("    Error Total", errorVec, outliers, removedOutliers);
+		errorTerm.evaluateErrorsOnParams<true>(errorVec);
+		auto error = logErrorStats("    Error Total", errorVec, data.points.outlierSamples, removedOutliers);
 	}
 
 	if (SHOULD_LOG(LOptimisation, LTrace))
@@ -481,36 +474,4 @@ OptStopCode optimiseDataCeres(const OptimisationOptions &opt, ObsData &data, std
 		return OptStopCode::BAD_NUMERICS;
 
 	return code;
-}
-
-[[gnu::flatten, gnu::target_clones("arch=x86-64-v4", "default")]]
-OptStopCode optimiseDataSparse(const OptimisationOptions &options, const ObsData &data, std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor)
-{
-	return optimiseDataCeres(options, const_cast<ObsData&>(data), cameraCalibs, iteration, stopToken, toleranceFactor);
-}
-
-/**
- * Optimises a set of parameters (defined by options) to conform to the dataset of observations
- * Parameters may include camera extrinsics and intrinsics, but NOT target parameters, as they would need to be written back to data
- * iteration receives errors each iteration and can return false to abort further optimisation
- */
-[[gnu::flatten, gnu::target_clones("arch=x86-64-v4", "default")]]
-OptStopCode optimiseCameras(const OptimisationOptions &options, const ObsData &data, std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken)
-{
-	assert(data.targets.empty() || (!options.motion && !options.structure));
-	return optimiseDataCeres(options, const_cast<ObsData&>(data), cameraCalibs, iteration, stopToken, 10.0f);
-}
-
-/**
- * Optimises target structure and motion to conform to the dataset of observations
- * iteration receives errors each iteration and can return false to abort further optimisation
- */
-[[gnu::flatten, gnu::target_clones("arch=x86-64-v4", "default")]]
-OptStopCode optimiseTargets(const ObsData &data, const std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor)
-{
-	assert(data.points.points.empty());
-	if (data.targets.empty()) return OptStopCode::BAD_PARAMS;
-	return optimiseDataCeres(
-		OptimisationOptions(false, false, false, true, false), 
-		const_cast<ObsData&>(data), const_cast<std::vector<CameraCalib>&>(cameraCalibs), iteration, stopToken, toleranceFactor);
 }

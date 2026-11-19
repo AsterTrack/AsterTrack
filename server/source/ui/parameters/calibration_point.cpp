@@ -77,8 +77,10 @@ void InterfaceState::UpdatePointCalibParameters(InterfaceWindow &window)
 
 	if (BeginCollapsingRegion("Optimisation"))
 	{
-		const auto &standard = defaultParams.outliers;
-		auto &params = state.pipeline.pointCalib.params.outliers;
+		const auto &standard = defaultParams.opt;
+		auto &params = state.pipeline.pointCalib.params.opt;
+
+		ScalarProperty<float>("Tolerance", "x", &params.tolerance, &standard.tolerance, 0, 100, 0.1f);
 
 		BeginSection("Outliers");
 		ScalarInputN<int>("Bucket Grid Size", "", &params.gridSize.x(), &params.gridSize.y(), &standard.gridSize.x(), 1, 100);

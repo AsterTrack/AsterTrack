@@ -344,7 +344,7 @@ static void ThreadCalibrationOptimisation(PipelineState *pipeline, std::shared_p
 	{
 		ScopedLogLevel scopedLogLevel(LInfo);
 		LOGCL("== Determining Outliers by Reprojection Error:\n");
-		state->errors = determinePointOutliers(pointData, calibs, params.outliers);
+		determinePointOutliers(pointData, calibs, params.opt);
 	}
 
 	{
@@ -364,14 +364,15 @@ static void ThreadCalibrationOptimisation(PipelineState *pipeline, std::shared_p
 
 	auto lastIt = pclock::now();
 
-	auto itUpdate = [&](OptErrorRes errors)
+	auto itUpdate = [&](OptErrorStats stats)
 	{
-		state->errors = errors;
+		state->errors = stats;
 		state->numSteps++;
 
 		float dtOpt = dtMS(lastIt, pclock::now());
 		lastIt = pclock::now();
 
+		auto &errors = stats.filtered;
 		bool hasNaN = std::isnan(errors.mean) || std::isnan(errors.stdDev) || std::isnan(errors.max);
 		if (hasNaN)
 			LOGC(LWarn, "Current errors has NaNs after optimisation step %d: (%f, %f, %f)\n",
@@ -382,11 +383,11 @@ static void ThreadCalibrationOptimisation(PipelineState *pipeline, std::shared_p
 		AdoptNewCalibrations(*pipeline, *pipeline->cameras.contextualLock(), updateCalibs);
 		SignalCameraCalibUpdate(updateCalibs);
 
-		if (errors.max > errors.mean + params.outliers.sigma.trigger*errors.stdDev)
+		if (errors.max > errors.mean + params.opt.sigma.trigger*errors.stdDev)
 		{
 			ScopedLogLevel scopedLogLevel(LDebug);
 			LOGCL("-- Determining more outliers:");
-			state->errors = determinePointOutliers(pointData, calibs, params.outliers);
+			determinePointOutliers(pointData, calibs, params.opt);
 		}
 		LOGC(LDebug, "-- Finished optimisation step in %.2fms + %.2fms", dtOpt, dtMS(lastIt, pclock::now()));
 		lastIt = pclock::now();
@@ -396,7 +397,8 @@ static void ThreadCalibrationOptimisation(PipelineState *pipeline, std::shared_p
 
 	if (!stopToken.stop_requested() && state->numSteps < settings.maxSteps)
 	{
-		state->lastStopCode = optimiseCameras(settings.options, pointData, calibs, itUpdate, stopToken);
+		settings.options.toleranceFactor = params.opt.tolerance;
+		state->lastStopCode = optimiseData(settings.options, pointData, calibs, itUpdate, stopToken);
 	}
 
 	state->complete = !stopToken.stop_requested() && state->numSteps < settings.maxSteps;
@@ -404,7 +406,7 @@ static void ThreadCalibrationOptimisation(PipelineState *pipeline, std::shared_p
 	{
 		ScopedLogLevel scopedLogLevel(LDebug);
 		LOGCL("-- Determining Outliers by Reprojection Error:\n");
-		state->errors = determinePointOutliers(pointData, calibs, params.outliers);
+		determinePointOutliers(pointData, calibs, params.opt);
 	}
 
 	{
@@ -493,11 +495,12 @@ static void ThreadCalibrationOptimisationTarget(PipelineState *pipeline, std::sh
 	updateReprojectionErrors(data, calibs, false, true, false);
 
 	auto lastIt = pclock::now();
-	auto itUpdate = [&](OptErrorRes errors)
+	auto itUpdate = [&](OptErrorStats stats)
 	{
+		auto &errors = stats.filtered;
 		LOGC(LInfo, "    Reprojection rmse %.2fpx, %.2fpx +- %.2fpx, max %.2fpx, after %.2fms!",
 			errors.rmse*PixelFactor, errors.mean*PixelFactor, errors.stdDev*PixelFactor, errors.max*PixelFactor, dtMS(lastIt, pclock::now()));
-		state->errors = errors;
+		state->errors = stats;
 		state->numSteps++;
 
 		float dtOpt = dtMS(lastIt, pclock::now());
@@ -524,8 +527,9 @@ static void ThreadCalibrationOptimisationTarget(PipelineState *pipeline, std::sh
 	if (!stopToken.stop_requested() && state->numSteps < settings.maxSteps)
 	{
 		LOGCL("Optimising camera position:");
-		OptimisationOptions options(true, false, false, false, false);
-		state->lastStopCode = optimiseDataSparse(options, data, calibs, itUpdate, stopToken);
+		OptimisationOptions options = OptimisationOptions::Cameras(true, false, false);
+		options.motion = true;
+		state->lastStopCode = optimiseData(options, data, calibs, itUpdate, stopToken);
 	}
 
 	state->complete = !stopToken.stop_requested() && state->numSteps < settings.maxSteps;

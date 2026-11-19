@@ -180,7 +180,7 @@ struct PipelineState
 	struct PointCalibState
 	{
 		int numSteps = 0;
-		OptErrorRes errors = {};
+		OptErrorStats errors = {};
 		OptStopCode lastStopCode;
 		bool complete = false;
 	};
@@ -193,7 +193,7 @@ struct PipelineState
 		struct
 		{
 			int typeFlags;
-			OptimisationOptions options = OptimisationOptions(true, true, false, false);
+			OptimisationOptions options = OptimisationOptions::Cameras(true, true, false);
 			int maxSteps = 20;
 		} settings = {};
 		std::shared_ptr<PointCalibState> state = std::make_shared<PipelineState::PointCalibState>();

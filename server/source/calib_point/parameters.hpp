@@ -24,8 +24,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
  * Parameters for point calibration
  */
 
-struct PointOutlierErrors
+struct PointOptimisationParameters
 {
+	float tolerance = 10.0f;
+
+	// Outliers:
 	Eigen::Vector2i gridSize = Eigen::Vector2i(10, 10);
 	struct
 	{
@@ -85,7 +88,7 @@ struct PointReconstructionParameters
 struct PointCalibParameters
 {
 	PointReconstructionParameters reconstruction;
-	PointOutlierErrors outliers;
+	PointOptimisationParameters opt;
 	struct
 	{
 		float maxSampleDeviation = 0.005f;

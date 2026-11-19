@@ -331,12 +331,14 @@ void DebugCameraParameters(const std::vector<CameraCalib> &calibs)
 void UpdateErrorMaps(PipelineState &pipeline, const ObsData &data, const std::vector<CameraCalib> &calibs)
 {
 	auto camera_lock = pipeline.cameras.contextualRLock();
+	if (camera_lock->empty()) return; // Camera system changed
 	std::vector<CameraErrorMaps*> errorMaps(calibs.size());
 	std::vector<SynchronisedS<CameraErrorMaps>::LockedPtr> errorMapLocks;
 	std::vector<OptErrorRes> errors(calibs.size());
 	for (int c = 0; c < calibs.size(); c++)
 	{
 		if (calibs[c].index < 0) continue;
+		if (calibs[c].index >= camera_lock->size()) return; // Camera system changed
 		auto &camera = *camera_lock.asNonConstUnsafe()[calibs[c].index];
 		camera.errorVisDirty = false;
 		auto err_lock = camera.errorVis.contextualLock();
@@ -357,7 +359,7 @@ void UpdateErrorMaps(PipelineState &pipeline, const ObsData &data, const std::ve
 		return;
 	{ // Could keep it locked, no real harm, but this may take a while to compute
 		auto scoped_unlock = camera_lock.scopedUnlock();
-		pipeline.pointCalib.state->errors = updateCameraErrorMaps(data, calibs, errorMaps, errors);
+		updateCameraErrorMaps(data, calibs, errorMaps, errors);
 	}
 	for (int c = 0; c < calibs.size(); c++)
 	{
@@ -376,6 +378,7 @@ void UpdateErrorFromObservations(PipelineState &pipeline, bool errorMaps, bool l
 
 	std::vector<CameraCalib> calibs = pipeline.getCalibs();
 
+	// This discards any existing outliers (if any)
 	ObsData data;
 	{ // Copy data
 		auto obs_lock = pipeline.seqDatabase.contextualRLock();

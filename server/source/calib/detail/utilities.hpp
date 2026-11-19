@@ -25,48 +25,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 typedef CVScalar ScalarInternal;
 
 /**
- * Set the specified norms and return the previous norm
-*/
-template<typename Scalar = ScalarInternal>
-static inline std::pair<Vector3<Scalar>, Scalar> setCameraNorms(std::vector<CameraCalib_t<Scalar>> &cameras, const OptimisationOptions &opt, Scalar fixScale = 0, Vector3<Scalar> fixOrigin = Vector3<ScalarInternal>::Constant(0))
-{
-	Vector3<Scalar> origin = Vector3<Scalar>::Zero();
-	Scalar scale = 1;
-	if (!opt.normalisePos)
-		return { origin, scale };
-
-	for (int c = 0; c < cameras.size(); c++)
-		origin += cameras[c].transform.translation();
-	origin /= cameras.size();
-
-	if (opt.normaliseScale)
-	{
-		scale = 0;
-		for (int c = 0; c < cameras.size(); c++)
-		{
-			cameras[c].transform.translation() -= origin;
-			scale += (cameras[c].transform.translation()).norm();
-		}
-		scale /= (Scalar)cameras.size();
-		if (scale < 0.000000001f)
-			return { origin, 1.0f };
-		Scalar factor = fixScale / scale;
-		for (int c = 0; c < cameras.size(); c++)
-			cameras[c].transform.translation() = cameras[c].transform.translation() * factor + fixOrigin;
-	}
-	else
-	{
-		for (int c = 0; c < cameras.size(); c++)
-			cameras[c].transform.translation() += fixOrigin-origin;
-	}
-
-	for (int c = 0; c < cameras.size(); c++)
-		cameras[c].UpdateDerived();
-
-	return { origin, scale };
-}
-
-/**
  * Calculates the error distribution stats, accounting for the number of outliers
  */
 template<typename Derived>

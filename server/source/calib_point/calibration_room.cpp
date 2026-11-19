@@ -38,7 +38,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
  * Calculates, logs and returns overall camera reprojection errors. Also marks all outliers
  * Returns avg, stdDev, max in -1 to 1 coordinates
  */
-OptErrorRes determinePointOutliers(ObsData &data, const std::vector<CameraCalib> &cameraCalibs, const PointOutlierErrors &params)
+OptErrorRes determinePointOutliers(ObsData &data, const std::vector<CameraCalib> &cameraCalibs, const PointOptimisationParameters &params)
 {
 	if (data.points.totalSamples == 0 && data.targets.empty())
 	{

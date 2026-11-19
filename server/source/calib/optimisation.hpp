@@ -42,23 +42,28 @@ struct OptimisationOptions
 	bool principal;
 	bool tangential;
 	bool radial;
-	int radialOrder;
-	bool sharedRadial;
-	// Normalisation
-	bool normalisePos, normaliseScale;
+	int radialOrder = 3;
+	bool sharedRadial = true;
 	// Outliers
-	bool ignoreOutliers;
+	bool ignoreOutliers = true;
 
-	OptimisationOptions(bool extrinsics, bool align, bool radial, bool target, bool normalise = true)
-		: motion(target), structure(target),
-		position(extrinsics), rotation(extrinsics), focalLen(align), principal(align),
-		tangential(align), radial(radial), radialOrder(3), 
-		sharedRadial(true), 
-		normalisePos(normalise), normaliseScale(normalise),
-		ignoreOutliers(true)
-	{}
-	OptimisationOptions() : OptimisationOptions(true, true, true, false)
-	{}
+	float toleranceFactor = 1.0f;
+
+	static OptimisationOptions Cameras(bool extrinsics, bool align, bool radial)
+	{
+		OptimisationOptions options = {};
+		options.position = options.rotation = extrinsics;
+		options.focalLen = options.principal = options.tangential = align;
+		options.radial = radial;
+		return options;
+	}
+	static OptimisationOptions Targets()
+	{
+		OptimisationOptions options = {};
+		options.motion = true;
+		options.structure = true;
+		return options;
+	}
 };
 
 struct CameraErrorMaps
@@ -73,10 +78,16 @@ struct CameraErrorMaps
 struct OptErrorRes
 {
 	int num = 0;
-    float mean = std::numeric_limits<float>::max();
+	float mean = std::numeric_limits<float>::max();
 	float rmse = std::numeric_limits<float>::max();
 	float stdDev = std::numeric_limits<float>::max();
 	float max = std::numeric_limits<float>::max();
+};
+
+struct OptErrorStats
+{
+	OptErrorRes filtered;
+	OptErrorRes unfiltered;
 };
 
 enum class OptStopCode { SUCCESS, ABORTED, BAD_PARAMS, BAD_SOLUTION, BAD_NUMERICS };
@@ -88,7 +99,7 @@ enum class OptStopCode { SUCCESS, ABORTED, BAD_PARAMS, BAD_SOLUTION, BAD_NUMERIC
  * Calculates, logs and returns overall reprojection errors
  * Returns avg, stdDev, max in -1 to 1 coordinates
  */
-OptErrorRes updateReprojectionErrors(ObsData &data, const std::vector<CameraCalib> &cameraCalibs,
+OptErrorStats updateReprojectionErrors(ObsData &data, const std::vector<CameraCalib> &cameraCalibs,
 	bool logFilteredErrors = true, bool logCameraErrors = true, bool logMarkerErrors = false);
 
 /**
@@ -96,26 +107,14 @@ OptErrorRes updateReprojectionErrors(ObsData &data, const std::vector<CameraCali
  * Returns avg, stdDev, max in -1 to 1 coordinates
  * Also fills the error maps
  */
-OptErrorRes updateCameraErrorMaps(const ObsData &data, const std::vector<CameraCalib> &cameraCalibs, std::vector<CameraErrorMaps*> &cameraErrorMaps, std::vector<OptErrorRes> &cameraErrors);
+bool updateCameraErrorMaps(const ObsData &data, const std::vector<CameraCalib> &cameraCalibs, std::vector<CameraErrorMaps*> &cameraErrorMaps, std::vector<OptErrorRes> &cameraErrors);
 
 /**
  * Optimises a set of parameters (defined by options) to conform to the dataset of observations
  * Parameters may include camera extrinsics and intrinsics, target structure and motion, etc.
  * iteration receives errors each iteration and can return false to abort further optimisation
  */
-OptStopCode optimiseDataSparse(const OptimisationOptions &options, const ObsData &data, std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor = 1.0f);
-
-/**
- * Optimises a set of parameters (defined by options) to conform to the dataset of observations
- * Parameters may include camera extrinsics and intrinsics, but NOT target parameters, as they would need to be written back to data
- * iteration receives errors each iteration and can return false to abort further optimisation
- */
-OptStopCode optimiseCameras(const OptimisationOptions &options, const ObsData &data, std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken);
-
-/**
- * Optimises target structure and motion to conform to the dataset of observations
- * iteration receives errors each iteration and can return false to abort further optimisation
- */
-OptStopCode optimiseTargets(const ObsData &data, const std::vector<CameraCalib> &cameraCalibs, std::function<bool(OptErrorRes)> iteration, std::stop_token stopToken, float toleranceFactor = 1.0f);
+OptStopCode optimiseData(const OptimisationOptions &opt, ObsData &data, std::vector<CameraCalib> &cameraCalibs,
+	std::function<bool(OptErrorStats)> iteration, std::stop_token stopToken);
 
 #endif // OPTIMISATION_H

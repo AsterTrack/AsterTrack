@@ -39,9 +39,20 @@ void InterfaceState::UpdatePipelineCalibSection()
 	{
 		const auto &ptCalib = pipeline.pointCalib;
 		ImGui::AlignTextToFramePadding();
+		auto showErrorTooltip = [](OptErrorStats stats)
+		{
+			if (BeginInteractiveItemTooltip("calib_error"))
+			{
+				ImGui::Text("%.4fpx += %.4fpx error, %.4fpx max (%d filtered samples)",
+					stats.filtered.mean*PixelFactor, stats.filtered.stdDev*PixelFactor, stats.filtered.max*PixelFactor, stats.filtered.num);
+				ImGui::Text("%.4fpx += %.4fpx error, %.4fpx max (%d unfiltered samples)",
+					stats.unfiltered.mean*PixelFactor, stats.unfiltered.stdDev*PixelFactor, stats.unfiltered.max*PixelFactor, stats.unfiltered.num);
+				EndInteractiveItemTooltip();
+			}
+		};
 		if (ptCalib.control && ptCalib.control->running() && ptCalib.state)
 		{
-			auto errors = ptCalib.state->errors;
+			auto errors = ptCalib.state->errors.filtered;
 			if (ptCalib.settings.typeFlags & 0b001)
 			{
 				ImGui::TextUnformatted("...");
@@ -49,31 +60,23 @@ void InterfaceState::UpdatePipelineCalibSection()
 			else if (ptCalib.settings.typeFlags & 0b010)
 			{
 				ImGui::Text("%.4fpx += %.4fpx error, %.4fpx max (%d samples)",
-					errors.mean*PixelFactor,
-					errors.stdDev*PixelFactor,
-					errors.max*PixelFactor,
-					errors.num);
+					errors.mean*PixelFactor, errors.stdDev*PixelFactor, errors.max*PixelFactor, errors.num);
+				showErrorTooltip(ptCalib.state->errors);
 			}
 		}
-		else if (calibState.numUncalibrated == 0 && ptCalib.state && ptCalib.state->errors.num > 0)
+		else if (calibState.numUncalibrated == 0 && ptCalib.state && ptCalib.state->errors.filtered.num > 0)
 		{
-			auto errors = ptCalib.state->errors;
+			auto errors = ptCalib.state->errors.filtered;
 			if (std::isnan(errors.mean) || std::isinf(errors.mean) || errors.mean > 10.0f)
 			{
 				ImGui::TextUnformatted("Calibration is numerically unstable!");
-				ImGui::SetItemTooltip("%.4fpx += %.4fpx error, %.4fpx max (%d samples)",
-					errors.mean*PixelFactor,
-					errors.stdDev*PixelFactor,
-					errors.max*PixelFactor,
-					errors.num);
+				showErrorTooltip(ptCalib.state->errors);
 			}
 			else
 			{
 				ImGui::Text("%.4fpx += %.4fpx error, %.4fpx max (%d samples)",
-					errors.mean*PixelFactor,
-					errors.stdDev*PixelFactor,
-					errors.max*PixelFactor,
-					errors.num);
+					errors.mean*PixelFactor, errors.stdDev*PixelFactor, errors.max*PixelFactor, errors.num);
+				showErrorTooltip(ptCalib.state->errors);
 			}
 		}
 		else if (calibError.calculating)
@@ -800,7 +803,7 @@ void InterfaceState::UpdatePipelinePointCalib()
 		ImGui::SameLine();
 
 		static bool recoverOldSettings = false;
-		static OptimisationOptions oldOptSettings;
+		static OptimisationOptions oldOptSettings = {};
 		if (recoverOldSettings && !ptCalib.planned)
 		{ // Pipeline will clear planned and start thread, so this code won't run until optimisation is done
 			ptCalib.settings.options = oldOptSettings;
@@ -810,7 +813,7 @@ void InterfaceState::UpdatePipelinePointCalib()
 		{
 			recoverOldSettings = true;
 			oldOptSettings = ptCalib.settings.options;
-			ptCalib.settings.options = OptimisationOptions(true, false, false, false);
+			ptCalib.settings.options = OptimisationOptions::Cameras(true, false, false);
 			startCalibration(0b10);
 		}
 		ImGui::SetItemTooltip("Optimise only the extrinsics of the cameras.\n"
@@ -818,9 +821,9 @@ void InterfaceState::UpdatePipelinePointCalib()
 	}
 	ImGui::EndDisabled();
 
-	ImGui::BeginDisabled(ptCalib.control && ptCalib.control->running());
 	if (ImGui::TreeNode("Optimisation Options"))
 	{
+		ImGui::BeginDisabled(ptCalib.control && ptCalib.control->running());
 		auto &opt = ptCalib.settings.options;
 		ImGui::Checkbox("Transform", &opt.position);
 		opt.rotation = opt.position;
@@ -870,9 +873,9 @@ void InterfaceState::UpdatePipelinePointCalib()
 			"You may also use 'Share' if all lenses are the same to further constrain the distortions.");
 		ImGui::EndDisabled();
 
+		ImGui::EndDisabled();
 		ImGui::TreePop();
 	}
-	ImGui::EndDisabled();
 	EndSection();
 
 	BeginSection("Room Calibration (?)");

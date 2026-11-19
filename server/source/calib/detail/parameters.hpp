@@ -417,15 +417,14 @@ struct TargetDifferenciableParams
 		delete motionManifold;
 	}
 
-	template<typename CalibScalar>
-	void readParameters(ObsTarget &target, const std::pair<Vector3<CalibScalar>, CalibScalar> &norm) const
+	void readParameters(ObsTarget &target) const
 	{
 		if (opt.structure)
 		{
 			for (int m = 0; m < target.markers.size(); m++)
 			{
 				Eigen::Map<const Eigen::Vector3<Scalar>> marker(structureParams.data() + markerSize*m);
-				target.markers[m] = (norm.second*marker).template cast<float>();
+				target.markers[m] = marker.template cast<float>();
 			}
 		}
 		if (opt.motion)
@@ -434,21 +433,20 @@ struct TargetDifferenciableParams
 			{
 				Eigen::Map<const Eigen::Vector3<Scalar>> pos(frameParams.data() + motionSize*f + 0);
 				Eigen::Map<const Eigen::Quaternion<Scalar>> rot(frameParams.data() + motionSize*f + 3);
-				target.frames[f].pose.translation() = (norm.second * pos + norm.first).template cast<float>();
+				target.frames[f].pose.translation() = pos.template cast<float>();
 				target.frames[f].pose.linear() = rot.template cast<float>().toRotationMatrix();
 			}
 		}
 	}
 
-	template<typename CalibScalar>
-	void writeParameters(const ObsTarget &target, const std::pair<Vector3<CalibScalar>, CalibScalar> &norm)
+	void writeParameters(const ObsTarget &target)
 	{
 		if (opt.structure)
 		{
 			for (int m = 0; m < target.markers.size(); m++)
 			{
 				Eigen::Map<Eigen::Vector3<Scalar>> marker(structureParams.data() + markerSize*m);
-				marker = target.markers[m].template cast<Scalar>() / norm.second;
+				marker = target.markers[m].template cast<Scalar>();
 			}
 		}
 		if (opt.motion)
@@ -457,7 +455,7 @@ struct TargetDifferenciableParams
 			{
 				Eigen::Map<Eigen::Vector3<Scalar>> pos(frameParams.data() + motionSize*f + 0);
 				Eigen::Map<Eigen::Quaternion<Scalar>> rot(frameParams.data() + motionSize*f + 3);
-				pos = (target.frames[f].pose.translation().template cast<Scalar>() - norm.first) / norm.second;
+				pos = target.frames[f].pose.translation().template cast<Scalar>();
 				rot = Eigen::Quaternion<Scalar>(target.frames[f].pose.linear().template cast<Scalar>());
 			}
 		}

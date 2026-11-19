@@ -380,7 +380,8 @@ static void ThreadTargetViewReconstruction(PipelineState *pipeline, std::shared_
 		viewPtr->state.maxSteps = viewPtr->state.numSteps + iterations;
 		viewPtr->state.complete = false;
 
-		auto itUpdate = [&](OptErrorRes errors){
+		auto itUpdate = [&](OptErrorStats stats){
+			auto &errors = stats.filtered;
 			ScopedLogLevel scopedLogLevel(LTrace);
 			viewPtr->state.numSteps++;
 
@@ -394,7 +395,9 @@ static void ThreadTargetViewReconstruction(PipelineState *pipeline, std::shared_
 
 			normaliseTarget(*pipeline, obsData.targets.front(), pipeline->isSimulationMode? &targetGT : nullptr);
 
-			viewPtr->state.errors = errors = updateReprojectionErrors(obsData, calibs);
+			// Update sample error in ObsTarget
+			viewPtr->state.errors = updateReprojectionErrors(obsData, calibs, false, false, false).filtered;
+			//assert(stats.filtered.rmse - viewPtr->state.errors.rmse < 0.000001); // TODO: Not quite the same
 
 			if (!updateTargetView())
 			{
@@ -430,7 +433,9 @@ static void ThreadTargetViewReconstruction(PipelineState *pipeline, std::shared_
 		do
 		{
 			continueOptimisation = false;
-			viewPtr->state.lastStopCode = optimiseTargets(obsData, calibs, itUpdate, stopToken, tolerances);
+			OptimisationOptions options = OptimisationOptions::Targets();
+			options.toleranceFactor = tolerances;
+			viewPtr->state.lastStopCode = optimiseData(options, obsData, calibs, itUpdate, stopToken);
 		}
 		while (continueOptimisation && (viewPtr->state.lastStopCode == OptStopCode::SUCCESS || viewPtr->state.lastStopCode == OptStopCode::ABORTED));
 
@@ -500,7 +505,7 @@ static void ThreadTargetViewReconstruction(PipelineState *pipeline, std::shared_
 		if (success)
 		{
 			normaliseTarget(*pipeline, obsData.targets.front(), pipeline->isSimulationMode? &targetGT : nullptr);
-			viewPtr->state.errors = updateReprojectionErrors(obsData, calibs);
+			viewPtr->state.errors = updateReprojectionErrors(obsData, calibs, false, false, false).filtered;
 		}
 		if (!updateTargetView())
 			return;
@@ -513,10 +518,10 @@ static void ThreadTargetViewReconstruction(PipelineState *pipeline, std::shared_
 	LOGC(LDebug, "== Finished Calibrating Target View!\n");
 }
 
-static OptErrorRes optimiseTargetDataLoop(ObsTarget &target, const std::vector<CameraCalib> &calibs,
+static OptErrorRes optimiseTargetDataLoop(ObsTarget &target, std::vector<CameraCalib> &calibs,
 	const BlockedQueue<std::shared_ptr<FrameRecord>> &frameRecords, const std::vector<MarkerSequences> &observations,
 	SubsampleTargetParameters params, TargetAquisitionParameters aquisition,
-	OptimisationOptions &options, int maxSteps, float tolerances, TargetOutlierErrors outliers,
+	OptimisationOptions options, int maxSteps, TargetOutlierErrors outliers,
 	std::stop_token &stopToken, std::function<void(OptErrorRes)> update = [](OptErrorRes){})
 {
 	ObsData obsData = {};
@@ -561,9 +566,10 @@ static OptErrorRes optimiseTargetDataLoop(ObsTarget &target, const std::vector<C
 		}
 	};
 
-	auto itUpdate = [&](OptErrorRes errors){
+	auto itUpdate = [&](OptErrorStats stats){
 		ScopedLogLevel scopedLogLevel(LTrace);
 		steps++;
+		auto &errors = stats.filtered; // Target errors are always filtered, outliers are removed outright
 		lastErrors = errors;
 		update(errors);
 
@@ -611,7 +617,7 @@ static OptErrorRes optimiseTargetDataLoop(ObsTarget &target, const std::vector<C
 	do
 	{
 		continueOptimisation = false;
-		lastStopCode = optimiseTargets(obsData, calibs, itUpdate, stopToken, tolerances);
+		lastStopCode = optimiseData(options, obsData, calibs, itUpdate, stopToken);
 	}
 	while (continueOptimisation && (lastStopCode == OptStopCode::SUCCESS || lastStopCode == OptStopCode::ABORTED));
 
@@ -628,7 +634,7 @@ static OptErrorRes optimiseTargetDataLoop(ObsTarget &target, const std::vector<C
 		target = std::move(obsData.targets.front());
 
 	LOGC(LInfo, "  After Optimisation to tolerance %f in %d steps: 2D reprojection rmse of %fpx for all %d samples (%d frames and %d markers)\n",
-		tolerances, steps, lastErrors.rmse*PixelFactor, target.totalSamples,
+		options.toleranceFactor, steps, lastErrors.rmse*PixelFactor, target.totalSamples,
 		(int)target.frames.size(), (int)target.markers.size());
 
 	return lastErrors;
@@ -1017,13 +1023,14 @@ static void ThreadTargetAssembly(PipelineState *pipeline, std::shared_ptr<Thread
 				state->maxSteps = state->numSteps+params.optMaxIt;
 				LOGC(LInfo, "  Optimising current target:");
 				ScopedLogLevel scopedLogLevel(LInfo);
-				OptimisationOptions options(false, false, false, true, false);
+				OptimisationOptions options = OptimisationOptions::Targets();
+				options.toleranceFactor = params.optTolerance;
 				auto itUpdate = [&](OptErrorRes errors){
 					state->errors = errors;
 					state->numSteps++;
 				};
 				base.errors = optimiseTargetDataLoop(base.target, calibs, pipeline->record.frames, observations, params.subsampling, aquisition,
-					options, params.optMaxIt, params.optTolerance, params.outlierSigmas, stopToken, itUpdate);
+					options, params.optMaxIt, params.outlierSigmas, stopToken, itUpdate);
 				state->errors = base.errors;
 				state->optimising = false;
 				recordAssemblyStage(base, stage, step, "Optimised");
@@ -1081,7 +1088,6 @@ static void ThreadTargetAssembly(PipelineState *pipeline, std::shared_ptr<Thread
 				state->currentStage = "Integrating all frames";
 
 				ScopedLogLevel scopedLogLevel(LInfo);
-				OptimisationOptions options(false, false, false, true, false);
 
 				{ // Add all remaining frames
 					auto tgt_lock = base.merging->target.contextualRLock();
@@ -1123,19 +1129,22 @@ static void ThreadTargetAssembly(PipelineState *pipeline, std::shared_ptr<Thread
 				// esp. if they were previously mostly determined by new markers not shared between views
 				// (or not matched in reevaluateMarkerSequences)
 
+				OptimisationOptions options = OptimisationOptions::Targets();
+				options.toleranceFactor = params.optTolerance;
+
 				// Optimise frame poses and markers, but only allow removing outliers later (after reevaluateMarkerSequences)
 				if (stopToken.stop_requested()) break;
 				auto itUpdate = [&](OptErrorRes errors){ state->numSteps++; };
 				state->optimising = true;
 				state->maxSteps = state->numSteps+params.optMaxIt/2;
 				optimiseTargetDataLoop(base.target, calibs, pipeline->record.frames, observations, params.subsampling, aquisition,
-					options, params.optMaxIt/2, params.optTolerance, { 1000 }, stopToken, itUpdate);
+					options, params.optMaxIt/2, { 1000 }, stopToken, itUpdate);
 				state->optimising = false;
 				if (stopToken.stop_requested()) break;
 				state->optimising = true;
 				state->maxSteps = state->numSteps+params.optMaxIt;
 				optimiseTargetDataLoop(base.target, calibs, pipeline->record.frames, observations, params.subsampling, aquisition,
-					options, params.optMaxIt, params.optTolerance, params.outlierSigmas, stopToken, itUpdate);
+					options, params.optMaxIt, params.outlierSigmas, stopToken, itUpdate);
 				state->optimising = false;
 				if (stopToken.stop_requested()) break;
 
@@ -1151,7 +1160,6 @@ static void ThreadTargetAssembly(PipelineState *pipeline, std::shared_ptr<Thread
 				state->currentStage = "Adopting new markers";
 
 				ScopedLogLevel scopedLogLevel(LInfo);
-				OptimisationOptions options(false, false, false, true, false);
 
 				std::map<int, int> newMarkerMap;
 				{ // Add remaining and new markers
@@ -1175,6 +1183,8 @@ static void ThreadTargetAssembly(PipelineState *pipeline, std::shared_ptr<Thread
 				LOGC(LInfo, "  After adding remaining %d markers, now %d, left with reprojection RMSE of %fpx!",
 					(int)newMarkerMap.size(), (int)base.target.markers.size(), newError.rmse*PixelFactor);
 
+				OptimisationOptions options = OptimisationOptions::Targets();
+				options.toleranceFactor = params.optTolerance;
 				// While adding new markers, first don't adapt frame poses at all
 				//options.motion = false;
 
@@ -1184,7 +1194,7 @@ static void ThreadTargetAssembly(PipelineState *pipeline, std::shared_ptr<Thread
 				state->optimising = true;
 				state->maxSteps = state->numSteps+params.optMaxIt/2;
 				optimiseTargetDataLoop(base.target, calibs, pipeline->record.frames, observations, params.subsampling, aquisition,
-					options, params.optMaxIt, params.optTolerance, params.outlierSigmasConservative, stopToken, itUpdate);
+					options, params.optMaxIt, params.outlierSigmasConservative, stopToken, itUpdate);
 				state->optimising = false;
 				if (stopToken.stop_requested()) break;
 
@@ -1440,8 +1450,9 @@ static void ThreadTargetOptimisation(PipelineState *pipeline, std::shared_ptr<Pi
 	updateReprojectionErrors(data, calibs, false, false, true);
 
 	auto lastIt = pclock::now();
-	auto itUpdate = [&](OptErrorRes errors)
+	auto itUpdate = [&](OptErrorStats stats)
 	{
+		auto &errors = stats.filtered; // Target errors are always filtered, outliers are removed outright
 		LOGC(LInfo, "    Reprojection rmse %.2fpx, %.2fpx +- %.2fpx, max %.2fpx, after %.2fms!",
 			errors.rmse*PixelFactor, errors.mean*PixelFactor, errors.stdDev*PixelFactor, errors.max*PixelFactor, dtMS(lastIt, pclock::now()));
 		lastIt = pclock::now();
@@ -1470,10 +1481,9 @@ static void ThreadTargetOptimisation(PipelineState *pipeline, std::shared_ptr<Pi
 	if (!stopToken.stop_requested())
 	{
 		LOGCL("Optimising target markers:");
-		OptimisationOptions options(false, false, false, true, false);
-		optimiseDataSparse(options, subsampled, calibs, itUpdate, stopToken, 1);
-
+		OptimisationOptions options = OptimisationOptions::Targets();
 		// TODO: Edit toleranceFactor
+		optimiseData(options, subsampled, calibs, itUpdate, stopToken);
 	}
 
 	LOGCL("Done optimising! Applying to database1");

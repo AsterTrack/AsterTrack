@@ -168,6 +168,12 @@ struct PreprocessingParameters
 
 struct InertialCalibrationParameters
 {
+	struct
+	{
+		float toleranceFactor = 0.001f;
+		float reprojectionNoise = 0.1f*PixelSize;
+		float imuResidualNoise = 0.00001f;
+	} optimisation;
 };
 
 struct TrackingParameters

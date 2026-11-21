@@ -59,7 +59,8 @@ OptErrorStats updateReprojectionErrors(ObsData &data, const std::vector<CameraCa
 		removedOutliers += tgt.outlierSamples;
 
 	// Evaluate error including outliers
-	ObservationErrorTerms<Scalar, false> errorTerm(data, cameraCalibs);
+	std::vector<IMUCalib> imuCalibs;
+	ObservationErrorTerms<Scalar, false> errorTerm(data, cameraCalibs, imuCalibs);
 	VectorX<Scalar> errorVec = VectorX<Scalar>::Constant(errorTerm.residualCount, NAN);
 	errorTerm.evaluateErrorsOnInput<false>(errorVec);
 
@@ -190,7 +191,8 @@ bool updateCameraErrorMaps(const ObsData &data, const std::vector<CameraCalib> &
 	}
 
 	// Evaluate error including outliers
-	ObservationErrorTerms<Scalar, false> errorTerm(data, cameraCalibs);
+	std::vector<IMUCalib> imuCalibs;
+	ObservationErrorTerms<Scalar, false> errorTerm(data, cameraCalibs, imuCalibs);
 	VectorX<Scalar> errorVec = VectorX<Scalar>::Constant(errorTerm.residualCount, NAN);
 	errorTerm.evaluateErrorsOnInput<false>(errorVec);
 
@@ -310,7 +312,7 @@ public:
 
 		OptErrorStats stats;
 		errorTerm.template evaluateErrorsOnParams<true>(errorVec);
-		stats.filtered = logErrorStats("    New Errors", errorVec, outlierCount, removedOutlierCount);
+		stats.filtered = logErrorStats("    New Errors", errorVec, outlierCount, removedOutlierCount, errorTerm.imuResidualCount);
 		errorTerm.template evaluateErrorsOnParams<false>(errorVec);
 		stats.unfiltered = getErrorStats(errorVec, 0);
 
@@ -325,7 +327,7 @@ public:
 
 [[gnu::flatten, gnu::target_clones("arch=x86-64-v4", "default")]]
 OptStopCode optimiseData(const OptimisationOptions &opt, ObsData &data, std::vector<CameraCalib> &cameraCalibs,
-	std::function<bool(OptErrorStats)> iteration, std::stop_token stopToken)
+	std::vector<IMUCalib> &imuCalibs, std::function<bool(OptErrorStats)> iteration, std::stop_token stopToken)
 {
 	if (data.points.totalSamples == 0 && data.targets.empty())
 	{
@@ -335,19 +337,31 @@ OptStopCode optimiseData(const OptimisationOptions &opt, ObsData &data, std::vec
 	ScopedLogCategory optLogCategory(LOptimisation, false);
 	ScopedLogLevel optLogLevel(LInfo);
 
+	Vector3<ScalarInternal> worldGravity = 9.81 * Vector3<ScalarInternal>::UnitZ();
+
 	// Prepare error terms including parameter blocking
-	ObservationErrorTerms<ScalarInternal, true> errorTerm(data, cameraCalibs, opt, stopToken);
+	ObservationErrorTerms<ScalarInternal, true> errorTerm(data, cameraCalibs, imuCalibs, worldGravity, opt, stopToken);
 	// Write all parameters to their blocks
 	errorTerm.cameraParams.writeParameters(cameraCalibs);
+	errorTerm.worldParams.writeParameters(worldGravity);
 	for (int t = 0; t < data.targets.size(); t++)
 		errorTerm.targetParams[t].writeParameters(data.targets[t]);
+	for (int i = 0; i < errorTerm.imuParams.size(); i++)
+		errorTerm.imuParams[i].writeParameters(imuCalibs[errorTerm.imuParams[i].target]);
 
 	auto readParams = [&]()
 	{ // Read back parameters from blocks
 		errorTerm.cameraParams.readParameters(cameraCalibs);
+		errorTerm.worldParams.readParameters(worldGravity);
 		for (int t = 0; t < data.targets.size(); t++)
 			errorTerm.targetParams[t].readParameters(data.targets[t]);
+		for (int i = 0; i < errorTerm.imuParams.size(); i++)
+			errorTerm.imuParams[i].readParameters(imuCalibs[errorTerm.imuParams[i].target]);
 	};
+
+	// Setup proper relative error scaling
+	errorTerm.worldParams.reprojectionNoise = opt.reprojectionNoise;
+	errorTerm.worldParams.imuResidualFactor = 1.0/opt.imuResidualNoise;
 
 	// Outliers removed from data, not in error vector
 	int removedOutliers = 0;
@@ -357,9 +371,9 @@ OptStopCode optimiseData(const OptimisationOptions &opt, ObsData &data, std::vec
 	VectorX<ScalarInternal> errorVec = VectorX<ScalarInternal>::Constant(errorTerm.residualCount, NAN);
 	{
 		errorTerm.evaluateErrorsOnInput<true>(errorVec);
-		logErrorStats("    Error Before", errorVec, data.points.outlierSamples, removedOutliers);
+		logErrorStats("    Error Before", errorVec, data.points.outlierSamples, removedOutliers, errorTerm.imuResidualCount);
 		errorTerm.evaluateErrorsOnParams<true>(errorVec);
-		logErrorStats("    Error Parsed", errorVec, data.points.outlierSamples, removedOutliers);
+		logErrorStats("    Error Parsed", errorVec, data.points.outlierSamples, removedOutliers, errorTerm.imuResidualCount);
 	}
 
 	// CANNOT let it take ownership, because alloc/free may just differ depending on compilation options of program vs library
@@ -371,8 +385,11 @@ OptStopCode optimiseData(const OptimisationOptions &opt, ObsData &data, std::vec
 	// Setup problem with all parameter blocks
 	ceres::Problem problem(problem_options);
 	errorTerm.cameraParams.addParameterBlocks(problem);
+	errorTerm.worldParams.addParameterBlocks(problem);
 	for (auto &tgtParam : errorTerm.targetParams)
 		tgtParam.addParameterBlocks(problem);
+	for (auto &imuParam : errorTerm.imuParams)
+		imuParam.addParameterBlocks(problem);
 
 	// Add parameter blocks and error terms as residuals 
 	std::vector<ceres::CostFunction*> allocatedCostFunctions;
@@ -390,6 +407,10 @@ OptStopCode optimiseData(const OptimisationOptions &opt, ObsData &data, std::vec
 	registerError(errorTerm.pointErrors);
 	for (auto &targetError : errorTerm.targetErrors)
 		registerError(targetError);
+	for (auto &imuError : errorTerm.fusedIMUErrors)
+		registerError(imuError);
+	for (auto &imuError : errorTerm.rawIMUErrors)
+		registerError(imuError);
 
 	if (problem.NumResiduals() < problem.NumParameters())
 	{
@@ -455,7 +476,7 @@ OptStopCode optimiseData(const OptimisationOptions &opt, ObsData &data, std::vec
 	if (summary.termination_type != ceres::USER_SUCCESS)
 	{ // May have modified data to add outliers in iteration callback
 		errorTerm.evaluateErrorsOnParams<true>(errorVec);
-		auto error = logErrorStats("    Error Total", errorVec, data.points.outlierSamples, removedOutliers);
+		auto error = logErrorStats("    Error Total", errorVec, data.points.outlierSamples, removedOutliers, errorTerm.imuResidualCount);
 	}
 
 	if (SHOULD_LOG(LOptimisation, LTrace))

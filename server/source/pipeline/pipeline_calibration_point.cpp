@@ -398,7 +398,8 @@ static void ThreadCalibrationOptimisation(PipelineState *pipeline, std::shared_p
 	if (!stopToken.stop_requested() && state->numSteps < settings.maxSteps)
 	{
 		settings.options.toleranceFactor = params.opt.tolerance;
-		state->lastStopCode = optimiseData(settings.options, pointData, calibs, itUpdate, stopToken);
+		std::vector<IMUCalib> imuCalibs;
+		state->lastStopCode = optimiseData(settings.options, pointData, calibs, imuCalibs, itUpdate, stopToken);
 	}
 
 	state->complete = !stopToken.stop_requested() && state->numSteps < settings.maxSteps;
@@ -529,7 +530,8 @@ static void ThreadCalibrationOptimisationTarget(PipelineState *pipeline, std::sh
 		LOGCL("Optimising camera position:");
 		OptimisationOptions options = OptimisationOptions::Cameras(true, false, false);
 		options.motion = true;
-		state->lastStopCode = optimiseData(options, data, calibs, itUpdate, stopToken);
+		std::vector<IMUCalib> imuCalibs;
+		state->lastStopCode = optimiseData(options, data, calibs, imuCalibs, itUpdate, stopToken);
 	}
 
 	state->complete = !stopToken.stop_requested() && state->numSteps < settings.maxSteps;

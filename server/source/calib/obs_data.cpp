@@ -133,12 +133,52 @@ void addTargetObservations(ObsTarget &target, const std::vector<MarkerSequences>
 }
 
 /**
+ * Initialises given observed target with calib
+ */
+void initObservedTarget(ObsTarget &target, int trackerID, const TargetCalibration3D &calib)
+{
+	target.trackerID = trackerID;
+	target.markers.reserve(calib.markers.size());
+	for (auto &marker : calib.markers)
+	{
+		target.markerMap.emplace(-(int)target.markers.size()-2, (int)target.markers.size());
+		target.markers.push_back(marker.pos);
+	}
+}
+
+/**
+ * Finds observed target with given trackerID, or initialises it with calib if it does not exist first
+ */
+ObsTarget& ensureObservedTarget(ObsData &data, int trackerID, const TargetCalibration3D &calib)
+{
+	auto targetIt = std::find_if(data.targets.begin(), data.targets.end(),
+		[&](auto &tgt){ return tgt.trackerID == trackerID; });
+	if (targetIt == data.targets.end())
+	{
+		data.targets.emplace_back(trackerID);
+		targetIt = std::prev(data.targets.end());
+		initObservedTarget(*targetIt, trackerID, calib);
+	}
+	return *targetIt;
+}
+
+/**
  * Adds observations of a target for the current frame
  * Used for iterative addition of tracked targets
  */
-void addTrackedTarget(ObsData &data, const TargetMatch2D &observations, const std::vector<std::vector<Eigen::Vector2f>*> &points2D, FrameNum frame);
-
-/**
- * Adds triangulatable points of the current frame to the point database.
- */
-void addTriangulations(ObsData &data, const std::vector<TriangulatedPoint> &triPoints, FrameNum frame);
+ObsTargetFrame& addTargetObservation(ObsTarget &target, const TargetMatch2D &match2D, const FrameRecord &frame)
+{
+	assert(target.frames.empty() || target.frames.back().frame < frame.num);
+	target.frames.push_back({});
+	auto &tgtFrame = target.frames.back();
+	tgtFrame.tracked = true;
+	tgtFrame.error = match2D.error.mean;
+	tgtFrame.pose = match2D.pose;
+	tgtFrame.frame = frame.num;
+	tgtFrame.samples.reserve(match2D.count());
+	for (int c = 0; c < match2D.points2D.size(); c++)
+		for (auto &pt : match2D.points2D[c])
+			tgtFrame.samples.emplace_back(-pt.first-2, c, frame.cameras[c].rawPoints2D[pt.second], frame.cameras[c].properties[pt.second].value);
+	target.totalSamples += tgtFrame.samples.size();
+	return tgtFrame;
+}

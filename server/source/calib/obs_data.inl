@@ -51,10 +51,20 @@ void addTargetObservations(ObsTarget &target, const std::vector<MarkerSequences>
 #ifdef TARGET_TRACKING_2D_H
 
 /**
+ * Initialises given observed target with calib
+ */
+void initObservedTarget(ObsTarget &target, int trackerID, const TargetCalibration3D &calib);
+
+/**
+ * Finds observed target with given trackerID, or initialises it with calib if it does not exist first
+ */
+ObsTarget& ensureObservedTarget(ObsData &data, int trackerID, const TargetCalibration3D &calib);
+
+/**
  * Adds observations of a target for the current frame
  * Used for iterative addition of tracked targets
  */
-void addTrackedTarget(ObsData &data, const TargetMatch2D &observations, const std::vector<std::vector<Eigen::Vector2f>*> &points2D, FrameNum frame);
+ObsTargetFrame& addTargetObservation(ObsTarget &target, const TargetMatch2D &match2D, const FrameRecord &frame);
 
 #endif
 

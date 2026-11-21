@@ -52,7 +52,8 @@ OptErrorRes determinePointOutliers(ObsData &data, const std::vector<CameraCalib>
 	typedef ScalarInternal Scalar;
 
 	// Initialise optimisation error term, preparing the data (minus existing outliers)
-	ObservationErrorTerms<Scalar, false> errorTerm(data, cameraCalibs);
+	std::vector<IMUCalib> imuCalibs;
+	ObservationErrorTerms<Scalar, false> errorTerm(data, cameraCalibs, imuCalibs);
 	if (errorTerm.residualCount == 0)
 	{
 		LOGC(LWarn, "Got no data to calculate outliers for!\n");

@@ -435,7 +435,8 @@ static void ThreadTargetViewReconstruction(PipelineState *pipeline, std::shared_
 			continueOptimisation = false;
 			OptimisationOptions options = OptimisationOptions::Targets();
 			options.toleranceFactor = tolerances;
-			viewPtr->state.lastStopCode = optimiseData(options, obsData, calibs, itUpdate, stopToken);
+			std::vector<IMUCalib> imuCalibs;
+			viewPtr->state.lastStopCode = optimiseData(options, obsData, calibs, imuCalibs, itUpdate, stopToken);
 		}
 		while (continueOptimisation && (viewPtr->state.lastStopCode == OptStopCode::SUCCESS || viewPtr->state.lastStopCode == OptStopCode::ABORTED));
 
@@ -617,7 +618,8 @@ static OptErrorRes optimiseTargetDataLoop(ObsTarget &target, std::vector<CameraC
 	do
 	{
 		continueOptimisation = false;
-		lastStopCode = optimiseData(options, obsData, calibs, itUpdate, stopToken);
+		std::vector<IMUCalib> imuCalibs;
+		lastStopCode = optimiseData(options, obsData, calibs, imuCalibs, itUpdate, stopToken);
 	}
 	while (continueOptimisation && (lastStopCode == OptStopCode::SUCCESS || lastStopCode == OptStopCode::ABORTED));
 
@@ -1483,7 +1485,8 @@ static void ThreadTargetOptimisation(PipelineState *pipeline, std::shared_ptr<Pi
 		LOGCL("Optimising target markers:");
 		OptimisationOptions options = OptimisationOptions::Targets();
 		// TODO: Edit toleranceFactor
-		optimiseData(options, subsampled, calibs, itUpdate, stopToken);
+		std::vector<IMUCalib> imuCalibs;
+		optimiseData(options, subsampled, calibs, imuCalibs, itUpdate, stopToken);
 	}
 
 	LOGCL("Done optimising! Applying to database1");

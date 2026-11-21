@@ -20,6 +20,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "util/eigendef.hpp"
 
+#include "imu/imu.hpp"
 #include "obs_data.hpp"
 
 #include <stop_token>
@@ -28,12 +29,17 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
  * Optimisation of existing camera calibrations to minimise reprojection error
  */
 
-
 struct OptimisationOptions
 {
 	// Targets
 	bool motion;
 	bool structure;
+	// IMUs
+	bool imuUse;
+	bool imuIntrinsics;
+	bool imuExtrinsics;
+	bool imuTimeOffset;
+	bool worldGravity;
 	// Camera Extrinsics
 	bool position;
 	bool rotation;
@@ -48,6 +54,10 @@ struct OptimisationOptions
 	bool ignoreOutliers = true;
 
 	float toleranceFactor = 1.0f;
+	// All reprojection errors are calibrated to this value, higher-res cameras use factor relative to PixelFactor
+	float reprojectionNoise = 0.1f*PixelSize;
+	// Blanket noise of unwhitened IMU residuals, to put in relation to reprojectionNoise
+	float imuResidualNoise = 1.0f;
 
 	static OptimisationOptions Cameras(bool extrinsics, bool align, bool radial)
 	{
@@ -62,6 +72,17 @@ struct OptimisationOptions
 		OptimisationOptions options = {};
 		options.motion = true;
 		options.structure = true;
+		return options;
+	}
+	static OptimisationOptions IMU(bool worldGravity = false)
+	{
+		OptimisationOptions options = {};
+		options.imuUse = true;
+		options.imuIntrinsics = true;
+		options.imuExtrinsics = true;
+		options.imuTimeOffset = true;
+		options.worldGravity = worldGravity;
+		options.motion = true;
 		return options;
 	}
 };
@@ -115,6 +136,6 @@ bool updateCameraErrorMaps(const ObsData &data, const std::vector<CameraCalib> &
  * iteration receives errors each iteration and can return false to abort further optimisation
  */
 OptStopCode optimiseData(const OptimisationOptions &opt, ObsData &data, std::vector<CameraCalib> &cameraCalibs,
-	std::function<bool(OptErrorStats)> iteration, std::stop_token stopToken);
+	std::vector<IMUCalib> &imuCalibs, std::function<bool(OptErrorStats)> iteration, std::stop_token stopToken);
 
 #endif // OPTIMISATION_H

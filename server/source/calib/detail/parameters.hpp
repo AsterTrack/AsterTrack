@@ -28,6 +28,14 @@ const int JetStride = 4;
 typedef double TScalar; // Fixed in ceres
 typedef ceres::Jet<TScalar, JetStride> TJet;
 
+template<typename Scalar, typename T>
+Scalar castJet(T value)
+{
+	if constexpr (std::is_same_v<T, TJet>)
+		return (Scalar)value.a;
+	else
+		return (Scalar)value;
+}
 
 template<typename Scalar, typename CamScalar>
 static inline void readCameraParameterBlocks(CameraCalib_t<CamScalar> &camera, const OptimisationOptions &opt,
@@ -348,9 +356,10 @@ struct TargetDifferenciableParams
 
 	// If AllowOpt:
 	OptimisationOptions opt;
-	int markerSize, motionSize;
-	int markerCount, frameCount;
+	int markerSize, motionSize, motionVelSize;
+	int markerCount, frameCount, spanCount;
 	std::vector<Scalar> structureParams, frameParams;
+	std::vector<int> frameParamIndex;
 
 	std::vector<TScalar> structureFixedScalar;
 	std::vector<TJet> structureFixedJet;
@@ -358,11 +367,13 @@ struct TargetDifferenciableParams
 	typedef ceres::EuclideanManifold<Eigen::Dynamic> StructureManifold;
 	typedef ceres::EuclideanManifold<3> MotionPartManifold;
 	typedef ceres::ProductManifold<MotionPartManifold, ceres::EigenQuaternionManifold> MotionManifold;
+	typedef ceres::ProductManifold<MotionPartManifold, ceres::EigenQuaternionManifold, MotionPartManifold> MotionVelManifold;
 	StructureManifold *structureManifold;
 	MotionManifold *motionManifold;
+	ceres::Manifold *motionVelManifold;
 
 	TargetDifferenciableParams(const ObsTarget &target)
-		: target(target), structureManifold(nullptr), motionManifold(nullptr)
+		: target(target), structureManifold(nullptr), motionManifold(nullptr), motionVelManifold(nullptr)
 	{
 		// Fixed structure for evaluation without parameters
 		structureFixedEval.resize(target.markers.size()*3);
@@ -380,7 +391,6 @@ struct TargetDifferenciableParams
 		opt = options;
 
 		markerSize = 3;
-		motionSize = 7;
 		markerCount = target.markers.size();
 		frameCount = target.frames.size();
 
@@ -404,17 +414,55 @@ struct TargetDifferenciableParams
 			}
 		}
 
+		int frameParamsCount = 0;
 		if (opt.motion)
 		{
-			frameParams.resize(frameCount*motionSize);
+			motionSize = 7;
+			frameParamsCount += frameCount*motionSize;
 			motionManifold = new MotionManifold();
 		}
+		else motionSize = 0;
+		motionVelSize = motionSize + 3;
+		if (target.imu && opt.imuUse)
+		{
+			spanCount = 0;
+			for (auto &span : target.frameSpans)
+				spanCount += span.times.size();
+			frameParamsCount += spanCount * 3;
+			if (opt.motion)
+				motionVelManifold = new MotionVelManifold();
+			else
+				motionVelManifold = nullptr; //new MotionPartManifold(); // expensive and unnecessary
+		}
+		frameParams.resize(frameParamsCount);
+
+		frameParamIndex.resize(frameCount+1);
+		int paramIndex = 0, curSpan = 0;
+		bool spanVelocity = target.imu && opt.imuUse;
+		for (int f = 0; f < frameCount; f++)
+		{
+			frameParamIndex[f] = paramIndex;
+			if (opt.motion)
+				paramIndex += motionSize;
+			if (spanVelocity && curSpan < target.frameSpans.size())
+			{
+				int offset = f - target.frameSpans[curSpan].frameBegin;
+				if (offset < 0)
+					continue;
+				if (offset <= target.frameSpans[curSpan].times.size()-1)
+					paramIndex += 3;
+				if (offset >= target.frameSpans[curSpan].times.size()-1)
+					curSpan++;
+			}
+		}
+		frameParamIndex[frameCount] = paramIndex;
 	}
 
 	~TargetDifferenciableParams()
 	{
 		delete structureManifold;
 		delete motionManifold;
+		delete motionVelManifold;
 	}
 
 	void readParameters(ObsTarget &target) const
@@ -431,10 +479,22 @@ struct TargetDifferenciableParams
 		{
 			for (int f = 0; f < frameCount; f++)
 			{
-				Eigen::Map<const Eigen::Vector3<Scalar>> pos(frameParams.data() + motionSize*f + 0);
-				Eigen::Map<const Eigen::Quaternion<Scalar>> quat(frameParams.data() + motionSize*f + 3);
+				int paramIndex = frameParamIndex[f];
+				Eigen::Map<const Eigen::Vector3<Scalar>> pos(frameParams.data() + paramIndex + 0);
+				Eigen::Map<const Eigen::Quaternion<Scalar>> quat(frameParams.data() + paramIndex + 3);
 				target.frames[f].pose.pos = pos.template cast<float>();
 				target.frames[f].pose.quat = quat.template cast<float>();
+			}
+		}
+		if (target.imu && opt.imuUse)
+		{ // Prefill momentary velocities with estimates from discrete positions
+			for (auto &span : target.frameSpans)
+			{
+				for (int f = 0; f < span.times.size(); f++)
+				{
+					Eigen::Map<const Eigen::Vector3<Scalar>> vel(frameParams.data() + frameParamIndex[span.frameBegin+f] + motionSize);
+					span.velocities[f] = vel.template cast<float>();
+				}
 			}
 		}
 	}
@@ -453,10 +513,22 @@ struct TargetDifferenciableParams
 		{
 			for (int f = 0; f < frameCount; f++)
 			{
-				Eigen::Map<Eigen::Vector3<Scalar>> pos(frameParams.data() + motionSize*f + 0);
-				Eigen::Map<Eigen::Quaternion<Scalar>> quat(frameParams.data() + motionSize*f + 3);
+				int paramIndex = frameParamIndex[f];
+				Eigen::Map<Eigen::Vector3<Scalar>> pos(frameParams.data() + paramIndex + 0);
+				Eigen::Map<Eigen::Quaternion<Scalar>> quat(frameParams.data() + paramIndex + 3);
 				pos = target.frames[f].pose.pos.template cast<Scalar>();
 				quat = target.frames[f].pose.quat.template cast<Scalar>();
+			}
+		}
+		if (target.imu && opt.imuUse)
+		{ // Prefill momentary velocities with estimates from discrete positions
+			for (auto &span : target.frameSpans)
+			{
+				for (int f = 0; f < span.times.size(); f++)
+				{
+					Eigen::Map<Eigen::Vector3<Scalar>> vel(frameParams.data() + frameParamIndex[span.frameBegin+f] + motionSize);
+					vel = span.velocities[f].cast<Scalar>();
+				}
 			}
 		}
 	}
@@ -473,7 +545,7 @@ struct TargetDifferenciableParams
 
 	Scalar* getFrameBlock(int f) const
 	{
-		return const_cast<Scalar*>(frameParams.data()) + f*motionSize;
+		return const_cast<Scalar*>(frameParams.data()) + frameParamIndex[f];
 	}
 
 	void addParameterBlocks(ceres::Problem &problem)
@@ -481,7 +553,13 @@ struct TargetDifferenciableParams
 		if (structureParams.size() > 0)
 			problem.AddParameterBlock(structureParams.data(), structureParams.size(), structureManifold);
 		for (int f = 0; f < frameCount; f++)
-			problem.AddParameterBlock(frameParams.data() + f*motionSize, motionSize, motionManifold);
+		{
+			int blockSize = frameParamIndex[f+1] - frameParamIndex[f];
+			if (blockSize > motionSize)
+				problem.AddParameterBlock(frameParams.data() + frameParamIndex[f], blockSize, motionVelManifold);
+			else if (blockSize > 0)
+				problem.AddParameterBlock(frameParams.data() + frameParamIndex[f], blockSize, motionManifold);
+		}
 	}
 
 	bool allFinite() const
@@ -491,5 +569,201 @@ struct TargetDifferenciableParams
 		if (!Eigen::Map<const Eigen::VectorX<Scalar>>(frameParams.data(), frameParams.size()).allFinite())
 			return false;
 		return true;
+	}
+};
+
+template<typename Scalar, bool AllowOpt>
+struct WorldDifferenciableParams
+{
+	Vector3<Scalar> refGravity;
+
+	OptimisationOptions opt;
+	std::vector<Scalar> worldParams;
+	int worldSize;
+
+	/*
+	 * IMU residuals are whitened, meaning their noise standard deviation is 1
+	 * But reprojection errors are not, as they are used for evaluation
+	 * So instead scale IMU residuals for proper conditioning in relation to reprojection errors
+	 */
+	// All reprojection errors are calibrated to this value, higher-res cameras use factor relative to PixelFactor
+	Scalar reprojectionNoise = 0.1 * PixelSize;
+	// Blanket noise of unwhitened IMU residuals, to put in relation to reprojectionNoise
+	Scalar imuResidualFactor = 0.01;
+
+	WorldDifferenciableParams(Vector3<Scalar> gravity = -9.81 * Vector3<Scalar>::UnitZ())
+	{
+		refGravity = gravity;
+	}
+
+	template<bool Allow = AllowOpt, std::enable_if_t<Allow, bool> = true>
+	void setOptimisationOptions(const OptimisationOptions &options)
+	{
+		opt = options;
+
+		worldSize = opt.worldGravity? 3 : 0;
+		worldParams.resize(worldSize);
+		writeParameters<Scalar>();
+	}
+
+	template<typename CalibScalar>
+	void readParameters(Vector3<CalibScalar> &gravity) const
+	{
+		if (opt.worldGravity)
+			gravity = Eigen::Map<const Eigen::Vector3<Scalar>>(worldParams.data()+0).template cast<CalibScalar>();
+	}
+
+	template<typename CalibScalar>
+	void writeParameters(Vector3<CalibScalar> gravity = -9.81 * Vector3<CalibScalar>::UnitZ())
+	{
+		refGravity = gravity.template cast<Scalar>();
+		if (opt.worldGravity)
+			Eigen::Map<Eigen::Vector3<Scalar>>(worldParams.data()+0) = refGravity;
+	}
+
+	template<typename T>
+	Vector3<T> getGravity(const T * worldBlock) const
+	{
+		if constexpr (!AllowOpt)
+			return refGravity.template cast<T>();
+		else if (opt.worldGravity)
+			return Eigen::Map<Eigen::Vector3<T>>(const_cast<T*>(worldBlock+0));
+		else
+			return refGravity.template cast<T>();
+	}
+
+	void addParameterBlocks(ceres::Problem &problem)
+	{
+		if (worldParams.size() > 0)
+			problem.AddParameterBlock(worldParams.data(), worldParams.size());
+	}
+
+	bool allFinite() const
+	{
+		return Eigen::Map<const Eigen::VectorX<Scalar>>(worldParams.data(), worldParams.size()).allFinite();
+	}
+};
+
+template<typename Scalar, typename IMUScalar>
+static inline int readIMUCalib(IMUCalib_t<IMUScalar> &calib, const OptimisationOptions &opt, bool isFused, const Scalar *imuBlock)
+{
+	int paramIndex = 0;
+	if (opt.imuTimeOffset)
+	{
+		calib.timestampOffsetUS = (IMUScalar)imuBlock[paramIndex];
+		paramIndex++;
+	}
+	if (opt.imuIntrinsics && !isFused)
+	{
+		calib.intrinsics.accelBias = Eigen::Map<const Eigen::Vector3<Scalar>>(imuBlock+paramIndex+0).template cast<IMUScalar>();
+		calib.intrinsics.gyroBias = Eigen::Map<const Eigen::Vector3<Scalar>>(imuBlock+paramIndex+3).template cast<IMUScalar>();
+		calib.intrinsics.accelScale = Eigen::Map<const Eigen::Vector3<Scalar>>(imuBlock+paramIndex+6).template cast<IMUScalar>();
+		paramIndex += 9;
+	}
+	if (opt.imuExtrinsics)
+	{
+		calib.offset = Eigen::Map<const Eigen::Vector3<Scalar>>(imuBlock+paramIndex+0).template cast<IMUScalar>();
+		calib.orientation = Eigen::Map<const Eigen::Quaternion<Scalar>>(imuBlock+paramIndex+3).template cast<IMUScalar>();
+		paramIndex += 7;
+	}
+	return paramIndex;
+}
+
+template<typename Scalar, typename IMUScalar>
+static inline int writeIMUCalib(const IMUCalib_t<IMUScalar> &calib, const OptimisationOptions &opt, bool isFused, Scalar *imuBlock)
+{
+	int paramIndex = 0;
+	if (opt.imuTimeOffset)
+	{
+		imuBlock[paramIndex] = (Scalar)calib.timestampOffsetUS;
+		paramIndex++;
+	}
+	if (opt.imuIntrinsics && !isFused)
+	{
+		Eigen::Map<Eigen::Vector3<Scalar>>(imuBlock+paramIndex+0) = calib.intrinsics.accelBias.template cast<Scalar>();
+		Eigen::Map<Eigen::Vector3<Scalar>>(imuBlock+paramIndex+3) = calib.intrinsics.gyroBias.template cast<Scalar>();
+		Eigen::Map<Eigen::Vector3<Scalar>>(imuBlock+paramIndex+6) = calib.intrinsics.accelScale.template cast<Scalar>();
+		paramIndex += 9;
+	}
+	if (opt.imuExtrinsics)
+	{
+		Eigen::Map<Eigen::Vector3<Scalar>>(imuBlock+paramIndex+0) = calib.offset.template cast<Scalar>();
+		Eigen::Map<Eigen::Quaternion<Scalar>>(imuBlock+paramIndex+3) = calib.orientation.template cast<Scalar>();
+		paramIndex += 7;
+	}
+	return paramIndex;
+}
+
+template<typename Scalar, bool AllowOpt>
+struct IMUDifferenciableParams
+{
+	IMUCalib_t<Scalar> refCalib;
+	IMUSamplesFused samplesFused;
+	IMUSamplesRaw samplesRaw;
+	const bool isFused;
+	int target;
+
+	OptimisationOptions opt;
+	std::vector<Scalar> imuParams;
+	int imuSize;
+	ceres::Manifold *manifold;
+
+	template<typename IMUScalar>
+	IMUDifferenciableParams(const IMUCalib_t<IMUScalar> &calib, IMUSamplesFused &&samples, int target)
+		: refCalib(calib), samplesFused(std::move(samples)), isFused(true), target(target), manifold(nullptr) {}
+
+	template<typename IMUScalar>
+	IMUDifferenciableParams(const IMUCalib_t<IMUScalar> &calib, IMUSamplesRaw &&samples, int target)
+		: refCalib(calib), samplesRaw(std::move(samples)), isFused(false), target(target), manifold(nullptr) {}
+
+	template<bool Allow = AllowOpt, std::enable_if_t<Allow, bool> = true>
+	void setOptimisationOptions(const OptimisationOptions &options)
+	{
+		opt = options;
+
+		imuSize = (opt.imuTimeOffset? 1 : 0) + (opt.imuIntrinsics && !isFused? 9 : 0) + (opt.imuExtrinsics? 7 : 0);
+		imuParams.resize(imuSize);
+		if (opt.imuExtrinsics)
+		{ // Need manifold for quaternion
+			manifold = new ceres::ProductManifold<ceres::EuclideanManifold<ceres::DYNAMIC>, ceres::EigenQuaternionManifold>
+				(ceres::EuclideanManifold<ceres::DYNAMIC>(imuSize-4), ceres::EigenQuaternionManifold());
+		}
+	}
+
+	~IMUDifferenciableParams()
+	{
+		delete manifold;
+	}
+
+	template<typename IMUScalar>
+	void readParameters(IMUCalib_t<IMUScalar> &calib) const
+	{
+		readIMUCalib(calib, opt, isFused, imuParams.data());
+	}
+
+	template<typename IMUScalar>
+	void writeParameters(const IMUCalib_t<IMUScalar> &calib)
+	{
+		writeIMUCalib(calib, opt, isFused, imuParams.data());
+		refCalib = calib;
+	}
+
+	template<typename T>
+	IMUCalib_t<T> getIMUCalib(const T * imuBlock) const
+	{
+		IMUCalib_t<T> calib = refCalib;
+		readIMUCalib(calib, opt, isFused, imuBlock);
+		return calib;
+	}
+
+	void addParameterBlocks(ceres::Problem &problem)
+	{
+		if (imuParams.size() > 0)
+			problem.AddParameterBlock(imuParams.data(), imuParams.size(), manifold);
+	}
+
+	bool allFinite() const
+	{
+		return Eigen::Map<const Eigen::VectorX<Scalar>>(imuParams.data(), imuParams.size()).allFinite();
 	}
 };

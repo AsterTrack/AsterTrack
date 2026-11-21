@@ -32,7 +32,9 @@ enum IMUCalibrationEvent
 {
 	IMU_CALIB_NO_ACTION = 0,
 	IMU_CALIB_INITIALISED,
-	IMU_CALIB_ALIGN_IMU
+	IMU_CALIB_ALIGN_IMU,
+	IMU_CALIB_ADDED_OBS,
+	IMU_CALIB_START_OPT
 };
 
 enum IMUCalibrationPhase
@@ -44,6 +46,13 @@ enum IMUCalibrationPhase
 	IMU_CALIB_DONE = 8
 };
 
+struct InertialOptimisationStatus
+{
+	int numSteps = 0;
+	std::stop_source stop;
+	ObsData data;
+};
+
 struct TrackerInertialCalibration
 {
 	IMUCalibrationPhase phase;
@@ -51,6 +60,7 @@ struct TrackerInertialCalibration
 	std::shared_ptr<IMU> imu;
 	IMUCalib calib;
 	bool newValidCalib;
+	bool autoCalib;
 
 	bool samplingAlignment;
 	struct IntegratedFrameSpan
@@ -61,9 +71,14 @@ struct TrackerInertialCalibration
 	std::vector<IntegratedFrameSpan> samples;
 	IntegratedFrameSpan current;
 
+	bool samplingOptimisation;
+	ObsTarget obsTarget;
+	std::shared_ptr<InertialOptimisationStatus> optimisation;
+
 	TrackerInertialCalibration(int trackerID, const std::shared_ptr<IMU> &imu, const IMUCalib &calib)
 		: phase(IMU_CALIB_UNKNOWN), trackerID(trackerID), imu(imu), calib(calib),
-		 newValidCalib(false), samplingAlignment(false) {}
+		 newValidCalib(false), autoCalib(true), samplingAlignment(false), samplingOptimisation(false),
+		 obsTarget() {}
 };
 
 using TrackerInertialCalibRef = std::shared_ptr<Synchronised<TrackerInertialCalibration>>;

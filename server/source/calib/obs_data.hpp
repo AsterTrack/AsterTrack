@@ -21,6 +21,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 #include "util/trackdef.hpp"
 #include "util/eigendef.hpp"
 #include "util/blocked_vector.hpp"
+#include "util/util.hpp" // TimePoint_t
 
 #include <map>
 
@@ -47,6 +48,15 @@ struct ObsPointData
 	int outlierPoints = 0, outlierSamples = 0; // Temp value of all points marked as outlier
 };
 
+class IMU; // imu/imu.hpp
+/* Continuous frame span used for IMU integration during optimisation */
+struct ObsFrameSpan
+{
+	int frameBegin;								// Begin Frame in ObsTarget::frames
+	std::vector<TimePoint_t> times;				// Timestamps of all frames in span
+	std::vector<Eigen::Vector3f> velocities;	// Velocities of all frames in span
+};
+
 struct ObsTargetSample
 {
 	Eigen::Vector2f point;
@@ -64,15 +74,18 @@ struct ObsTargetFrame
 	std::vector<ObsTargetSample> samples;
 	float error = NAN;
 	bool tracked; // Whether data comes from tracking or sequence2D
+	bool inIMUSpan; // Whether data is part of a span for IMU optimisation
 };
 struct ObsTarget
 {
 	int trackerID;
 	std::vector<ObsTargetFrame> frames;
+	std::vector<ObsFrameSpan> frameSpans;
 	std::map<int32_t,uint32_t> markerMap;
 	std::vector<Eigen::Vector3f> markers;
 	int totalSamples = 0; // Temp value summing all frames::samples::size()
 	int outlierSamples = 0; // Temp value of all outliers that have been removed (not included in totalSamples)
+	std::shared_ptr<IMU> imu; // IMU associated to target (for relevant frame spans)
 };
 
 struct ObsData

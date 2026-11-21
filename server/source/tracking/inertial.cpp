@@ -23,6 +23,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #include "tracking/tracking.hpp"
 #include "tracking/detail/kalman.hpp"
 #include "imu/integration.inl"
+#include "calib/obs_data.inl"
+#include "calib/optimisation.hpp"
 
 #include "signals.hpp"
 
@@ -35,6 +37,11 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "unsupported/Eigen/NonLinearOptimization"
 
+#include "ctpl/ctpl.hpp"
+extern ctpl::thread_pool threadPool;
+
+static bool interruptOptFrameSpan(TrackerInertialCalibration &calib);
+static bool recordOptFrameSpans(TrackerInertialCalibration &calib, const TrackerFilter &filter, const TargetMatch2D &match, const FrameRecord &frame);
 static bool interruptAlignFrameSpan(TrackerInertialCalibration &calib);
 static bool recordAlignFrameSpans(TrackerInertialCalibration &calib, const TrackerFilter &filter);
 static float findIMUAlignment(TrackerInertialCalibration &calib);
@@ -164,6 +171,8 @@ bool integrateIMU(TrackerFilter &filter, TrackerInertial &inertial, TrackerObser
 	inertial.fusion.lastIntegration = preintegration.timeEnd;
 	obs.ext.extrapolated = filter.state.getIsometry().cast<float>();
 
+	// TODO: Integration covariance is currently disabled, AND needs to be seeded with actual starting covariance to add to (propagate)
+	// Can't start with perfect certainty of prior state.
 	auto filterState = filter.state;
 	PreintegratedIMUMeasurement measurement{predQuat, predPos, predVel, Eigen::Matrix<double,9,9>::Identity()/100};
 	flexkalman::SigmaPointParameters sigmaParams(params.filter.sigmaAlpha, params.filter.sigmaBeta, params.filter.sigmaKappa);
@@ -215,6 +224,8 @@ IMUCalibrationEvent postCorrectIMU(TrackedTarget &tracker, const TargetMatch2D &
 		inertial.calibration = std::make_shared<Synchronised<TrackerInertialCalibration>>(std::in_place_t(), tracker.id, inertial.imu, inertial.calib);
 		auto calib_lock = inertial.calibration->contextualLock();
 		auto &calib = *calib_lock;
+		calib.obsTarget.imu = inertial.imu;
+		initObservedTarget(calib.obsTarget, tracker.id, tracker.target.calib);
 		if (calib.calib.orientation.coeffs().hasNaN())
 		{
 			LOG(LTrackingIMU, LInfo, "IMU %d is starting first alignment!", calib.imu->index);
@@ -247,6 +258,23 @@ IMUCalibrationEvent postCorrectIMU(TrackedTarget &tracker, const TargetMatch2D &
 	else
 		calib.samplingAlignment = false;
 
+	if (calib.phase <= IMU_CALIB_OPTIMISATION)
+	{ // Record frame spans for optimisation (even if still in alignment phase)
+		bool newSamples = recordOptFrameSpans(calib, tracker.filter, match, frame);
+		if (calib.phase > IMU_CALIB_ALIGNMENT && newSamples && (calib.obsTarget.frames.size() % 200) == 0)
+			event = IMU_CALIB_ADDED_OBS;
+	}
+	else
+		calib.samplingOptimisation = false;
+
+	if (calib.newValidCalib)
+	{ // Adopt valid calibration for next frame
+		calib.newValidCalib = false;
+		inertial.calib = calib.calib;
+		//inertial.calibValid = true;
+		inertial.calibDone = (calib.phase == IMU_CALIB_DONE);
+	}
+
 	return event;
 }
 
@@ -262,6 +290,7 @@ void interruptIMU(TrackerInertial &inertial)
 	{
 		auto calib_lock = inertial.calibration->contextualLock();
 		auto &calib = *calib_lock;
+		interruptOptFrameSpan(calib);
 		interruptAlignFrameSpan(calib);
 	}
 }
@@ -298,7 +327,155 @@ void handleInertialCalibration(PipelineState &pipeline, TrackerInertialCalibRef 
 			calib.phase = IMU_CALIB_INITIAL;
 			LOG(LTrackingIMU, LInfo, "Accepting rough IMU alignment! Achieved error of %.2f° with %d samples!", angleError, countSamples);
 		}
+
+		event = IMU_CALIB_ADDED_OBS;
 	}
+
+	if (event == IMU_CALIB_ADDED_OBS)
+	{
+		if (calib.phase & (IMU_CALIB_INITIAL | IMU_CALIB_OPTIMISATION) && calib.autoCalib)
+			event = IMU_CALIB_START_OPT;
+	}
+
+	if (calib.optimisation || event != IMU_CALIB_START_OPT)
+		return;
+
+	calib.optimisation = std::make_shared<InertialOptimisationStatus>();
+	calib.optimisation->data.targets.push_back(calib.obsTarget);
+
+	threadPool.push([calibRef](int, std::shared_ptr<InertialOptimisationStatus> &opt, IMUCalib &imuCalib, const std::vector<CameraCalib> &cameraCalibs, InertialCalibrationParameters params)
+	{
+		std::stop_token stopToken = opt->stop.get_token();
+		
+		if (imuCalib.offset.hasNaN())
+			imuCalib.offset.setZero();
+		if (imuCalib.orientation.coeffs().hasNaN())
+			imuCalib.orientation.setIdentity();
+		std::vector<IMUCalib> imuCalibs = { imuCalib };
+
+		TimePoint_t lastIt = sclock::now();
+		OptErrorRes lastError;
+		auto itUpdate = [&](OptErrorStats stats){
+			auto &errors = stats.filtered;
+			lastError = errors;
+			ScopedLogLevel scopedLogLevel(LTrace);
+			opt->numSteps++;
+
+			bool hasNaN = std::isnan(errors.mean) || std::isnan(errors.stdDev) || std::isnan(errors.max);
+			if (hasNaN)
+				LOGC(LWarn, "    Current errors has NaNs after optimisation step %d: (%f, %f, %f)\n",
+					opt->numSteps, errors.mean, errors.stdDev, errors.max);
+
+			LOGC(LDebug, "   Optimisation step took %.2fms!\n", dtMS(lastIt, sclock::now()));
+			lastIt = sclock::now();
+
+			return !stopToken.stop_requested() && !hasNaN && opt->numSteps < 40;
+		};
+
+		LOG(LTrackingIMU, LInfo, "Starting IMU optimisation on %d frames with %d observations!",
+			(int)opt->data.targets.front().frames.size(), (int)opt->data.targets.front().totalSamples);
+
+		OptimisationOptions options = OptimisationOptions::IMU();
+		options.toleranceFactor = params.optimisation.toleranceFactor;
+		options.reprojectionNoise = params.optimisation.reprojectionNoise;
+		options.imuResidualNoise = params.optimisation.imuResidualNoise;
+		optimiseData(options, opt->data, const_cast<std::vector<CameraCalib>&>(cameraCalibs), imuCalibs, itUpdate, stopToken);
+
+		if (!stopToken.stop_requested())
+		{
+			LOG(LTrackingIMU, LInfo, "Finished IMU optimisation after %d steps!", opt->numSteps);
+			LOG(LTrackingIMU, LInfo, "Optimised %d frames with %d observations with IMU samples!",
+				(int)opt->data.targets.front().frames.size(), (int)opt->data.targets.front().totalSamples);
+			LOG(LTrackingIMU, LInfo, "New IMU Biases (%f, %f, %f), Time Offset %.2fus!",
+				imuCalibs[0].intrinsics.accelBias.norm(), imuCalibs[0].intrinsics.gyroBias.norm(), imuCalibs[0].intrinsics.accelScale.norm(),
+				imuCalibs[0].timestampOffsetUS);
+			LOG(LTrackingIMU, LInfo, "Old IMU Biases (%f, %f, %f), Time Offset %.2fus!",
+				imuCalib.intrinsics.accelBias.norm(), imuCalib.intrinsics.gyroBias.norm(), imuCalib.intrinsics.accelScale.norm(),
+				imuCalib.timestampOffsetUS);
+			LOG(LTrackingIMU, LInfo, "Orientation delta %f°!",
+				Eigen::AngleAxisd(imuCalibs[0].orientation * imuCalib.orientation.conjugate()).angle()*180/PI);
+
+			auto calib_lock = calibRef->contextualLock();
+			auto &calib = *calib_lock;
+			{ // Updated refined velocities, to kickstart future optimisations
+				auto &updatedData = calib.optimisation->data.targets.front();
+				int sharedSpans = std::min(calib.obsTarget.frameSpans.size(), updatedData.frameSpans.size());
+				for (int s = 0; s < sharedSpans; s++)
+				{
+					auto &spanUpd = updatedData.frameSpans[s];
+					auto &spanOld = calib.obsTarget.frameSpans[s];
+					assert(spanUpd.frameBegin == spanOld.frameBegin && spanUpd.velocities.size() <= spanOld.velocities.size());
+					if (spanUpd.velocities.size() == spanOld.velocities.size())
+						spanOld.velocities = std::move(spanUpd.velocities);
+					else
+						for (int f = 0; f < spanUpd.velocities.size(); f++)
+							spanOld.velocities[f] = spanUpd.velocities[f];
+				}
+			}
+			if (lastError.rmse < 1*PixelSize)
+			{
+				//calib.phase = IMU_CALIB_DONE; // Only when valid and it won't get any better
+				calib.calib = imuCalibs[0];
+				calib.newValidCalib = true;
+				SignalIMUCalibUpdate(calib.trackerID, calib.imu->id, calib.calib);
+			}
+			calib.optimisation = nullptr;
+		}
+		else
+		{
+			auto calib_lock = calibRef->contextualLock();
+			if (calib_lock->optimisation == opt)
+				calib_lock->optimisation = nullptr;
+		}
+	}, calib.optimisation, calib.calib, pipeline.getCalibs(), params);
+}
+
+const int MinFrames = 10;
+
+static bool interruptOptFrameSpan(TrackerInertialCalibration &calib)
+{
+	if (!calib.samplingOptimisation) return false;
+
+	assert(!calib.obsTarget.frameSpans.empty());
+	auto &span = calib.obsTarget.frameSpans.back();
+	bool accept = span.times.size() >= MinFrames;
+	if (!accept)
+	{ // Discard last frame span
+		for (int f = span.frameBegin; f < calib.obsTarget.frames.size(); f++)
+			calib.obsTarget.totalSamples -= calib.obsTarget.frames[f].samples.size();
+		calib.obsTarget.frames.resize(span.frameBegin);
+		calib.obsTarget.frameSpans.resize(calib.obsTarget.frameSpans.size()-1);
+	}
+	calib.samplingOptimisation = false;
+	return accept;
+}
+
+static bool recordOptFrameSpans(TrackerInertialCalibration &calib, const TrackerFilter &filter, const TargetMatch2D &match, const FrameRecord &frame)
+{
+	bool stopSampling = false;
+	if (match.error.samples < 5)
+		stopSampling = true; // Interrupt collection due to bad optical tracking
+
+	if (calib.samplingOptimisation && stopSampling)
+	{ // Accumulation got interrupted
+		return interruptOptFrameSpan(calib);
+	}
+	else if (!calib.samplingOptimisation && !stopSampling)
+	{ // Start new collection
+		calib.samplingOptimisation = true;
+		// Start collecting for frame span
+		calib.obsTarget.frameSpans.emplace_back(calib.obsTarget.frames.size());
+	}
+
+	if (calib.samplingOptimisation)
+	{ // Accumulating continuous frames
+		assert(!calib.obsTarget.frameSpans.empty());
+		calib.obsTarget.frameSpans.back().times.push_back(frame.time);
+		calib.obsTarget.frameSpans.back().velocities.push_back(filter.state.velocity().cast<float>());
+		addTargetObservation(calib.obsTarget, match, frame).inIMUSpan = true;
+	}
+
+	return calib.samplingOptimisation;
 }
 
 const int MinSamples = 50, MaxSamples = 300;

@@ -96,6 +96,20 @@ void InterfaceState::UpdatePipelineParameters(InterfaceWindow &window)
 		EndCollapsingRegion();
 	}
 
+	if (BeginCollapsingRegion("Inertial Calibration"))
+	{
+		auto &params = state.pipeline.params.inertial;
+		const auto &standard = defaultParams.inertial;
+
+		BeginSection("IMU Optimisation");
+		ScalarProperty<float>("Tolerance Factor", "x", &params.optimisation.toleranceFactor, &standard.optimisation.toleranceFactor, 0, 10, 0.0001f);
+		ScalarProperty<float>("Reprojection Noise", "px", &params.optimisation.reprojectionNoise, &standard.optimisation.reprojectionNoise, 0, 10, 0.01f, PixelFactor);
+		ScalarProperty<float>("IMU Residual Noise", "", &params.optimisation.imuResidualNoise, &standard.optimisation.imuResidualNoise, 0, 10, 0.005f, 1000, "%.4f");
+		EndSection();
+
+		EndCollapsingRegion();
+	}
+
 	if (BeginCollapsingRegion("Optimisation Database"))
 	{
 		auto &params = state.pipeline.params.cont;

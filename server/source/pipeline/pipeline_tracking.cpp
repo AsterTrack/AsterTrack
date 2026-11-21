@@ -27,6 +27,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 #include "target/detection3D.hpp"
 #include "target/detection2D.hpp"
 
+#include "calib/obs_data.inl"
+
 #include "tracking/cluster.hpp"
 
 #include "util/debugging.hpp"
@@ -140,44 +142,8 @@ static void recordTrackingTargetData(PipelineState &pipeline, int trackerID, con
 	if (strongCameras >= params.minStrongCameras && sampleCount >= params.minTotalSamples)
 	{
 		auto db_lock = pipeline.obsDatabase.contextualLock();
-		auto targetIt = std::find_if(db_lock->targets.begin(), db_lock->targets.end(),
-			[&](auto &tgt){ return tgt.trackerID == trackerID; });
-		if (targetIt == db_lock->targets.end())
-		{
-			db_lock->targets.emplace_back(trackerID);
-			targetIt = std::prev(db_lock->targets.end());
-			targetIt->markers.reserve(calib.markers.size());
-			for (auto &marker : calib.markers)
-			{
-				targetIt->markerMap.emplace(-(int)targetIt->markers.size()-2, (int)targetIt->markers.size());
-				targetIt->markers.push_back(marker.pos);
-			}
-		}
-		if (!targetIt->frames.empty() && targetIt->frames.back().frame >= frame->num)
-			return;
-		targetIt->frames.push_back({});
-		auto &tgtFrame = targetIt->frames.back();
-		tgtFrame.tracked = true;
-		tgtFrame.error = match2D.error.mean;
-		tgtFrame.pose = match2D.pose;
-		tgtFrame.frame = frame->num;
-		tgtFrame.samples.reserve(sampleCount);
-		for (int c = 0; c < match2D.points2D.size(); c++)
-		{
-			if (match2D.points2D[c].size() < params.minCameraSamples)
-			{ // TODO: Consider adding those where all points were a good, clear match (pass TrackedTarget in here?)
-				continue;
-			}
-			// Easily add all
-			for (auto &pt : match2D.points2D[c])
-				tgtFrame.samples.emplace_back(-pt.first-2, c, frame->cameras[c].rawPoints2D[pt.second], frame->cameras[c].properties[pt.second].value);
-			targetIt->totalSamples += match2D.points2D[c].size();
-		}
-
-		/* ScopedLogCategory scopedLogCategory(LOptimisation);
-		ScopedLogLevel scopedLogLevel(LInfo);
-		LOGCL("Added frame to optimisation database, new error:");
-		updateReprojectionErrors(*db_lock, pipeline.getCalibs()); */
+		ObsTarget &target = ensureObservedTarget(*db_lock, trackerID, calib);
+		addTargetObservation(target, match2D, *frame);
 	}
 }
 

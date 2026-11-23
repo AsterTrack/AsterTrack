@@ -31,7 +31,8 @@ SOFTWARE.
 
 #include <vector>
 
-extern Mesh *coordinateOriginMesh, *xyPlaneMesh, *cameraMesh, *cubePointMesh, *icosahedronMesh, *spherePointMesh, *smoothSphereMesh;
+extern Mesh *coordinateOriginMesh, *floorMesh, *screenMesh, *cameraMesh, *imuMesh;
+extern Mesh *cubePointMesh, *icosahedronMesh, *spherePointMesh, *smoothSphereMesh;
 extern std::vector<float> icosphereVerts;
 extern std::vector<unsigned int> icosphereTris;
 extern ShaderProgram *flatUniformColorShader, *flatVertColorShader, *flatTexShader;

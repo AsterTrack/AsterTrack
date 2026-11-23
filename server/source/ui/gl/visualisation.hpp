@@ -200,6 +200,11 @@ void visualiseMesh(const std::vector<VisPoint> &vertices, unsigned int mode);
 void visualiseCamera(Eigen::Isometry3f camera, Color color);
 
 /**
+ * Render representative IMU model
+ */
+void visualiseIMU(Eigen::Isometry3f camera, float scale, float alpha);
+
+/**
  * Render coordinate cross with axis-coloring at pos
  */
 void visualiseOrigin(Eigen::Vector3f pos, float scale, float lineWidth);

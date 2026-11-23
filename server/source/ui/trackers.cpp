@@ -589,6 +589,7 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 			if (visState.resetVisTarget())
 			{
 				visState.target.inspectingID = tracker.id;
+				visState.target.inspectingIMU = &tracker.imuCalib;
 				visState.target.inspectingSource = 'T';
 				visState.updateVisTarget();
 			}

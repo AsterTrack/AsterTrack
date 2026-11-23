@@ -75,6 +75,8 @@ void InterfaceState::Update3DViewUI(InterfaceWindow &window)
 		glDepthMask(GL_TRUE);
 		glDepthFunc(GL_GEQUAL);
 		glEnable(GL_DEPTH_TEST);
+		glEnable(GL_CULL_FACE);
+		glCullFace(GL_BACK);
 
 		// Update and render visualisations
 		visualiseState3D(GetState(), GetUI().visState,
@@ -611,10 +613,7 @@ static void visualiseState3D(const ServerState &state, VisualisationState &visSt
 		if (!clusters.empty())
 		{
 			glDepthMask(GL_FALSE);
-			glEnable(GL_CULL_FACE);
-			glCullFace(GL_BACK);
 			visualiseMeshesDepthSorted(clusters, smoothSphereMesh);
-			glDisable(GL_CULL_FACE);
 			glDepthMask(GL_TRUE);
 		}
 	}
@@ -625,6 +624,15 @@ static void visualiseState3D(const ServerState &state, VisualisationState &visSt
 	if (visFrame.target)
 	{ // Only show target calibration data, not real-time state
 		visState.updateVisTarget(visFrame.target);
+
+		if (visFrame.target.hasPose && visState.target.inspectingIMU && !visState.target.inspectingIMU->offset.hasNaN())
+		{ // Got calibrated IMU
+			// Both from IMU Frame to Tracker Frame
+			Eigen::Isometry3d imuPose = Eigen::Isometry3d::Identity();
+			imuPose.linear() = visState.target.inspectingIMU->orientation.conjugate().toRotationMatrix();
+			imuPose.translation() = visState.target.inspectingIMU->orientation * visState.target.inspectingIMU->offset;
+			visualiseIMU(visFrame.target.getPose() * imuPose.cast<float>(), 0.2f, 0.8f);
+		}
 
 		auto calibs = pipeline.getCalibs();
 
@@ -733,6 +741,16 @@ static void visualiseState3D(const ServerState &state, VisualisationState &visSt
 		auto tracker = *trackerIt;
 		bool trackerDebugged = debugging && debugVis.trackerID == tracker.id;
 		bool hidePose = view3D.virtualCameraTrackerID == tracker.id; // Obstructing view
+
+		if (tracker.imu && !tracker.imuCalib.offset.hasNaN())
+		{ // Got calibrated IMU
+			// Both from IMU Frame to Tracker Frame
+			Eigen::Isometry3d imuPose = Eigen::Isometry3d::Identity();
+			imuPose.linear() = tracker.imuCalib.orientation.conjugate().toRotationMatrix();
+			imuPose.translation() = tracker.imuCalib.orientation * tracker.imuCalib.offset;
+			visualiseIMU(trackRecord.pose.filtered * imuPose.cast<float>(), 0.2f, 0.8f);
+		}
+
 		if (tracker.type == TrackerConfig::TRACKER_MARKER)
 		{
 			// TODO: Render marker
@@ -1076,10 +1094,7 @@ static void visualiseState3D(const ServerState &state, VisualisationState &visSt
 	if (!covariances.empty())
 	{ // Visualise positional covariance ellipsoids
 		glDepthMask(GL_FALSE);
-		glEnable(GL_CULL_FACE);
-		glCullFace(GL_BACK);
 		visualiseMeshesDepthSorted(covariances, smoothSphereMesh);
-		glDisable(GL_CULL_FACE);
 		glDepthMask(GL_TRUE);
 	}
 

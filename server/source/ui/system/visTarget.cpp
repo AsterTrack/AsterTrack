@@ -105,6 +105,7 @@ bool VisualisationState::resetVisTarget(bool keepFrame)
 	target.inspectingSource = 'N';
 	target.inspectingID = 0;
 	target.inspectingCalib = {};
+	target.inspectingIMU = nullptr;
 	target.markerSelect.clear();
 	target.adjViewAngle = 0.0f;
 	return true;

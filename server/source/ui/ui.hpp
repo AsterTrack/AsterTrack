@@ -245,6 +245,7 @@ struct VisualisationState
 		int inspectingID = 0;
 		char inspectingSource = 'N';
 		TargetCalibration3D inspectingCalib;
+		IMUCalib *inspectingIMU;
 
 		// Inspection visualisation and editing
 		std::vector<bool> markerSelect;

@@ -112,7 +112,7 @@ void visualiseSkybox(float time)
 	// Fixed sun pos (time = 50.0f)
 	glUniform2f(skySunAdr, std::sin(50 * 0.01f), std::cos(50 * 0.01f));
 
-	xyPlaneMesh->draw();
+	screenMesh->draw();
 }
 
 void visualiseFloor(Color color)
@@ -122,7 +122,7 @@ void visualiseFloor(Color color)
 	glUniformMatrix4fv(flatUniformColorShader->uProjAdr, 1, GL_FALSE, vpMat.data());
 	Eigen::Affine3f scale = Eigen::Affine3f::Identity()*Eigen::Scaling(10.0f);
 	glUniformMatrix4fv(flatUniformColorShader->uModelAdr, 1, GL_FALSE, scale.matrix().data());
-	xyPlaneMesh->draw();
+	floorMesh->draw();
 }
 
 void updatePointsVBO(unsigned int &VBO, const std::vector<VisPoint> &points)
@@ -184,8 +184,6 @@ void visualisePointsSprites(const std::vector<VisPoint> &points, bool round, flo
 void visualisePointsSpheres(const std::vector<VisPoint> &points)
 {
 	if (points.empty()) return;
-	glEnable(GL_CULL_FACE);
-	glCullFace(GL_BACK);
 
 	flatUniformColorShader->use();
 	glUniformMatrix4fv(flatUniformColorShader->uProjAdr, 1, GL_FALSE, vpMat.data());
@@ -202,15 +200,11 @@ void visualisePointsSpheres(const std::vector<VisPoint> &points)
 		spherePointMesh->drawPart();
 	}
 	spherePointMesh->cleanup();
-
-	glDisable(GL_CULL_FACE);
 }
 
 void visualisePointsSpheresDepthSorted(const std::vector<VisPoint> &points)
 {
 	if (points.empty()) return;
-	glEnable(GL_CULL_FACE);
-	glCullFace(GL_BACK);
 
 	flatUniformColorShader->use();
 	glUniformMatrix4fv(flatUniformColorShader->uProjAdr, 1, GL_FALSE, vpMat.data());
@@ -250,8 +244,6 @@ void visualisePointsSpheresDepthSorted(const std::vector<VisPoint> &points)
 		spherePointMesh->drawPart();
 	}
 	spherePointMesh->cleanup();
-
-	glDisable(GL_CULL_FACE);
 }
 
 void visualiseMeshesDepthSorted(const std::vector<VisModel> &models, Mesh *mesh)
@@ -341,6 +333,16 @@ void visualiseCamera(Eigen::Isometry3f camera, Color color)
 	glUniformMatrix4fv(flatUniformColorShader->uProjAdr, 1, GL_FALSE, vpMat.data());
 	glUniformMatrix4fv(flatUniformColorShader->uModelAdr, 1, GL_FALSE, camera.matrix().data());
 	cameraMesh->draw();
+}
+
+void visualiseIMU(Eigen::Isometry3f imu, float scale, float alpha)
+{
+	flatVertColorShader->use();
+	glUniform4f(flatUniformColorShader->uColorAdr, 1, 1, 1, alpha);
+	glUniformMatrix4fv(flatUniformColorShader->uProjAdr, 1, GL_FALSE, vpMat.data());
+	Eigen::Affine3f model = imu * Eigen::Scaling(scale);
+	glUniformMatrix4fv(flatUniformColorShader->uModelAdr, 1, GL_FALSE, model.matrix().data());
+	imuMesh->draw();
 }
 
 void visualiseOrigin(Eigen::Vector3f pos, float scale, float lineWidth)
@@ -455,7 +457,7 @@ void showGrayscaleFrame(unsigned int frame, const Eigen::Affine3f &projection,
 		error = glGetError();
 	}
 	// Frame
-	xyPlaneMesh->draw();
+	screenMesh->draw();
 	glBindTexture(GL_TEXTURE_2D, 0);
 }
 
@@ -494,7 +496,7 @@ void showGrayscaleFrameUndistorted(unsigned int frame, unsigned int undistortion
 		error = glGetError();
 	}
 	// Frame
-	xyPlaneMesh->draw();
+	screenMesh->draw();
 	glBindTexture(GL_TEXTURE_2D, 0);
 	glActiveTexture(GL_TEXTURE0);
 	glBindTexture(GL_TEXTURE_2D, 0);
@@ -537,7 +539,7 @@ void showGrayscaleFrameUndistorted(unsigned int frame,
 		error = glGetError();
 	}
 	// Frame
-	xyPlaneMesh->draw();
+	screenMesh->draw();
 }
 
 template<bool SOLID>

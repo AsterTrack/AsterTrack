@@ -1228,10 +1228,7 @@ static void visualiseCamera(const ServerState &state, VisualisationState &visSta
 					covariances.emplace_back(composeCovarianceTransform(
 						frame->markers3D[m].pos, frame->markersCov[m].cast<float>(),
 						pipeline.params.marker.uncertaintySigma * visState.markers.scaleCovariance), colorCov3D);
-				glEnable(GL_CULL_FACE);
-				glCullFace(GL_BACK);
 				visualiseMeshesDepthSorted(covariances, smoothSphereMesh);
-				glDisable(GL_CULL_FACE);
 			}
 
 			// Return to 2D projection for the rest

@@ -36,7 +36,8 @@ SOFTWARE.
 
 static int initCount = 0;
 
-Mesh *coordinateOriginMesh, *xyPlaneMesh, *cameraMesh, *cubePointMesh, *icosahedronMesh, *spherePointMesh, *smoothSphereMesh;
+Mesh *coordinateOriginMesh, *floorMesh, *screenMesh, *cameraMesh, *imuMesh;
+Mesh *cubePointMesh, *icosahedronMesh, *spherePointMesh, *smoothSphereMesh;
 std::vector<float> icosphereVerts;
 std::vector<unsigned int> icosphereTris;
 ShaderProgram *flatUniformColorShader, *flatVertColorShader, *flatTexShader;
@@ -62,12 +63,21 @@ static void initSharedMeshes()
 		0, 0, 1, 0, 0, 1,
 	}, {}, GL_LINES);
 
-	xyPlaneMesh = new Mesh({ POS, TEX }, {
+	floorMesh = new Mesh({ POS, TEX }, {
 		-1,  1, 0, 0, 1,
 		 1,  1, 0, 1, 1,
 		-1, -1, 0, 0, 0,
 		 1,  1, 0, 1, 1,
 		 1, -1, 0, 1, 0,
+		-1, -1, 0, 0, 0,
+	}, {}, GL_TRIANGLES);
+
+	screenMesh = new Mesh({ POS, TEX }, {
+		 1,  1, 0, 1, 1,
+		-1,  1, 0, 0, 1,
+		-1, -1, 0, 0, 0,
+		 1, -1, 0, 1, 0,
+		 1,  1, 0, 1, 1,
 		-1, -1, 0, 0, 0,
 	}, {}, GL_TRIANGLES);
 
@@ -87,17 +97,57 @@ static void initSharedMeshes()
 	}, {
 		0, 1, 3, 2,
 
-		0, 1, 5, 4,
+		1, 0, 4, 5,
 		2, 3, 7, 6,
 		0, 2, 6, 4,
-		1, 3, 7, 5,
+		3, 1, 5, 7,
 
-		4, 5, 9, 8,
+		5, 4, 8, 9,
 		6, 7, 11, 10,
 		4, 6, 10, 8,
-		5, 7, 11, 9,
+		7, 5, 9, 11,
 
-		8, 9, 11, 10
+		9, 8, 10, 11
+	}, GL_QUADS);
+
+	imuMesh = new Mesh({ POS, COL }, {
+		// Side -X, gray
+		-0.025, -0.025,  0.0125, 0.6, 0.4, 0.4,
+		-0.025, -0.025, -0.0125, 0.6, 0.4, 0.4,
+		-0.025,  0.025, -0.0125, 0.6, 0.4, 0.4,
+		-0.025,  0.025,  0.0125, 0.6, 0.4, 0.4,
+		// Side +X, red
+		+0.025, -0.025,  0.0125, 0.9, 0.3, 0.3,
+		+0.025, -0.025, -0.0125, 0.9, 0.3, 0.3,
+		+0.025,  0.025, -0.0125, 0.9, 0.3, 0.3,
+		+0.025,  0.025,  0.0125, 0.9, 0.3, 0.3,
+		// Side -Y, gray
+		-0.025, -0.025,  0.0125, 0.4, 0.6, 0.4,
+		-0.025, -0.025, -0.0125, 0.4, 0.6, 0.4,
+		 0.025, -0.025, -0.0125, 0.4, 0.6, 0.4,
+		 0.025, -0.025,  0.0125, 0.4, 0.6, 0.4,
+		// Side +Y, green
+		-0.025, 0.025,  0.0125, 0.3, 0.9, 0.3,
+		-0.025, 0.025, -0.0125, 0.3, 0.9, 0.3,
+		 0.025, 0.025, -0.0125, 0.3, 0.9, 0.3,
+		 0.025, 0.025,  0.0125, 0.3, 0.9, 0.3,
+		// Side -Z, gray
+		-0.025,  0.025, -0.0125, 0.4, 0.4, 0.6,
+		-0.025, -0.025, -0.0125, 0.4, 0.4, 0.6,
+		 0.025, -0.025, -0.0125, 0.4, 0.4, 0.6,
+		 0.025,  0.025, -0.0125, 0.4, 0.4, 0.6,
+		// Side +Z, blue
+		-0.025,  0.025, 0.0125, 0.3, 0.3, 0.9,
+		-0.025, -0.025, 0.0125, 0.3, 0.3, 0.9,
+		 0.025, -0.025, 0.0125, 0.3, 0.3, 0.9,
+		 0.025,  0.025, 0.0125, 0.3, 0.3, 0.9,
+	}, {
+		0, 1, 2, 3,
+		7, 6, 5, 4,
+		11, 10, 9, 8,
+		12, 13, 14, 15,
+		16, 17, 18, 19,
+		23, 22, 21, 20,
 	}, GL_QUADS);
 
 	cubePointMesh = new Mesh({ POS }, {
@@ -250,9 +300,10 @@ static void initSharedShaders()
 	),
 	GLSL(
 		in vec4 vertCol;
+		uniform vec4 col;
 		out vec4 FragColor;
 		void main(){
-			FragColor = vertCol;
+			FragColor = col * vertCol;
 		}
 	));
 
@@ -587,8 +638,9 @@ void cleanSharedGL()
 	delete flatRoundPointShader;
 
 	delete coordinateOriginMesh;
-	delete xyPlaneMesh;
+	delete floorMesh;
 	delete cameraMesh;
+	delete imuMesh;
 	delete cubePointMesh;
 	delete icosahedronMesh;
 	delete spherePointMesh;

@@ -30,7 +30,7 @@ SOFTWARE.
 #include <cstdint>
 
 typedef uint32_t FrameID;
-typedef std::size_t FrameNum;
+typedef uint64_t FrameNum;
 typedef int64_t OptFrameNum;
 
 #endif // TRACK_DEF_H

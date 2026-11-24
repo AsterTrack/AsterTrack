@@ -239,27 +239,27 @@ enum class TrackerInertialState : uint8_t
 struct TrackerPose
 {
 	// Pose as observed by the cameras
-	Eigen::Isometry3f observed;
+	Pose3f observed;
 	// Pose filtered from all observations
-	Eigen::Isometry3f filtered;
+	Pose3f filtered;
 	// Covariances of those poses
-	CovarianceMatrix observedCov;
-	CovarianceMatrix filteredCov;
+	CovStorageMatrix observedCov;
+	CovStorageMatrix filteredCov;
 	// Filtered pose with additional smoothing if configured
-	Eigen::Isometry3f smoothed;
+	Pose3f smoothed;
 };
 
 struct TrackerPoseExtended
 {
 	// Extrapolated using just the model from last observation
-	Eigen::Isometry3f extrapolated;
+	Pose3f extrapolated;
 	// Predicted using extrapolation and/or IMU integration
-	Eigen::Isometry3f predicted;
-	CovarianceMatrix predictedCov;
+	Pose3f predicted;
+	CovStorageMatrix predictedCov;
 	// Only for trackers with IMUs:
-	Eigen::Isometry3f inertialIntegrated; // Pose as integrated from new IMU samples
-	Eigen::Isometry3f inertialFused; // Pose as integrated and fused with optical samples
-	Eigen::Isometry3f inertialFiltered; // Pose as integrated and filtered with kalman filter
+	Pose3f inertialIntegrated; // Pose as integrated from new IMU samples
+	Pose3f inertialFused; // Pose as integrated and fused with optical samples
+	Pose3f inertialFiltered; // Pose as integrated and filtered with kalman filter
 };
 
 struct TrackerRecordVis

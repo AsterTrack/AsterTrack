@@ -123,7 +123,8 @@ struct TrackerObservation
 	TrackerObservation(Eigen::Isometry3f pose_, TimePoint_t time, const TargetTrackingParameters &params) :
 		time(time), pose(pose_, pose_), ext(pose_, pose_)
 	{
-		pose.observedCov = pose.filteredCov = ext.predictedCov = params.filter.getSyntheticCovariance<float>() * (params.filter.sigmaInitState*params.filter.sigmaInitState);
+		auto cov = params.filter.getSyntheticCovariance<float>() * (params.filter.sigmaInitState*params.filter.sigmaInitState);
+		pose.observedCov = pose.filteredCov = ext.predictedCov = cov.cast<CovStorageScalar>();
 	}
 };
 

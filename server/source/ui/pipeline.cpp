@@ -450,7 +450,7 @@ void InterfaceState::UpdatePipeline(InterfaceWindow &window)
 				debugVis.targetMatch2D = {};
 				std::vector<std::vector<int>> conflictedMatches2D; // Unused
 				trackTarget2D(pipeline.params.track, trackConfig->calib,
-					trackRecord->ext->predicted, trackRecord->ext->predictedCov,
+					trackRecord->ext->predicted, trackRecord->ext->predictedCov.cast<float>(),
 					calibs, cameraCount, points2D, properties, remainingPoints2D,
 					conflictedMatches2D, debugVis.targetMatch2D, debugVis.internalData);
 				debugVis.editedMatch2D = debugVis.targetMatch2D;

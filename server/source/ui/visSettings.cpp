@@ -94,7 +94,7 @@ void InterfaceState::UpdateVisualisationSettings(InterfaceWindow &window)
 				[&](auto &tgt){ return tgt.id == visState.tracker.focusedID; });
 			if (trackRecord != visFrame.frameIt->get()->trackers.end())
 			{
-				Eigen::Matrix3f covariance = trackRecord->pose.filteredCov.topLeftCorner<3,3>().transpose();
+				Eigen::Matrix3f covariance = trackRecord->pose.filteredCov.topLeftCorner<3,3>().cast<float>().transpose();
 				ImGui::InputFloat3("##CovT1", covariance.data()+0, "%.8f");
 				ImGui::InputFloat3("##CovT2", covariance.data()+3, "%.8f");
 				ImGui::InputFloat3("##CovT3", covariance.data()+6, "%.8f");

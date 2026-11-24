@@ -170,7 +170,7 @@ static void recordTrackingTargetData(PipelineState &pipeline, int trackerID, con
 			}
 			// Easily add all
 			for (auto &pt : match2D.points2D[c])
-				tgtFrame.samples.emplace_back(-pt.first-2, c, frame->cameras[c].rawPoints2D[pt.second]);
+				tgtFrame.samples.emplace_back(-pt.first-2, c, frame->cameras[c].rawPoints2D[pt.second], frame->cameras[c].properties[pt.second].value);
 			targetIt->totalSamples += match2D.points2D[c].size();
 		}
 
@@ -778,9 +778,9 @@ void UpdateTrackingPipeline(PipelineState &pipeline, std::vector<CameraPipeline*
 				{
 					// Try to find ground truth pose of what it believes it is tracking (it may have detected wrong)
 					Eigen::Isometry3f gtPose = pipeline.simulation.contextualRLock()->getGTPose(record.id);
-					std::pair<double,double> GTErrorOpt = calculatePoseError(gtPose, record.pose.observed);
+					std::pair<double,double> GTErrorOpt = calculatePoseError(gtPose, record.pose.observed.iso());
 					LOG(LTracking, LDebug, "    GT Opt Tracking Error: %fmm, %fdeg\n", GTErrorOpt.first, GTErrorOpt.second);
-					std::pair<double,double> GTError = calculatePoseError(gtPose, record.pose.filtered);
+					std::pair<double,double> GTError = calculatePoseError(gtPose, record.pose.filtered.iso());
 					LOG(LTracking, LDebug, "    GT Tracking Error: %fmm, %fdeg\n", GTError.first, GTError.second);
 					if (GTError.first > 10 || GTError.second > 5)
 						LOG(LTracking, LDarn, "=== WAY too high tracking error!!!\n");

@@ -432,9 +432,9 @@ struct TargetDifferenciableParams
 			for (int f = 0; f < frameCount; f++)
 			{
 				Eigen::Map<const Eigen::Vector3<Scalar>> pos(frameParams.data() + motionSize*f + 0);
-				Eigen::Map<const Eigen::Quaternion<Scalar>> rot(frameParams.data() + motionSize*f + 3);
-				target.frames[f].pose.translation() = pos.template cast<float>();
-				target.frames[f].pose.linear() = rot.template cast<float>().toRotationMatrix();
+				Eigen::Map<const Eigen::Quaternion<Scalar>> quat(frameParams.data() + motionSize*f + 3);
+				target.frames[f].pose.pos = pos.template cast<float>();
+				target.frames[f].pose.quat = quat.template cast<float>();
 			}
 		}
 	}
@@ -454,9 +454,9 @@ struct TargetDifferenciableParams
 			for (int f = 0; f < frameCount; f++)
 			{
 				Eigen::Map<Eigen::Vector3<Scalar>> pos(frameParams.data() + motionSize*f + 0);
-				Eigen::Map<Eigen::Quaternion<Scalar>> rot(frameParams.data() + motionSize*f + 3);
-				pos = target.frames[f].pose.translation().template cast<Scalar>();
-				rot = Eigen::Quaternion<Scalar>(target.frames[f].pose.linear().template cast<Scalar>());
+				Eigen::Map<Eigen::Quaternion<Scalar>> quat(frameParams.data() + motionSize*f + 3);
+				pos = target.frames[f].pose.pos.template cast<Scalar>();
+				quat = target.frames[f].pose.quat.template cast<Scalar>();
 			}
 		}
 	}

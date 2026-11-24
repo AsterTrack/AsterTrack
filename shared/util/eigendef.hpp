@@ -240,6 +240,95 @@ struct CameraMode
 };
 
 template<typename Scalar>
+struct Pose3_t
+{
+	Eigen::Quaternion<Scalar> quat;
+	Vector3<Scalar> pos;
+
+	Pose3_t()
+		: pos(Vector3<Scalar>::Zero()), quat(Eigen::Quaternion<Scalar>::Identity()) {}
+
+	Pose3_t(Vector3<Scalar> pos, Eigen::Quaternion<Scalar> quat)
+		: pos(pos), quat(quat) {}
+
+	Pose3_t(Isometry3<Scalar> pose)
+		: pos(pose.translation()), quat(pose.rotation()) {}
+
+	Vector3<Scalar> operator*(const Vector3<Scalar>& pt) const
+	{
+		return pos + quat * pt;
+	}
+
+	Vector4<Scalar> operator*(const Vector4<Scalar>& pt) const
+	{
+		Vector4<Scalar> ret;
+		ret.template head<3>() = pos.template head<3>() * pt.w() + quat * pt.template head<3>();
+		ret.w() = pt.w();
+		return ret;
+	}
+
+	Isometry3<Scalar> operator*(const Isometry3<Scalar>& pose) const
+	{
+		return Eigen::Translation<Scalar,3>(pos) * quat * pose;
+	}
+
+	Pose3_t<Scalar> operator*(const Pose3_t<Scalar>& pose) const
+	{
+		return Pose3_t<Scalar>(pos + quat * pose.pos, quat * pose.quat);
+	}
+
+	Pose3_t<Scalar> inverse() const
+	{
+		return Pose3_t<Scalar>(quat.conjugate() * -pos, quat.conjugate());
+	}
+
+	void setConstant(Scalar constant)
+	{ // Assuming NAN/Inf, only way this is useful
+		pos.setConstant(constant);
+		quat.coeffs().setConstant(constant);
+	}
+
+	void setIdentity()
+	{
+		pos.setIdentity();
+		quat.setIdentity();
+	}
+
+	/**
+	 * Switch and invert coordinate axis with the given swizzle matrix
+	 */
+	Pose3_t<Scalar> swizzle(const Matrix3<int8_t> &swizzle) const
+	{
+		Vector3<Scalar> coeffs = swizzle.cast<Scalar>() * quat.coeffs().template head<3>();
+		return Pose3_t<Scalar>(
+			swizzle.cast<Scalar>() * pos,
+			Eigen::Quaternion<Scalar>::FromCoeffsScalarLast(coeffs.x(), coeffs.y(), coeffs.z(), quat.w())
+		);
+	}
+
+	template<typename T>
+	operator Pose3_t<T>() const
+	{
+		return Pose3_t<T>(pos.template cast<T>(), quat.template cast<T>());
+	}
+
+	template<typename T>
+	operator Isometry3<T>() const
+	{
+		return Eigen::Translation<T,3>(pos.template cast<T>()) * quat.template cast<T>();
+	}
+
+	template<typename T> Pose3_t<T> cast() const { return *this; }
+	Isometry3<Scalar> iso() const { return *this; }
+	Matrix4<Scalar> matrix() const { return iso().matrix(); }
+	Matrix3<Scalar> rotation() const { return quat.toRotationMatrix(); }
+	const Vector3<Scalar> &translation() const { return pos; }
+	Vector3<Scalar> &translation() { return pos; }
+};
+typedef Pose3_t<float> Pose3f;
+typedef Pose3_t<double> Pose3d;
+
+template<typename Scalar>
 struct Ray3_t
 {
 	Eigen::Matrix<Scalar,3,1> pos;

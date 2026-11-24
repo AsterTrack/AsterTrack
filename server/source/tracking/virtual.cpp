@@ -253,8 +253,8 @@ TrackingResult processVirtualTracker(TrackerFilter &filter, TrackerVirtual &virt
 	filter.time = time;
 	obs.ext.extrapolated = filter.state.getIsometry().cast<float>();
 	obs.ext.predicted = filter.state.getIsometry().cast<float>();
-	obs.ext.predictedCov = filter.state.errorCovariance().topLeftCorner<6,6>().cast<float>();
-	obs.pose.observed.matrix().setZero();
+	obs.ext.predictedCov = filter.state.errorCovariance().topLeftCorner<6,6>().cast<CovStorageScalar>();
+	obs.pose.observed.setIdentity();
 	virt.error = {};
 
 	// Update filter with observed tracker poses
@@ -270,8 +270,8 @@ TrackingResult processVirtualTracker(TrackerFilter &filter, TrackerVirtual &virt
 		obsPos[t] = subtrackers[t]->state.position().cast<float>() - relation;
 
 		// Update observed pose as average
-		obs.pose.observed.translation() += obsPos[t] / numTracked;
-		obs.pose.observed.linear() += obsRot[t].toRotationMatrix() / numTracked;
+		obs.pose.observed.pos += obsPos[t] / numTracked;
+		obs.pose.observed.quat *= Eigen::Quaternionf::Identity().slerp(1.0/numTracked, obsRot[t]);
 
 		// Enter debug information for subtrackers
 		Eigen::Vector3f upAxis = Eigen::Vector3f::Zero();
@@ -389,7 +389,7 @@ TrackingResult processVirtualTracker(TrackerFilter &filter, TrackerVirtual &virt
 	filter.lastObsFrame = frame;
 
 	obs.pose.filtered = filter.state.getIsometry().cast<float>() ;
-	obs.pose.filteredCov = filter.state.errorCovariance().topLeftCorner<6,6>().cast<float>();
+	obs.pose.filteredCov = filter.state.errorCovariance().topLeftCorner<6,6>().cast<CovStorageScalar>();
 	obs.time = time;
 
 	return trackResult;

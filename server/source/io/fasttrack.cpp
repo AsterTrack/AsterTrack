@@ -60,12 +60,12 @@ void SignalTrackerTracked(const FrameRecord &frame, TrackerRecord &record, const
 	}
 	else extrapolated = false;
 
-	auto filterPose = [&](auto &filter, Eigen::Isometry3f &pose, TimePoint_t time)
+	auto filterPose = [&](auto &filter, Pose3f &pose, TimePoint_t time)
 	{ // Apply simple filter
 		if (output.config.applyFiltering == TrackerOutputConfig::ONE_EURO_FILTER)
 		{
-			pose.translation() = filter.oneeuro.pos.filter(pose.translation(), time);
-			pose.linear() = filter.oneeuro.rot.filter(Eigen::Quaternionf(pose.rotation()), time).toRotationMatrix();
+			pose.pos = filter.oneeuro.pos.filter(pose.pos, time);
+			pose.quat = filter.oneeuro.rot.filter(pose.quat, time);
 			LOG(LIO, LTrace, "Post-Proc-Filter chose alphas %.5f (%.5f) and %.5f (%.5f)!",
 				filter.oneeuro.pos.filterValue.alpha, filter.oneeuro.pos.filterDelta.alpha,
 				filter.oneeuro.rot.filterValue.alpha, filter.oneeuro.rot.filterDelta.alpha);

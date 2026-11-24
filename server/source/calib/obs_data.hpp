@@ -26,14 +26,17 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 struct ObsPointSample
 {
-	uint16_t camera;
 	Eigen::Vector2f point;
 	float value;
+	uint16_t camera;
+
+	ObsPointSample(uint16_t camera, Eigen::Vector2f point, float value)
+		: point(point), value(value), camera(camera) {}
 };
 struct ObsPoint
 {
-	uint32_t frame;
 	std::vector<ObsPointSample> samples;
+	FrameNum frame;
 	float error = NAN;
 	bool outlier = false;
 };
@@ -46,16 +49,19 @@ struct ObsPointData
 
 struct ObsTargetSample
 {
-	int32_t marker; // Negative (from -2) indicates tracked marker, positive a sequence2D marker
-	uint16_t camera;
 	Eigen::Vector2f point;
 	float value;
+	int32_t marker; // Negative (from -2) indicates tracked marker, positive a sequence2D marker
+	uint16_t camera;
+
+	ObsTargetSample(int32_t marker, uint16_t camera, Eigen::Vector2f point, float value)
+		: point(point), value(value), marker(marker), camera(camera) {}
 };
 struct ObsTargetFrame
 {
+	Pose3f pose;
 	FrameNum frame;
 	std::vector<ObsTargetSample> samples;
-	Eigen::Isometry3f pose;
 	float error = NAN;
 	bool tracked; // Whether data comes from tracking or sequence2D
 };

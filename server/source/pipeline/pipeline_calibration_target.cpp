@@ -268,7 +268,7 @@ static void normaliseTarget(const PipelineState &pipeline, ObsTarget &target, Ob
 		for (auto &marker : target.markers)
 			marker -= com;
 		for (auto &frame : target.frames)
-			frame.pose.translation() += frame.pose.rotation() * com;
+			frame.pose.pos += frame.pose.quat * com;
 	}
 };
 

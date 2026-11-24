@@ -41,12 +41,10 @@ struct VisTargetLock
 
 	Eigen::Isometry3f getPose() const
 	{
-		Eigen::Isometry3f pose = Eigen::Isometry3f::Identity();
 		if (obs)
-			pose = obs->frames[frameIdx].pose;
+			return obs->frames[frameIdx].pose;
 		else
-			pose.translation() = Eigen::Vector3f(0,0,1);
-		return pose;
+			return Eigen::Isometry3f(Eigen::Translation3f(0,0,1));
 	}
 };
 

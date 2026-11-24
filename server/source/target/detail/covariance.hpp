@@ -313,7 +313,7 @@ static Eigen::Matrix<Scalar,DIM,DIM> covarianceFromHessian(const NumericCovarian
 }
 
 template<typename Scalar, int N>
-static inline bool conditionCovariance(Eigen::Matrix<Scalar,N,N> &covariance, float minCovariance)
+static inline bool conditionCovariance(Eigen::Matrix<Scalar,N,N> &covariance, Scalar minCovariance)
 {
 	// Condition eigenvalues (covariance needs to be positive semi-definite)
 	Eigen::SelfAdjointEigenSolver<Eigen::Matrix<Scalar,N,N>> evd(covariance, Eigen::ComputeEigenvectors);

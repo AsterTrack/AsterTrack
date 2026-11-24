@@ -59,13 +59,13 @@ struct IntegrationsState
 struct TrackerOutputData
 {
 	FrameNum frame;
-	Eigen::Isometry3f pose;
+	Pose3f pose;
 	// May add velocity, covariance, etc.
 
 	// May have post-processed the pose already
 	// May even be extrapolated past original frame time
 	TimePoint_t processedTime;
-	Eigen::Isometry3f processedPose;
+	Pose3f processedPose;
 };
 
 struct TrackerOutput

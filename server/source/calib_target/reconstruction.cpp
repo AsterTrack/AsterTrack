@@ -239,7 +239,6 @@ bool reconstructTarget(const std::vector<CameraCalib> &cameraCalibs, ObsTarget &
 
 			if (targetGT)
 			{
-				Eigen::Isometry3f poseGT = targetGT->frames[f].pose;
 				float diffGTMarkers = 0;
 				for (int m = 0; m < markerCount; m++)
 				{
@@ -251,7 +250,7 @@ bool reconstructTarget(const std::vector<CameraCalib> &cameraCalibs, ObsTarget &
 				}
 				diffGTMarkers = std::sqrt(diffGTMarkers/markerCount);
 
-				Eigen::Isometry3d diffGT = pose * targetGT->frames[f].pose.inverse().cast<double>();
+				Eigen::Isometry3d diffGT = pose * targetGT->frames[f].pose.iso().inverse().cast<double>();
 				double diffGTVal = diffGT.translation().norm()*1000 + Eigen::AngleAxisd(diffGT.rotation()).angle()*180/PI;
 				ratingGT += diffGTMarkers;
 				ratingGTPos += diffGT.translation().norm()*1000;
@@ -580,10 +579,9 @@ bool reconstructTarget(const std::vector<CameraCalib> &cameraCalibs, ObsTarget &
 		// Initialise homogeneous flattened motion factor
 		for (int f = 0; f < frameCount; f++)
 		{
-			Eigen::Isometry3d pose = targetGT->frames[f].pose.cast<double>();
 			Eigen::Vector<double,13> transform;
-			Eigen::Map<Eigen::Matrix3d>(transform.data()) = pose.rotation();
-			Eigen::Map<Eigen::Vector3d>(transform.data()+9) = pose.translation();
+			Eigen::Map<Eigen::Matrix3d>(transform.data()) = targetGT->frames[f].pose.rotation().cast<double>();
+			Eigen::Map<Eigen::Vector3d>(transform.data()+9) = targetGT->frames[f].pose.pos.cast<double>();
 			transform(12) = 1;
 			tucker.factor<1>().row(f) = transform;
 		}
@@ -947,8 +945,8 @@ bool reconstructTarget(const std::vector<CameraCalib> &cameraCalibs, ObsTarget &
 			}
 			// Update frame with solution
 			Eigen::Vector<double,13> transform = motion.row(f);
-			frame->pose.linear() = Eigen::Map<Eigen::Matrix3d>(transform.data()).cast<float>();
-			frame->pose.translation() = Eigen::Map<Eigen::Vector3d>(transform.data()+9).cast<float>();
+			frame->pose.quat = Eigen::Quaternionf(Eigen::Map<Eigen::Matrix3d>(transform.data()).cast<float>());
+			frame->pose.pos = Eigen::Map<Eigen::Vector3d>(transform.data()+9).cast<float>();
 			frame->error = (float)frameErr(f);
 			// Delete observations of markers which were disabled
 			for (auto sample = frame->samples.begin(); sample != frame->samples.end();)

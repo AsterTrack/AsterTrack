@@ -47,15 +47,16 @@ TrackingResult simulateTrackTarget(TrackerFilter &filter, TrackerTarget &target,
 		obs.ext.extrapolated = filter.state.getIsometry().cast<float>();
 	}
 	obs.ext.predicted = filter.state.getIsometry().cast<float>();
-	obs.ext.predictedCov = filter.state.errorCovariance().topLeftCorner<6,6>().cast<float>();
+	obs.ext.predictedCov = filter.state.errorCovariance().topLeftCorner<6,6>().cast<CovStorageScalar>();
 
 	if (!record.result.isTracked()) return record.result;
 	if (!record.match2D) return record.result;
 	TargetMatch2D &match2D = *record.match2D;
 	obs.pose.observed = match2D.pose;
-	obs.pose.observedCov = match2D.covariance;
+	auto obsCov = match2D.covariance;
 	if (params.filter.pose.useSyntheticCov)
-		obs.pose.observedCov = params.filter.getSyntheticCovariance<float>() * params.filter.trackSigma*params.filter.trackSigma;
+		obsCov = params.filter.getSyntheticCovariance<float>() * params.filter.trackSigma*params.filter.trackSigma;
+	obs.pose.observedCov = obsCov.cast<CovStorageScalar>();
 
 	int pointCount = match2D.count();
 	bool trackSparse = pointCount > 0 && pointCount <= params.filter.point.obsLimit;
@@ -105,7 +106,7 @@ TrackingResult simulateTrackTarget(TrackerFilter &filter, TrackerTarget &target,
 		AbsolutePoseMeasurement measurement(
 			obs.pose.observed.translation().cast<double>(),
 			Eigen::Quaterniond(obs.pose.observed.rotation().cast<double>()),
-			obs.pose.observedCov.cast<double>()
+			obsCov.cast<double>()
 		);
 		flexkalman::SigmaPointParameters sigmaParams(params.filter.sigmaAlpha, params.filter.sigmaBeta, params.filter.sigmaKappa);
 		bool success = flexkalman::correctUnscented(filter.state, measurement, true, sigmaParams);
@@ -119,7 +120,7 @@ TrackingResult simulateTrackTarget(TrackerFilter &filter, TrackerTarget &target,
 	filter.lastObsFrame = frame;
 
 	obs.pose.filtered = filter.state.getIsometry().cast<float>();
-	obs.pose.filteredCov = filter.state.errorCovariance().topLeftCorner<6,6>().cast<float>();
+	obs.pose.filteredCov = filter.state.errorCovariance().topLeftCorner<6,6>().cast<CovStorageScalar>();
 	obs.time = time;
 
 	return trackResult;
@@ -144,15 +145,15 @@ TrackingResult trackTarget(TrackerFilter &filter, TrackerTarget &target, Tracker
 		obs.ext.extrapolated = filter.state.getIsometry().cast<float>();
 	}
 	obs.ext.predicted = filter.state.getIsometry().cast<float>();
-	obs.ext.predictedCov = filter.state.errorCovariance().topLeftCorner<6,6>().cast<float>();
+	obs.ext.predictedCov = filter.state.errorCovariance().topLeftCorner<6,6>().cast<CovStorageScalar>();
 #if !defined(NDEBUG)
-	if (conditionCovariance(obs.ext.predictedCov, 0))
+	if (conditionCovariance(obs.ext.predictedCov, (CovStorageScalar)0))
 		LOG(LTrackingFilter, LDarn, "Filter prediction covariance was not positive semi-definite!");
 #endif
 
 	// Match target with points and optimise pose
 	trackTarget2D(params, target.calib,
-		obs.ext.predicted, obs.ext.predictedCov,
+		obs.ext.predicted.cast<float>(), obs.ext.predictedCov.cast<float>(),
 		calibs, cameraCount, points2D, properties, relevantPoints2D,
 		conflictedMatches2D, match2D, target.data);
 	int pointCount = match2D.count();
@@ -166,9 +167,10 @@ TrackingResult trackTarget(TrackerFilter &filter, TrackerTarget &target, Tracker
 	LOG(LTracking, LDebug, "    Pixel Error after 2D target track: %fpx mean over %d points\n",
 		match2D.error.mean*PixelFactor, match2D.error.samples);
 	obs.pose.observed = match2D.pose;
-	obs.pose.observedCov = match2D.covariance;
+	auto obsCov = match2D.covariance;
 	if (params.filter.pose.useSyntheticCov)
-		obs.pose.observedCov = params.filter.getSyntheticCovariance<float>() * params.filter.trackSigma*params.filter.trackSigma;
+		obsCov = params.filter.getSyntheticCovariance<float>() * params.filter.trackSigma*params.filter.trackSigma;
+	obs.pose.observedCov = obsCov.cast<CovStorageScalar>();
 
 	// Update state
 
@@ -220,7 +222,7 @@ TrackingResult trackTarget(TrackerFilter &filter, TrackerTarget &target, Tracker
 		AbsolutePoseMeasurement measurement(
 			obs.pose.observed.translation().cast<double>(),
 			Eigen::Quaterniond(obs.pose.observed.rotation().cast<double>()),
-			obs.pose.observedCov.cast<double>()
+			obsCov.cast<double>()
 		);
 		flexkalman::SigmaPointParameters sigmaParams(params.filter.sigmaAlpha, params.filter.sigmaBeta, params.filter.sigmaKappa);
 		bool success = flexkalman::correctUnscented(filter.state, measurement, true, sigmaParams);
@@ -234,10 +236,10 @@ TrackingResult trackTarget(TrackerFilter &filter, TrackerTarget &target, Tracker
 	filter.lastObsFrame = frame;
 
 	obs.pose.filtered = filter.state.getIsometry().cast<float>();
-	obs.pose.filteredCov = filter.state.errorCovariance().topLeftCorner<6,6>().cast<float>();
+	obs.pose.filteredCov = filter.state.errorCovariance().topLeftCorner<6,6>().cast<CovStorageScalar>();
 	obs.time = time;
 #if !defined(NDEBUG)
-	if (conditionCovariance(obs.pose.filteredCov, 0))
+	if (conditionCovariance(obs.pose.filteredCov, (CovStorageScalar)0))
 		LOG(LTrackingFilter, LDarn, "Filter covariance after correction was not positive semi-definite!");
 #endif
 

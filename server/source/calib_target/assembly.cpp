@@ -871,14 +871,11 @@ void expandFrameObservations(const std::vector<CameraCalib> &calibs, const Block
 		newFrame.samples.reserve(targetMatch2D.error.samples);
 		for (int c = 0; c < targetMatch2D.points2D.size(); c++)
 		{
+			auto &record = frame.cameras[c];
 			for (auto &match : targetMatch2D.points2D[c])
 			{
-				ObsTargetSample sample;
-				sample.marker = -match.first-2;
-				sample.camera = (uint16_t)c;
-				sample.point = frame.cameras[c].rawPoints2D[match.second];
-				sample.value = frame.cameras[c].properties[match.second].value;
-				newFrame.samples.push_back(sample);
+				newFrame.samples.emplace_back(-match.first-2, (uint16_t)c,
+					record.rawPoints2D[match.second], record.properties[match.second].value);
 			}
 		}
 		newFrame.tracked = true;
@@ -1021,8 +1018,12 @@ OptErrorRes reevaluateFrameObservations(const std::vector<CameraCalib> &calibs, 
 		frame.samples.clear();
 		for (int c = 0; c < targetMatch2D.points2D.size(); c++)
 		{
+			auto &record = frameRecord->cameras[c];
 			for (auto &match : targetMatch2D.points2D[c])
-				frame.samples.push_back({ -match.first-2, (uint16_t)c, frameRecord->cameras[c].rawPoints2D.at(match.second) });
+			{
+				frame.samples.emplace_back(-match.first-2, (uint16_t)c,
+					record.rawPoints2D[match.second], record.properties[match.second].value);
+			}
 		}
 		frame.pose = targetMatch2D.pose;
 		frame.error = targetMatch2D.error.mean;
@@ -1165,7 +1166,7 @@ void updateMarkerViewAngles(std::vector<TargetMarker> &markers, const std::vecto
 		{
 			Eigen::Vector2f point = undistortPoint(calibs[sample.camera], sample.point);
 			Ray3f ray = castRay<float>(point, calibs[sample.camera]);
-			Eigen::Vector3f dir = frame.pose.inverse().rotation() * (-ray.dir);
+			Eigen::Vector3f dir = frame.pose.quat.conjugate() * (-ray.dir);
 			int m = target.markerMap.at(sample.marker);
 			markerRays[m].push_back(dir);
 		}

@@ -42,7 +42,7 @@ struct vmc_device
 {
     VMCRole role;
     std::string serial;
-    Eigen::Isometry3f pose;
+    Pose3f pose;
     float fov;
 };
 

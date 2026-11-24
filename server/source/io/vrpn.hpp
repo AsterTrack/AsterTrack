@@ -49,7 +49,7 @@ class VRPN_API vrpn_Tracker_AsterTrack : public vrpn_Tracker, vrpn_IMU_Remote
 		vrpn_Tracker_AsterTrack(int ID, const char *path, vrpn_Connection *connection, int index = 0);
 		~vrpn_Tracker_AsterTrack();
 
-		void updatePose(int sensor, TimePoint_t time, Eigen::Isometry3f pose);
+		void updatePose(int sensor, TimePoint_t time, const Pose3f &pose);
 
 		bool isConnected();
 
@@ -72,7 +72,7 @@ struct vrpn_Tracker_Wrapper
 	bool receivedPackets = false;
 	TimePoint_t lastPacket, lastTimestamp;
 	bool logPackets = true;
-	Eigen::Isometry3f pose;
+	Pose3f pose;
 
 	vrpn_Tracker_Wrapper(std::string Path);
 

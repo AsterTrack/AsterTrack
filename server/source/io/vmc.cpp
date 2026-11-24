@@ -191,14 +191,11 @@ void vmc_send_device_packets(opaque_ptr<vmc_output> &vmc, const std::vector<vmc_
 	osc::OutboundPacketStream s(buffer, IP_MTU_SIZE);
 
 	// Rotate to Unity coordinate system used by VMC (also left-handed)
-	Eigen::Isometry3f transform;
-	transform.matrix()
-	 << 1, 0, 0, 0,
-		0, 0, 1, 0,
-		0,-1, 0, 0,
-		0, 0, 0, 1;
-	Eigen::Isometry3f transformT;
-	transformT.matrix() = transform.matrix().transpose();
+	Matrix3<int8_t> axisSwizzle;
+	axisSwizzle.matrix()
+	 << 1, 0, 0,
+		0, 0, 1,
+		0,-1, 0;
 
 	/* typename TimePoint_t::duration tolerance = std::chrono::nanoseconds(200);
 	int limit = 5;
@@ -218,11 +215,9 @@ void vmc_send_device_packets(opaque_ptr<vmc_output> &vmc, const std::vector<vmc_
 		s << osc::BeginMessage(deviceRoleMap[(int)tracker.role].c_str());
 		s << tracker.serial.c_str();
 
-		Eigen::Isometry3f pose = transform * tracker.pose * transformT;
-		Eigen::Vector3f p = pose.translation();
-		Eigen::Quaternionf q(pose.rotation());
-		s << p.x() << p.y() << p.z();
-		s << q.x() << q.y() << q.z() << q.w();
+		Pose3f pose = tracker.pose.swizzle(axisSwizzle);
+		s << pose.pos.x() << pose.pos.y() << pose.pos.z();
+		s << pose.quat.x() << pose.quat.y() << pose.quat.z() << pose.quat.w();
 		if (tracker.role == VMCRole::Camera)
 			s << tracker.fov;
 		s << osc::EndMessage;

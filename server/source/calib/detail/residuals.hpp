@@ -284,9 +284,8 @@ struct TargetObservationErrorTerm
 	template <bool RemoveOutliers>
 	int calculate(Scalar *residuals) const
 	{
-		Vector3<Scalar> pos = frameData.pose.translation().template cast<Scalar>();
-		Eigen::Quaternion<Scalar> quat = Eigen::Quaternionf(frameData.pose.rotation()).template cast<Scalar>();
-		return calculate<Scalar, true, RemoveOutliers>(params.refCameras, target.structureFixedEval.data(), pos, quat, residuals);
+		return calculate<Scalar, true, RemoveOutliers>(params.refCameras, target.structureFixedEval.data(),
+			frameData.pose.pos.template cast<Scalar>(), frameData.pose.quat.template cast<Scalar>(), residuals);
 	}
 
 	template <typename T, bool Eval = false, bool RemoveOutliers = true, bool Allow = AllowOpt, std::enable_if_t<Allow, bool> = true>

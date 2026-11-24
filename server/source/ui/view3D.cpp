@@ -871,16 +871,16 @@ static void visualiseState3D(const ServerState &state, VisualisationState &visSt
 			}
 			if (visState.tracking.showTargetFiltered)
 				covariances.emplace_back(composeCovarianceTransform(
-					trackRecord.pose.filtered.translation(), trackRecord.pose.filteredCov.topLeftCorner<3,3>(),
+					trackRecord.pose.filtered.translation(), trackRecord.pose.filteredCov.topLeftCorner<3,3>().cast<float>(),
 					visState.tracking.scaleCovariance), colVirtual);
 			if (visState.tracking.showTargetObserved)
 				covariances.emplace_back(composeCovarianceTransform(
-					trackRecord.pose.observed.translation(), trackRecord.pose.observedCov.topLeftCorner<3,3>(),
+					trackRecord.pose.observed.translation(), trackRecord.pose.observedCov.topLeftCorner<3,3>().cast<float>(),
 					visState.tracking.scaleCovariance), colObserved);
 			if (visState.tracking.showCovarianceRot)
 			{ // Visualise rotational covariance rings around pose cross
 				// TODO: Show different rotational covariances somehow (predicted, observed, filtered)
-				visualiseRotationalCovariance(trackRecord.pose.filtered, trackRecord.pose.filteredCov.bottomRightCorner<3,3>(),
+				visualiseRotationalCovariance(trackRecord.pose.filtered, trackRecord.pose.filteredCov.bottomRightCorner<3,3>().cast<float>(),
 					visState.tracking.scaleCovariance, 0.2f);
 			}
 			
@@ -936,11 +936,11 @@ static void visualiseState3D(const ServerState &state, VisualisationState &visSt
 		if (visState.tracking.showSearchBounds && trackRecord.ext)
 		{ // Show search bounds
 			// Add positional uncertainty in target-space (rotated by prediction) to target-local bounds
-			Eigen::Vector3f uncertainty = sampleCovarianceUncertainty<float,3>(trackRecord.ext->predictedCov.topLeftCorner<3,3>(),
+			Eigen::Vector3f uncertainty = sampleCovarianceUncertainty<float,3>(trackRecord.ext->predictedCov.topLeftCorner<3,3>().cast<float>(),
 				track.uncertaintySigma, track.minStdDev3D*track.minStdDev3D, trackRecord.ext->predicted.rotation());
 			uncertainty += Eigen::Vector3f::Constant(pipeline.params.track.addUncertainty3D);
 			auto bounds = target.bounds.extendedBy(uncertainty);
-			auto corners = transformBounds(trackRecord.ext->predicted, bounds);
+			auto corners = transformBounds(trackRecord.ext->predicted.iso(), bounds);
 
 			Color8 col = Color{ 1.0, 0.1, 0.1, 1.0 };
 			std::vector<std::pair<VisPoint,VisPoint>> edges = {
@@ -972,15 +972,15 @@ static void visualiseState3D(const ServerState &state, VisualisationState &visSt
 		{
 			if (visState.tracking.showTargetFiltered)
 				covariances.emplace_back(composeCovarianceTransform(
-					trk.pose.filtered.translation(), trk.pose.filteredCov.topLeftCorner<3,3>(),
+					trk.pose.filtered.translation(), trk.pose.filteredCov.topLeftCorner<3,3>().cast<float>(),
 					visState.tracking.scaleCovariance), colFiltered);
 			if (visState.tracking.showTargetPredicted && trk.ext)
 				covariances.emplace_back(composeCovarianceTransform(
-					trk.ext->predicted.translation(), trk.ext->predictedCov.topLeftCorner<3,3>(),
+					trk.ext->predicted.translation(), trk.ext->predictedCov.topLeftCorner<3,3>().cast<float>(),
 					visState.tracking.scaleCovariance), colPredicted);
 			if (visState.tracking.showTargetObserved)
 				covariances.emplace_back(composeCovarianceTransform(
-					trk.pose.observed.translation(), trk.pose.observedCov.topLeftCorner<3,3>(),
+					trk.pose.observed.translation(), trk.pose.observedCov.topLeftCorner<3,3>().cast<float>(),
 					visState.tracking.scaleCovariance), colObserved);
 		};
 
@@ -1062,7 +1062,7 @@ static void visualiseState3D(const ServerState &state, VisualisationState &visSt
 		if (!hidePose && visState.tracking.showCovarianceRot)
 		{ // Visualise rotational covariance rings around pose cross
 			// TODO: Show different rotational covariances somehow (predicted, observed, filtered)
-			visualiseRotationalCovariance(trackRecord.pose.filtered, trackRecord.pose.filteredCov.bottomRightCorner<3,3>(),
+			visualiseRotationalCovariance(trackRecord.pose.filtered, trackRecord.pose.filteredCov.bottomRightCorner<3,3>().cast<float>(),
 				visState.tracking.scaleCovariance, 0.2f);
 		}
 

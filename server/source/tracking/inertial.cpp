@@ -184,12 +184,9 @@ bool integrateIMU(TrackerFilter &filter, TrackerInertial &inertial, TrackerObser
 		filter.lastIMUTime = time;
 	}
 
-	obs.ext.inertialIntegrated.translation() = filterState.position().cast<float>();
-	obs.ext.inertialIntegrated.linear() = inertial.fusion.integrated.toRotationMatrix().cast<float>();
-	obs.ext.inertialFused.translation() = filterState.position().cast<float>();
-	obs.ext.inertialFused.linear() = inertial.fusion.quat.toRotationMatrix().cast<float>();
-	obs.ext.inertialFiltered.translation() = filterState.position().cast<float>();
-	obs.ext.inertialFiltered.linear() = filterState.getCombinedQuaternion().toRotationMatrix().cast<float>();
+	obs.ext.inertialIntegrated = Pose3f(filterState.position().cast<float>(), inertial.fusion.integrated.cast<float>());
+	obs.ext.inertialFused = Pose3f(filterState.position().cast<float>(), inertial.fusion.quat.cast<float>());
+	obs.ext.inertialFiltered = Pose3f(filterState.position().cast<float>(), filterState.getCombinedQuaternion().cast<float>());
 	if (!isOptical)
 		obs.pose.filtered = obs.ext.inertialFiltered;
 

@@ -103,13 +103,49 @@ std::optional<ErrorMessage> readJSON(const std::string &path, json &data)
 	return std::nullopt;
 }
 
-CameraID parseCameraID(json &jsID)
+CameraID parseCameraID(const json &jsID)
 {
 	// Previously written and interpreted as a int32_t, now as uint32_t. Convert negative sign to larger uint32_t.
 	int64_t parseID = jsID.get<int64_t>();
 	CameraID ID = std::abs(parseID);
 	if (parseID < 0) ID |= 0x80000000;
 	return ID;
+}
+
+json encodePose(const Pose3f &pose)
+{ // Position + full quaternion as xyzw
+	auto jsPose = json::array();
+	for (int i = 0; i < 3; i++)
+		jsPose.push_back(pose.pos(i));
+	for (int i = 0; i < 4; i++)
+		jsPose.push_back(pose.quat.coeffs()(i));
+	return jsPose;
+}
+
+bool parsePose(Pose3f &pose, const json &jsPose)
+{
+	if (!jsPose.is_array())
+		return false;
+	if (jsPose.size() == 4*4)
+	{ // Full Isometry Matrix (legacy)
+		int i = 0;
+		Eigen::Isometry3f iso;
+		auto poseArr = iso.matrix().array();
+		for (auto &val : jsPose)
+			poseArr(i++) = val.is_number_float()? val.get<float>() : NAN;
+		pose = iso;
+	}
+	else if (jsPose.size() == 3+4)
+	{ // Position plus full quaternion as xyzw
+		for (auto &val : jsPose)
+			if (!val.is_number_float())
+				return false;
+		pose.pos = Eigen::Vector3f(jsPose[0].get<float>(), jsPose[1].get<float>(), jsPose[2].get<float>());
+		pose.quat = Eigen::Quaternionf::FromCoeffsScalarLast(jsPose[3].get<float>(), jsPose[4].get<float>(), jsPose[5].get<float>(), jsPose[6].get<float>());
+		pose.quat.normalize(); // Just in case
+	}
+	else return false; // Invalid
+	return true;
 }
 
 int findHighestFileEnumeration(const char* path, const char* nameFormat, const char *extension)
@@ -1559,7 +1595,7 @@ std::optional<ErrorMessage> parseTrackingResults(std::string &path, TrackingReco
 			frame.trackers.reserve(jsTrackers.size());
 			for (auto &jsTarget : jsTrackers)
 			{
-				if (!jsTarget.is_object() || !jsTarget.contains("pose") || !jsTarget["pose"].is_array() || jsTarget["pose"].size() != 4*4) continue;
+				if (!jsTarget.is_object() || !jsTarget.contains("pose") || !jsTarget["pose"].is_array()) continue;
 				frame.trackers.push_back({});
 				auto &tracker = frame.trackers.back();
 				tracker.id = jsTarget["id"].get<int>();
@@ -1573,10 +1609,9 @@ std::optional<ErrorMessage> parseTrackingResults(std::string &path, TrackingReco
 					tracker.procTimeMS = jsTarget["time"].get<float>();
 				if (jsTarget.contains("mistrust"))
 					tracker.mistrust = jsTarget["mistrust"].get<float>();
-				int i = 0;
-				auto poseArr = tracker.pose.observed.matrix().array();
-				for (auto &val : jsTarget["pose"])
-					poseArr(i++) = val.is_number_float()? val.get<float>() : NAN;
+				if (!parsePose(tracker.pose.observed, jsTarget["pose"]))
+					tracker.pose.observed.setConstant(NAN);
+
 				tracker.error.samples = jsTarget["num"].get<int>();
 				tracker.error.mean = jsTarget["avg"].get<float>();
 				tracker.error.stdDev = jsTarget.contains("dev")? jsTarget["dev"].get<float>() : 0.0f;
@@ -1633,10 +1668,7 @@ std::optional<ErrorMessage> saveTrackingResults(std::string &path, const Trackin
 			jsTarget["res"]	= (int)target.result;
 			jsTarget["time"] = target.procTimeMS;
 			jsTarget["mistrust"] = target.mistrust;
-			jsTarget["pose"] = json::array();
-			auto poseArr = target.pose.observed.matrix().array();
-			for (int i = 0; i < 16; i++)
-				jsTarget["pose"].push_back(poseArr(i));
+			jsTarget["pose"] = encodePose(target.pose.observed);
 			jsTarget["num"] = target.error.samples;
 			jsTarget["avg"] = target.error.mean;
 			jsTarget["dev"] = target.error.stdDev;
@@ -1863,16 +1895,12 @@ static bool parseOptTarget(json &in, ObsTarget &target)
 
 		if (!jsFrame.contains("pose")) continue;
 		if (!jsFrame["pose"].is_array()) continue;
-		auto &jsPose = jsFrame["pose"];
-		if (jsPose.size() != 4*4) continue;
 
 		ObsTargetFrame frame = {};
 		frame.frame = frameNum;
 
-		int i = 0;
-		auto poseArr = frame.pose.matrix().array();
-		for (auto &val : jsPose)
-			poseArr(i++) = val.get<float>();
+		if (!parsePose(frame.pose, jsFrame["pose"]))
+			continue;
 
 		// NOTE: No need to store samples, use updateTargetObservations instead
 
@@ -1907,11 +1935,7 @@ static void storeOptTarget(json &out, const ObsTarget &target)
 	{
 		json jsFrame;
 		jsFrame["frame"] = frame.frame;
-
-		jsFrame["pose"] = json::array();
-		auto poseArr = frame.pose.matrix().array();
-		for (int i = 0; i < 16; i++)
-			jsFrame["pose"].push_back(poseArr(i));
+		jsFrame["pose"] = encodePose(frame.pose);
 
 		// NOTE: No need to store samples, use updateTargetObservations instead
 

@@ -1276,11 +1276,11 @@ static void visualiseCamera(const ServerState &state, VisualisationState &visSta
 				{ // Show search bounds
 					Color8 searchCol = Color{ 1, 1, 0, 1 };
 					// Add positional uncertainty in target-space (rotated by prediction) to target-local bounds
-					Eigen::Vector3f uncertainty = sampleCovarianceUncertainty<float,3>(trackRecord.ext->predictedCov.topLeftCorner<3,3>(),
+					Eigen::Vector3f uncertainty = sampleCovarianceUncertainty<float,3>(trackRecord.ext->predictedCov.topLeftCorner<3,3>().cast<float>(),
 						track.uncertaintySigma, track.minStdDev3D*track.minStdDev3D, trackRecord.ext->predicted.rotation());
 					uncertainty += Eigen::Vector3f::Constant(pipeline.params.track.addUncertainty3D);
 					auto bounds = tracker.calib.bounds.extendedBy(uncertainty);
-					Eigen::Projective3f mvp = calib.camera.cast<float>() * trackRecord.ext->predicted;
+					Eigen::Projective3f mvp = calib.camera.cast<float>() * trackRecord.ext->predicted.iso();
 					visualiseBounds2D(projectBounds(mvp, bounds), searchCol);
 				}
 

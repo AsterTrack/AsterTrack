@@ -39,10 +39,18 @@ index effc52f..0d72ffd 100644
      float len = gp.Style.MajorTickLen.y;
      ImVec4 color = IsColorAuto(col) ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : col;
 diff --git a/implot.h b/implot.h
-index ae1f600..1a2b7ae 100644
+index ae1f600..18b54d8 100644
 --- a/implot.h
 +++ b/implot.h
-@@ -911,6 +911,7 @@ IMPLOT_TMP double PlotHistogram2D(const char* label_id, const T* xs, const T* ys
+@@ -123,6 +123,7 @@ enum ImAxis_ {
+     ImAxis_Y1,     // enabled by default
+     ImAxis_Y2,     // disabled by default
+     ImAxis_Y3,     // disabled by default
++    ImAxis_Y4,     // disabled by default
+     // bookeeping
+     ImAxis_COUNT
+ };
+@@ -911,6 +912,7 @@ IMPLOT_TMP double PlotHistogram2D(const char* label_id, const T* xs, const T* ys
  
  // Plots digital data. Digital plots do not respond to y drag or zoom, and are always referenced to the bottom of the plot.
  IMPLOT_TMP void PlotDigital(const char* label_id, const T* xs, const T* ys, int count, ImPlotDigitalFlags flags=0, int offset=0, int stride=sizeof(T));

@@ -540,6 +540,9 @@ bool InterfaceState::Init()
 		io.ConfigWindowsMoveFromTitleBarOnly = true;
 	}
 
+	// Match input of implot to 3D view
+	ImPlot::MapInputReverse();
+
 	StyleSizingAsterDark();
 	StyleColorsAsterDark();
 

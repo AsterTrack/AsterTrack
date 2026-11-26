@@ -1,3 +1,7 @@
 Part of: https://github.com/CedricGuillemet/ImGuizmo
 commit: b10e91756d32395f5c1fefd417899b657ed7cb88
-Modified by Seneral (minor fixes and callbacks that required a lot of code moving, so diff looks crazy)
+same as more recent commit: 5b473bc30438dc128520b90b688745bca85c4a91
+Modified by Seneral:
+- Minor fixes and callbacks that required a lot of code moving, so diff looks crazy
+- Changed scrolling and panning behaviour (right click pan X&Y, scroll wheel scales only horizontally)
+- Adopt ImGui Style colors

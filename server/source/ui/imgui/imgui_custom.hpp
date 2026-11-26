@@ -140,28 +140,43 @@ static inline void EndSection()
 	ImGui::PopID();
 }
 
-static inline bool BeginCollapsingRegion(const char* label, ImGuiTreeNodeFlags flags = 0)
+static inline bool TreeNodeIDWrapper(const char* label, ImGuiTreeNodeFlags flags)
 { // Like CollapsingHeader but with ID and hiding contents if disabled
 	ImGuiWindow* window = ImGui::GetCurrentWindow();
 	if (window->SkipItems)
 		return false;
 	ImGuiID id = window->GetID(label);
-	if (!ImGui::TreeNodeBehavior(id, flags | ImGuiTreeNodeFlags_CollapsingHeader, label))
+	if (!ImGui::TreeNodeBehavior(id, flags, label))
 		return false;
 	if ((ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled) != 0)
 		return false;
 	ImGui::PushID(id);
 	return true;
 }
+
+static inline bool BeginCollapsingRegion(const char* label, ImGuiTreeNodeFlags flags = 0)
+{ // Like CollapsingHeader but with ID and hiding contents if disabled
+	return TreeNodeIDWrapper(label, flags | ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_NoTreePushOnOpen);
+}
 static inline void EndCollapsingRegion()
 {
 	ImGui::PopID();
 }
 
-static inline bool BeginCollapsingSubsection(const char* label)
-{ // Between TreeNode and CollapsingRegion/Header
+static inline bool BeginCollapsingSection(const char* label, ImGuiTreeNodeFlags flags = 0)
+{ // Like CollapsingRegion but withoud frame
 	ImGui::AlignTextToFramePadding();
-	return ImGui::TreeNodeEx(label, ImGuiTreeNodeFlags_SpanFullWidth | ImGuiTreeNodeFlags_AllowOverlap);
+	return TreeNodeIDWrapper(label, flags | ImGuiTreeNodeFlags_SpanFullWidth | ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_NoTreePushOnOpen);
+}
+static inline void EndCollapsingSection()
+{
+	ImGui::PopID();
+}
+
+static inline bool BeginCollapsingSubsection(const char* label, ImGuiTreeNodeFlags flags = 0)
+{ // Like CollapsingSection but with indentation (relying on TreeNode for both ID and indent)
+	ImGui::AlignTextToFramePadding();
+	return ImGui::TreeNodeEx(label, flags | ImGuiTreeNodeFlags_SpanFullWidth | ImGuiTreeNodeFlags_AllowOverlap);
 }
 static inline void EndCollapsingSubsection()
 {

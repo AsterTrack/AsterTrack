@@ -61,6 +61,8 @@ struct VisFrameLock; // ui/system/vis.hpp
 struct VisTargetLock; // ui/system/vis.hpp
 struct Color; // gl/visualisation.hpp
 struct GLFWwindow; // GLFW/glfw3.h
+struct TrackerInertialCalibration; // tracking/inertial.hpp
+using TrackerInertialCalibRef = std::shared_ptr<Synchronised<TrackerInertialCalibration>>;
 // Defined later
 struct CameraView;
 struct InterfaceState;
@@ -485,6 +487,7 @@ struct InterfaceState
 		StatFloatingf imuSampleInterval;
 		std::size_t imuSampleLastStat;
 		TimePoint_t imuSampleLastTime;
+		TrackerInertialCalibRef inertialCalib;		
 	};
 	std::map<int, LazyTrackerState> trackerStates;
 	struct LazyMarkerState
@@ -584,6 +587,7 @@ struct InterfaceState
 		void ManualUpCalibrationControl(ServerState &state, TrackerConfig &tracker, bool showPin = true);
 		void ApplyOrientationControl(ServerState &state, TrackerConfig &tracker, bool showPin = true);
 		void ForwardAlignmentControl(ServerState &state, TrackerConfig &tracker, bool showPin = true);
+		void TrackerInertialCalibrationControl(PipelineState &pipeline, TrackerInertialCalibRef &calibRef);
 	void UpdateIntegrations(InterfaceWindow &window);
 
 	void UpdateDevices(InterfaceWindow &window);

@@ -131,6 +131,21 @@ void InterfaceState::UpdatePipeline(InterfaceWindow &window)
 
 	ImGui::PushID("Trk");
 
+	auto getTrackerState = [this, &state](int id) -> LazyTrackerState&
+	{
+		auto existing = trackerStates.insert({ id, {} });
+		auto &t = existing.first->second;
+		if (existing.second)
+		{ // Setup tracked target for the first time
+			auto trackConfig = std::find_if(state.trackerConfigs.begin(), state.trackerConfigs.end(),
+				[&](auto &t){ return t.id == id; });
+			assert(trackConfig != state.trackerConfigs.end());
+			t.label = trackConfig->label;
+			t.imuSampleInterval = StatFloatingf(1000);
+		}
+		return t;
+	};
+
 	// Gather tracked targets from latest frame and update UI-local record of tracked targets
 	OptFrameNum frameNum = pipeline.frameNum;
 	VisFrameLock visFrame = visState.lockVisFrame(pipeline, false, false);
@@ -141,50 +156,11 @@ void InterfaceState::UpdatePipeline(InterfaceWindow &window)
 		for (auto &trackRecord : frameRecord.trackers)
 		{
 			if (trackRecord.result.isProbe()) continue;
-			auto existing = trackerStates.insert({ trackRecord.id, {} });
-			auto &t = existing.first->second;
-			if (existing.second)
-			{ // Setup tracked target for the first time
-				auto trackConfig = std::find_if(state.trackerConfigs.begin(), state.trackerConfigs.end(),
-					[&](auto &t){ return t.id == trackRecord.id; });
-				assert(trackConfig != state.trackerConfigs.end());
-				t.label = trackConfig->label;
-				t.imuSampleInterval = StatFloatingf(1000);
-			}
+			LazyTrackerState &t = getTrackerState(trackRecord.id);
 			if (trackRecord.result.isTracked())
 				t.lastTrackedFrame = frameNum;
 			t.trackState = trackRecord.result;
 			t.imuState = trackRecord.imuState;
-		}
-		// Keep stats of IMU samples
-		for (auto &tracker : state.trackerConfigs)
-		{
-			if (!tracker.imu) continue;
-			auto trkState = trackerStates.find(tracker.id);
-			if (trkState == trackerStates.end()) continue;
-			auto &t = trkState->second;
-
-			auto updateStats = [&](const auto &samples)
-			{
-				if (samples.empty() || t.imuSampleLastStat == samples.endIndex()-1) return;
-				t.imuSampleLastStat = std::max(samples.beginIndex()+1, std::max(std::max(samples.endIndex(), 50UL) - 50, std::min(samples.endIndex(), t.imuSampleLastStat)));
-				auto last = samples.pos(t.imuSampleLastStat-1);
-				for (auto sample = samples.pos(t.imuSampleLastStat); sample != samples.end(); sample++)
-				{
-					float dtSample = dtS(last->timestamp, sample->timestamp);
-					if (dtSample > 0.1f || dtSample < 0.0f)
-						t.imuSampleInterval.reset();
-					else
-						t.imuSampleInterval.update(dtSample);
-					last = sample;
-				}
-				t.imuSampleLastStat = samples.endIndex()-1;
-				t.imuSampleLastTime = samples.back().timestamp;
-			};
-			if (tracker.imu->isFused)
-				updateStats(tracker.imu->samplesFused.getView<true>());
-			else
-				updateStats(tracker.imu->samplesRaw.getView<true>());
 		}
 		for (auto &marker : frameRecord.markers3D)
 		{
@@ -206,6 +182,36 @@ void InterfaceState::UpdatePipeline(InterfaceWindow &window)
 			marker = markerStates.erase(marker);
 		}
 	}
+	// Keep stats of IMU samples (even while not streaming)
+	for (auto &tracker : state.trackerConfigs)
+	{
+		if (!tracker.imu) continue;
+		LazyTrackerState &t = getTrackerState(tracker.id);
+		auto updateStats = [&](const auto &samples)
+		{
+			if (samples.empty() || t.imuSampleLastStat == samples.endIndex()-1) return;
+			t.imuSampleLastStat = std::max(samples.beginIndex()+1, std::max(std::max(samples.endIndex(), 50UL) - 50, std::min(samples.endIndex(), t.imuSampleLastStat)));
+			auto last = samples.pos(t.imuSampleLastStat-1);
+			for (auto sample = samples.pos(t.imuSampleLastStat); sample != samples.end(); sample++)
+			{
+				float dtSample = dtS(last->timestamp, sample->timestamp);
+				if (dtSample > 0.1f || dtSample < 0.0f)
+					t.imuSampleInterval.reset();
+				else
+					t.imuSampleInterval.update(dtSample);
+				last = sample;
+			}
+			t.imuSampleLastStat = samples.endIndex()-1;
+			t.imuSampleLastTime = samples.back().timestamp;
+		};
+		if (tracker.imu->isFused)
+			updateStats(tracker.imu->samplesFused.getView<true>());
+		else
+			updateStats(tracker.imu->samplesRaw.getView<true>());
+	}
+	// Update references to ongoing inertial calibrations
+	for (auto &calibMap : *pipeline.imuCalib.trackerInertialCalibs.contextualRLock())
+		getTrackerState(calibMap.first).inertialCalib = calibMap.second;
 
 	bool foundFocused = false;
 	auto SelectableTracker = [&](int id, std::string label)
@@ -270,9 +276,9 @@ void InterfaceState::UpdatePipeline(InterfaceWindow &window)
 		{ // Append before
 			SameLineTrailing((showIMU? iconSize().x : 0) + (showIMU? 2 : 1) * ImGui::GetStyle().ItemSpacing.x + ImGui::GetFrameHeight()*2);
 			bool set = view3D.virtualCameraTrackerID == tracker.id;
-			if (set && IconButton(ICON_LA_EYE_SLASH "##VirtCam"))
+			if (set && IconButton(ICON_LA_EYE_SLASH "###VirtCam"))
 				view3D.resetVirtualCamera();
-			if (!set && IconButton(ICON_LA_EYE "##VirtCam"))
+			if (!set && IconButton(ICON_LA_EYE "###VirtCam"))
 				view3D.setVirtualCamera(tracker);
 		}
 
@@ -310,6 +316,41 @@ void InterfaceState::UpdatePipeline(InterfaceWindow &window)
 
 	if (!foundFocused)
 		visState.tracker.focusedID = 0;
+
+	[&]()
+	{
+		if (visState.tracker.focusedID == 0)
+			return;
+		auto trackConfig = std::find_if(state.trackerConfigs.begin(), state.trackerConfigs.end(),
+			[&](auto &t){ return t.id == visState.tracker.focusedID; });
+		if (trackConfig == state.trackerConfigs.end())
+			return;
+
+		ImGui::Separator();
+
+		if (ImGui::Button("Show Tracker Config", SizeWidthFull()))
+		{
+			visState.tracker.selectedID = visState.tracker.focusedID;
+			windows[WIN_TRACKERS].open = true;
+			ImGui::SetWindowFocus(windows[WIN_TRACKERS].title.c_str());
+		}
+
+		if (trackConfig->type == TrackerConfig::TRACKER_VIRTUAL && trackConfig->pins.alignUpVector)
+			ManualUpCalibrationControl(state, *trackConfig, false);
+		if (trackConfig->type == TrackerConfig::TRACKER_TARGET && trackConfig->pins.applyOrientation)
+			ApplyOrientationControl(state, *trackConfig, false);
+		if (trackConfig->type == TrackerConfig::TRACKER_TARGET && trackConfig->pins.forwardAlignment)
+			ForwardAlignmentControl(state, *trackConfig, false);
+
+		auto trackState = trackerStates.find(visState.tracker.focusedID);
+		if (trackState == trackerStates.end())
+			return;
+
+		if (trackState->second.inertialCalib)
+			TrackerInertialCalibrationControl(pipeline, trackState->second.inertialCalib);
+
+		ImGui::Separator();
+	}();
 
 	if (ImGui::CollapsingHeader("Unused Trackers"))
 	{
@@ -376,28 +417,6 @@ void InterfaceState::UpdatePipeline(InterfaceWindow &window)
 	}
 
 	ImGui::PopID();
-	ImGui::Dummy(ImVec2(0, 4));
-
-	if (visState.tracker.focusedID != 0)
-	{
-		auto trackConfig = std::find_if(state.trackerConfigs.begin(), state.trackerConfigs.end(),
-					[&](auto &t){ return t.id == visState.tracker.focusedID; });
-		if (trackConfig != state.trackerConfigs.end())
-		{
-			if (ImGui::Button("Show Tracker Config", SizeWidthFull()))
-			{
-				visState.tracker.selectedID = visState.tracker.focusedID;
-				windows[WIN_TRACKERS].open = true;
-				ImGui::SetWindowFocus(windows[WIN_TRACKERS].title.c_str());
-			}
-			if (trackConfig->type == TrackerConfig::TRACKER_VIRTUAL && trackConfig->pins.alignUpVector)
-				ManualUpCalibrationControl(state, *trackConfig, false);
-			if (trackConfig->type == TrackerConfig::TRACKER_TARGET && trackConfig->pins.applyOrientation)
-				ApplyOrientationControl(state, *trackConfig, false);
-			if (trackConfig->type == TrackerConfig::TRACKER_TARGET && trackConfig->pins.forwardAlignment)
-				ForwardAlignmentControl(state, *trackConfig, false);
-		}
-	}
 
 	bool displayInternalDebug = (state.mode == MODE_Replay || state.mode == MODE_Simulation) && (state.sideline.advance.mode.load() == 0 || dbg_isBreaking);
 

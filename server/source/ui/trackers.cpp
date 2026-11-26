@@ -43,8 +43,12 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 	// Dialogue independent from main view but related
 	UpdateQuickTargetCalib();
 
+	static int lastSelected = 0;
+	static bool newlySelected = false;
 	auto discardSelection = []
 	{
+		lastSelected = 0;
+		newlySelected = false;
 		GetUI().visState.tracker.selectedID = 0;
 		if (GetUI().visState.target.inspectingSource == 'T')
 			GetUI().visState.resetVisTarget();
@@ -62,27 +66,29 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 	}
 	ServerState &state = GetState();
 
-	bool isDirty = false;
-	for (auto &tracker : state.trackerConfigs)
-		isDirty |= tracker.configDirty | tracker.targetDirty;
-	if (SaveButton("Save Tracker Configuration", SizeWidthFull(), isDirty))
-	{
-		auto error = storeTrackerConfigurations(trackerConfigFolder, state.trackerConfigs);
-		if (error) SignalErrorToUser(error.value());
-	}
-
 	const ImGuiID loadObjPopupID = ImGui::GetID("ImportTargetObj");
-	if (ImGui::Button("Import Target from OBJ", SizeWidthFull()))
+	if (ImGui::Button("Import OBJ", SizeWidthDiv3()))
 	{
 		OpenObjImportPopup(loadObjPopupID, 0);
 	}
 	HandleObjImportObj(loadObjPopupID);
+	ImGui::SameLine();
 
-	if (ImGui::Button("Add Virtual Tracker", SizeWidthFull()))
+	if (ImGui::Button("Add Virtual", SizeWidthDiv3()))
 	{ // Import as new target
 		int newID = ++state.maxTrackerID;
 		state.trackerConfigs.push_back(TrackerConfig(newID, asprintf_s("Target %d", newID), TrackerConfig::TRACKER_VIRTUAL));
 		visState.tracker.selectedID = newID;
+	}
+	ImGui::SameLine();
+
+	bool isDirty = false;
+	for (auto &tracker : state.trackerConfigs)
+		isDirty |= tracker.configDirty | tracker.targetDirty;
+	if (SaveButton("Save All", SizeWidthDiv3(), isDirty))
+	{
+		auto error = storeTrackerConfigurations(trackerConfigFolder, state.trackerConfigs);
+		if (error) SignalErrorToUser(error.value());
 	}
 
 	if (!ImGui::BeginChild("EditChild", ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding))
@@ -98,13 +104,10 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 	static int delTrackerID = 0;
 	static std::string delTrackerLabel;
 
-	/* static float childSize = 100; // Auto-Scale to fit view and keep bottom control visible
-	childSize = std::max(CalcTableHeight(3), childSize + GetWindowContentRegionHeight() - GetWindowActualContentHeight());
-	childSize = std::min(CalcTableHeight(state.trackerConfigs.size()), childSize); */
-	float childSize = CalcTableHeight(5); // Adaptive sizing adapts TOO well to differences in UI
-	if (ImGui::BeginTable("Tracker", 5,
-		ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoClip | ImGuiTableFlags_PadOuterX | ImGuiTableFlags_ScrollY,
-		ImVec2(0, childSize)))
+	int flags = ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoClip | ImGuiTableFlags_PadOuterX | ImGuiTableFlags_ScrollY;
+	if (visState.tracker.selectedID != 0) flags |= ImGuiTableFlags_BordersOuterH;
+	float childSize = visState.tracker.selectedID == 0? -1 : CalcTableHeight(3);
+	if (ImGui::BeginTable("Tracker", 5, flags, ImVec2(0, childSize)))
 	{
 		ImGui::TableSetupColumn("ID", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
 		ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthStretch, 1);
@@ -130,11 +133,14 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 				else
 					visState.tracker.selectedID = tracker.id;
 			}
-			static int lastSelected = 0;
-			if (select && lastSelected != visState.tracker.selectedID)
+			if (visState.tracker.selectedID == tracker.id)
 			{ // Scroll to item if newly selected, useful if externally selected
-				lastSelected = visState.tracker.selectedID;
-				ImGui::ScrollToItem();
+				if (newlySelected)
+					ImGui::ScrollToItem();
+				newlySelected = false;
+				if (lastSelected != tracker.id)
+					newlySelected = true;
+				lastSelected = tracker.id;
 			}
 			ImGui::SameLine(0, 0);
 
@@ -237,7 +243,10 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 	}
 	auto &tracker = *trackerIt;
 
-	if (BeginCollapsingRegion("General"))
+	if (newlySelected)
+		ImGui::SetKeyboardFocusHere();
+
+	if (BeginCollapsingSection("General"))
 	{
 		bool changed = false;
 
@@ -341,7 +350,7 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 			ServerUpdateTrackerConfig(state, tracker);
 		}
 
-		EndCollapsingRegion();
+		EndCollapsingSection();
 	}
 
 	auto trackerLabel = [&state](int trackerID, const char* none = nullptr)
@@ -424,7 +433,7 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 		return changed;
 	};
 
-	if (tracker.type == TrackerConfig::TRACKER_VIRTUAL && BeginCollapsingRegion("Virtual Target"))
+	if (tracker.type == TrackerConfig::TRACKER_VIRTUAL && BeginCollapsingSection("Virtual Target"))
 	{
 		bool virtConfigChanged = false;
 		auto &config = tracker.virtConfig;
@@ -574,17 +583,21 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 			ServerUpdateTrackerConfig(state, tracker);
 		}
 
-		EndCollapsingRegion();
+		EndCollapsingSection();
 	}
 
-	if (tracker.type == TrackerConfig::TRACKER_TARGET && BeginCollapsingRegion("Target Calibration"))
+	bool showTracking = false;
+	if (tracker.type == TrackerConfig::TRACKER_TARGET)
 	{
+		showTracking = BeginCollapsingSection("Target Calibration");
+		SameLineTrailing(ImGui::GetFrameHeight());
+
 		if (visState.target.inspectingID == tracker.id)
 		{
-			if (ImGui::Button("Stop###Inspect", SizeWidthFull()))
+			if (IconButton(ICON_LA_EYE_SLASH "###Inspect"))
 				visState.resetVisTarget();
 		}
-		else if (ImGui::Button("Inspect", SizeWidthFull()))
+		else if (IconButton(ICON_LA_EYE "###Inspect"))
 		{
 			if (visState.resetVisTarget())
 			{
@@ -594,7 +607,9 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 				visState.updateVisTarget();
 			}
 		}
-
+	}
+	if (showTracking)
+	{
 		static float adjustScale = 1.0f;
 		ImGui::SetNextItemWidth(SizeWidthDiv2().x);
 		ImGui::InputFloat("##Scale", &adjustScale, 0.0f, 0.0f, "%.8f");
@@ -659,10 +674,10 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 
 		ForwardAlignmentControl(state, tracker);
 
-		EndCollapsingRegion();
+		EndCollapsingSection();
 	}
 
-	if (tracker.type == TrackerConfig::TRACKER_TARGET && BeginCollapsingRegion("Detection Config"))
+	if (tracker.type == TrackerConfig::TRACKER_TARGET && BeginCollapsingSection("Detection Config"))
 	{
 		TargetDetectionConfig defaultConfig = {};
 		bool changed = false;
@@ -694,10 +709,24 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 			ServerUpdateTrackerConfig(state, tracker);
 		}
 
-		EndCollapsingRegion();
+		EndCollapsingSection();
 	}
 
-	if (BeginCollapsingRegion("IMU Config"))
+	TrackerInertialCalibRef calibRef = nullptr;
+	{
+		auto imuCalib_lock = GetState().pipeline.imuCalib.trackerInertialCalibs.contextualRLock();
+		auto imuCalibIt = imuCalib_lock->find(visState.tracker.selectedID);
+		if (imuCalibIt != imuCalib_lock->end())
+			calibRef = imuCalibIt->second;
+	}
+
+	bool showInertial = BeginCollapsingSection("IMU Config", calibRef? ImGuiTreeNodeFlags_DefaultOpen : 0);
+	if (calibRef)
+	{
+		SameLineTrailing(ImGui::GetFrameHeight());
+		ImGui::TextUnformatted(ICON_LA_SPINNER);
+	}
+	if (showInertial)
 	{
 		std::string NoIMULabel = "No IMU";
 		auto getIMULabel = [](const IMU &imu)
@@ -743,7 +772,11 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 		}
 		ImGui::EndGroup();
 
-		if (tracker.imuIdent)
+		if (calibRef)
+		{
+			TrackerInertialCalibrationControl(state.pipeline, calibRef);
+		}
+		else if (tracker.imuIdent)
 		{
 			if (tracker.imuCalib.orientation.coeffs().hasNaN())
 			{
@@ -762,15 +795,18 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 				ImGui::TextUnformatted("IMU fully calibrated!");
 				ImGui::SetItemTooltip("IMU orientation and offset to optical tracker have been fully calibrated.");
 			}
-			double noOffset = 0;
-			bool changed = ScalarProperty<double>("Timestamp Offset", "us", &tracker.imuCalib.timestampOffsetUS, &noOffset, -10000, +10000, 1, 1, "%.0f");
-			if (changed) updateIMUCalib(tracker.imuIdent, tracker.imuCalib);
+			SameLineTrailing(ImGui::GetFrameHeight());
+			if (CrossButton("##DelCalib"))
+			{
+				updateIMUCalib(tracker.imuIdent, {});
+			}
+			ImGui::SetItemTooltip("Reset stored IMU calibration.");
 		}
 
-		EndCollapsingRegion();
+		EndCollapsingSection();
 	}
 
-	if (BeginCollapsingRegion("Output Settings"))
+	if (BeginCollapsingSection("Output Settings"))
 	{
 		const static TrackerOutputConfig defaultConfig = {};
 		bool changed = false;
@@ -784,20 +820,16 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 			(int*)&tracker.output.applyFiltering, (int*)&defaultConfig.applyFiltering,
 			"None\0One Euro Filter\0\0");
 
-		if (tracker.output.applyFiltering > TrackerOutputConfig::NO_FILTER && BeginCollapsingSubsection("Filter Settings"))
+		if (tracker.output.applyFiltering == TrackerOutputConfig::ONE_EURO_FILTER)
 		{
-			if (tracker.output.applyFiltering == TrackerOutputConfig::ONE_EURO_FILTER)
-			{
-				auto &params = tracker.output.oneEuroFilter;
-				const auto &standard = defaultConfig.oneEuroFilter;
-				changed |= ScalarProperty("Pos Freq Cutoff Base", "", &params.posCutoffBase, &standard.posCutoffBase, 0.0f, 100.0f);
-				changed |= ScalarProperty("Pos Freq Cutoff Beta", "", &params.posCutoffBeta, &standard.posCutoffBeta, 0.0f, 100.0f);
-				changed |= ScalarProperty("Pos Freq Cutoff Delta", "", &params.posCutoffDelta, &standard.posCutoffDelta, 0.0f, 100.0f);
-				changed |= ScalarProperty("Rot Freq Cutoff Base", "", &params.rotCutoffBase, &standard.rotCutoffBase, 0.0f, 100.0f);
-				changed |= ScalarProperty("Rot Freq Cutoff Beta", "", &params.rotCutoffBeta, &standard.rotCutoffBeta, 0.0f, 100.0f);
-				changed |= ScalarProperty("Rot Freq Cutoff Delta", "", &params.rotCutoffDelta, &standard.rotCutoffDelta, 0.0f, 100.0f);
-			}
-			EndCollapsingSubsection();
+			auto &params = tracker.output.oneEuroFilter;
+			const auto &standard = defaultConfig.oneEuroFilter;
+			changed |= ScalarProperty("Pos Freq Cutoff Base", "", &params.posCutoffBase, &standard.posCutoffBase, 0.0f, 100.0f);
+			changed |= ScalarProperty("Pos Freq Cutoff Beta", "", &params.posCutoffBeta, &standard.posCutoffBeta, 0.0f, 100.0f);
+			changed |= ScalarProperty("Pos Freq Cutoff Delta", "", &params.posCutoffDelta, &standard.posCutoffDelta, 0.0f, 100.0f);
+			changed |= ScalarProperty("Rot Freq Cutoff Base", "", &params.rotCutoffBase, &standard.rotCutoffBase, 0.0f, 100.0f);
+			changed |= ScalarProperty("Rot Freq Cutoff Beta", "", &params.rotCutoffBeta, &standard.rotCutoffBeta, 0.0f, 100.0f);
+			changed |= ScalarProperty("Rot Freq Cutoff Delta", "", &params.rotCutoffDelta, &standard.rotCutoffDelta, 0.0f, 100.0f);
 		}
 
 		if (changed)
@@ -806,10 +838,20 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 			ServerUpdateTrackerConfig(state, tracker);
 		}
 
-		EndCollapsingRegion();
+		EndCollapsingSection();
 	}
 
-	if (BeginCollapsingRegion("Virtual Camera"))
+	bool showVirtCam = BeginCollapsingSection("Virtual Camera");
+	if (tracker.isVirtualCamera)
+	{
+		SameLineTrailing(ImGui::GetFrameHeight());
+		bool set = view3D.virtualCameraTrackerID == tracker.id;
+		if (set && IconButton(ICON_LA_EYE_SLASH "###VirtCam"))
+			view3D.resetVirtualCamera();
+		if (!set && IconButton(ICON_LA_EYE "###VirtCam"))
+			view3D.setVirtualCamera(tracker);
+	}
+	if (showVirtCam)
 	{
 		bool updated = false;
 		updated |= BooleanProperty("Use as Virtual Camera", &tracker.isVirtualCamera);
@@ -831,7 +873,7 @@ void InterfaceState::UpdateTrackers(InterfaceWindow &window)
 
 		ImGui::EndDisabled();
 
-		EndCollapsingRegion();
+		EndCollapsingSection();
 	}
 
 	ImGui::EndChild();
@@ -978,7 +1020,7 @@ void InterfaceState::UpdateQuickTargetCalib()
 		{
 			auto &tgt = *targetOpt;
 			ImVec2 ButtonSize = ImVec2(std::min(100.0f, SizeWidthDiv3().x), ImGui::GetFrameHeight());
-			if (ImGui::Button(tgt->control.stopping()? "Stopping..." : "Stop", ButtonSize))
+			if (ImGui::Button(tgt->control.stopping()? "Stopping...###Calib" : "Stop###Calib", ButtonSize))
 			{
 				tgt->control.stop_source.request_stop();
 				autoOptTarget = false;
@@ -991,7 +1033,7 @@ void InterfaceState::UpdateQuickTargetCalib()
 			bool curCalib = state.pipeline.targetCalib.optPlannedForTargetID != 0;
 			bool autoCalib = !curCalib && autoOptTarget && frames > 1000 && (frames < 1100 || meanError > 0.2f*PixelSize);
 			ImGui::BeginDisabled(curCalib);
-			if (ImGui::Button("Optimise Target Calib", SizeWidthFull()) || autoCalib)
+			if (ImGui::Button("Optimise Target Calib###Calib", SizeWidthFull()) || autoCalib)
 				state.pipeline.targetCalib.optPlannedForTargetID = quickCalibTargetID;
 			ImGui::EndDisabled();
 		}
@@ -1095,7 +1137,7 @@ void InterfaceState::ManualUpCalibrationControl(ServerState &state, TrackerConfi
 	if (showPin)
 	{
 		ImGui::SameLine();
-		if (IconButton(tracker.pins.alignUpVector? ICON_LA_DOT_CIRCLE "##AlignUp" : ICON_LA_CIRCLE "##AlignUp"))
+		if (IconButton(tracker.pins.alignUpVector? ICON_LA_DOT_CIRCLE "###AlignUp" : ICON_LA_CIRCLE "###AlignUp"))
 		{
 			tracker.pins.alignUpVector = !tracker.pins.alignUpVector;
 			tracker.configDirty = true;
@@ -1196,7 +1238,7 @@ void InterfaceState::ApplyOrientationControl(ServerState &state, TrackerConfig &
 	if (showPin)
 	{
 		ImGui::SameLine();
-		if (IconButton(tracker.pins.applyOrientation? ICON_LA_DOT_CIRCLE "##PinOrient" : ICON_LA_CIRCLE "##PinOrient"))
+		if (IconButton(tracker.pins.applyOrientation? ICON_LA_DOT_CIRCLE "###PinOrient" : ICON_LA_CIRCLE "###PinOrient"))
 		{
 			tracker.pins.applyOrientation = !tracker.pins.applyOrientation;
 			tracker.configDirty = true;
@@ -1337,12 +1379,79 @@ void InterfaceState::ForwardAlignmentControl(ServerState &state, TrackerConfig &
 	if (showPin)
 	{
 		ImGui::SameLine();
-		if (IconButton(tracker.pins.forwardAlignment? ICON_LA_DOT_CIRCLE "##PinForward" : ICON_LA_CIRCLE "##PinForward"))
+		if (IconButton(tracker.pins.forwardAlignment? ICON_LA_DOT_CIRCLE "###PinForward" : ICON_LA_CIRCLE "###PinForward"))
 		{
 			tracker.pins.forwardAlignment = !tracker.pins.forwardAlignment;
 			tracker.configDirty = true;
 		}
 		ImGui::SetItemTooltip("Pin action to tracker UI in pipeline when selected.");
+	}
+}
+
+void InterfaceState::TrackerInertialCalibrationControl(PipelineState &pipeline, TrackerInertialCalibRef &calibRef)
+{
+	auto calib_lock = calibRef->contextualLock();
+	ImGui::AlignTextToFramePadding();
+	if (calib_lock->phase == IMU_CALIB_DONE)
+		ImGui::Text("Completed Inertial Calibration:");
+	else
+		ImGui::Text("Ongoing Inertial Calibration:");
+	SameLineTrailing(ImGui::GetFrameHeight());
+	ImGui::BeginDisabled(calib_lock->optimisation != nullptr);
+	if (RetryButton("##DelCalib"))
+	{
+		calib_lock->phase = IMU_CALIB_ALIGNMENT;
+		calib_lock->calib = {};
+		calib_lock->samples.clear();
+		calib_lock->samplingAlignment = false;
+		calib_lock->samplingOptimisation = false;
+	}
+	ImGui::SetItemTooltip("Reset ongoing IMU calibration.\nRestart with alignment, but keep optimisation samples.");
+	ImGui::EndDisabled();
+	if (calib_lock->phase == IMU_CALIB_ALIGNMENT)
+	{
+		ImGui::Checkbox("##Auto", &calib_lock->autoCalib);
+		ImGui::SameLine();
+		ImGui::Text("Collecting Alignment Samples: %d...", (int)calib_lock->samples.size());
+	}
+	else
+	{
+		ImGui::AlignTextToFramePadding();
+		ImGui::Text("Optimisation Data: %d frames over %d spans", (int)calib_lock->obsTarget.frames.size(), (int)calib_lock->obsTarget.frameSpans.size());
+		SameLineTrailing(ImGui::GetFrameHeight());
+		if (CrossButton("##DelSamples"))
+		{
+			calib_lock->samplingOptimisation = false;
+			calib_lock->obsTarget.frames.clear();
+			calib_lock->obsTarget.frameSpans.clear();
+			calib_lock->obsTarget.totalSamples = 0;
+			calib_lock->obsTarget.outlierSamples = 0;
+		}
+		ImGui::SetItemTooltip("Delete currently collected optimisation samples.");
+
+		ImGui::Checkbox("##Auto", &calib_lock->autoCalib);
+		ImGui::SameLine();
+		if (calib_lock->optimisation)
+		{
+			ImVec2 ButtonSize = ImVec2(std::min(100.0f, SizeWidthDiv3().x), ImGui::GetFrameHeight());
+			ImGui::BeginDisabled(calib_lock->optimisation->stop.stop_requested());
+			if (ImGui::Button(calib_lock->optimisation->stop.stop_requested()? "Stopping...###Calib" : "Stop###Calib", ButtonSize))
+			{
+				calib_lock->autoCalib = false;
+				calib_lock->optimisation->stop.request_stop();
+			}
+			ImGui::SameLine();
+			if (calib_lock->optimisation->stop.stop_requested())
+				ImGui::Text("Stopping...");
+			else
+				ImGui::Text("Optimising Step %d...", calib_lock->optimisation->numSteps);
+			ImGui::EndDisabled();
+		}
+		else if (ImGui::Button("Start Optimisation###Calib", SizeWidthRemaining()))
+		{
+			auto unlock = calib_lock.scopedUnlock();
+			handleInertialCalibration(pipeline, calibRef, IMU_CALIB_START_OPT, pipeline.params.inertial);
+		}
 	}
 }
 

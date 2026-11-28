@@ -100,14 +100,15 @@ struct TrackerInertial
 {
 	std::shared_ptr<IMU> imu;
 	IMUCalib calib;
-	bool calibDirty;
+	bool calibValid, calibDone;
 
-	TrackerInertialCalibration calibration = {};
+	TrackerInertialCalibRef calibration = nullptr;
 	TrackerInertialFusion fusion = {};
 
-	TrackerInertial() : imu(), calibration{}, fusion{} {}
-	TrackerInertial(std::shared_ptr<IMU> &imu, IMUCalib calib) : imu(imu), calib(calib), calibration{}, fusion{} {}
-	TrackerInertial(std::shared_ptr<IMU> &&imu, IMUCalib calib) : imu(std::move(imu)), calib(calib), calibration{}, fusion{} {}
+	TrackerInertial() : imu(), fusion{} {}
+	TrackerInertial(std::shared_ptr<IMU> &imu, IMUCalib calib) : imu(imu), calib(calib), fusion{} {}
+	TrackerInertial(std::shared_ptr<IMU> &&imu, IMUCalib calib) : imu(std::move(imu)), calib(calib), fusion{} {}
+	inline ~TrackerInertial();
 
 	operator bool() const { return imu != nullptr; }
 };
@@ -368,17 +369,17 @@ TrackingResult trackIMUMarker(TrackerFilter &filter, TrackerMarker &marker, Trac
 TrackingResult processVirtualTracker(TrackerFilter &filter, TrackerVirtual &virt, TrackerObservation &obs,
 	std::vector<TrackerFilter*> &subtrackers, TimePoint_t time, FrameNum frame, const VirtualTrackingParameters &params);
 
-int integrateIMUUntil(const TrackerInertial &inertial, IMUIntegration &integration, TimePoint_t time, bool noInterpolation);
-IMUIntegration integrateIMUTimeSpan(const TrackerInertial &inertial, TimePoint_t A, TimePoint_t B);
 bool integrateIMU(TrackerFilter &filter, TrackerInertial &inertial, TrackerObservation &obs,
 	TimePoint_t time, const TargetTrackingParameters &params);
-void postCorrectIMU(TrackedBase &tracker, TrackerFilter &filter, TrackerInertial &inertial, TrackerObservation &obs,
-	TimePoint_t time, const TargetTrackingParameters &params);
+IMUCalibrationEvent postCorrectIMU(TrackedTarget &tracker, const TargetMatch2D &match, const FrameRecord &frame, const InertialCalibrationParameters &params);
+IMUCalibrationEvent postCorrectIMU(InertialMarker &tracker, const TriangulatedPoint &match, const FrameRecord &frame, const InertialCalibrationParameters &params);
 void interruptIMU(TrackerInertial &inertial);
 void resetIMU(TrackerInertial &inertial);
 
 
 /* Methods */
+
+inline TrackerInertial::~TrackerInertial() { interruptIMU(*this); }
 
 inline TrackedTarget::TrackedTarget(DormantTarget &&dormant) :
 	TrackedBase(dormant.id, dormant.label), target(std::move(dormant.target)), inertial(std::move(dormant.inertial)) {}
@@ -395,8 +396,6 @@ inline void TrackedTarget::PickUpTracking(Eigen::Isometry3f obsPose,
 {
 	filter = TrackerFilter(obsPose, time, frame, params);
 	obs = TrackerObservation(obsPose, time, params);
-	if (inertial)
-		postCorrectIMU(*this, filter, inertial, obs, time, params);
 }
 
 inline void TrackedTarget::InterruptTracking()

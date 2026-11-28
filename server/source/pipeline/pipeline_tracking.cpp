@@ -79,7 +79,7 @@ static void recordTrackerInertial(TrackerRecord &record, const TrackerInertial &
 	{
 		if (dtMS(inertial.fusion.lastIntegration, inertial.fusion.time) < 20)
 		{
-			if (inertial.calibration.phase < IMU_CALIB_DONE)
+			if (inertial.calibration && !inertial.calibDone)
 				record.imuState = TrackerInertialState::IMU_CALIBRATING;
 			else
 				record.imuState = TrackerInertialState::IMU_TRACKING;
@@ -273,7 +273,10 @@ static TrackerRecord retroactivelyTrackFrame(PipelineState &pipeline, TrackedTar
 	// If not optically tracked, just inertially, do seeded re-detection attempts instead of tracking
 
 	if (tracker.inertial && record.result.isTracked())
-		postCorrectIMU(tracker, tracker.filter, tracker.inertial, tracker.obs, frame->time, pipeline.params.track);
+	{
+		auto event = postCorrectIMU(tracker, *record.match2D, *frame, pipeline.params.inertial);
+		if (event) handleInertialCalibration(pipeline, tracker.inertial.calibration, event, pipeline.params.inertial);
+	}
 
 	recordTargetTracking(record, tracker);
 
@@ -485,7 +488,7 @@ void RetroactivelySimulateFilter(PipelineState &pipeline, FrameNum frameStart, F
 				trackCalibs, points2D, trackRecord, frameRecord.time, frameRecord.num, pipeline.params.track);
 
 			if (targetIt->inertial)
-				postCorrectIMU(*targetIt, targetIt->filter, targetIt->inertial, targetIt->obs, frameRecord.time, pipeline.params.track);
+				postCorrectIMU(*targetIt, *trackRecord.match2D, frameRecord, pipeline.params.inertial);
 
 			trackRecord.pose = targetIt->obs.pose;
 			trackRecord.ext = ptr::make_value<TrackerPoseExtended>(targetIt->obs.ext);
@@ -729,7 +732,10 @@ void UpdateTrackingPipeline(PipelineState &pipeline, std::vector<CameraPipeline*
 			record.procTimeMS = dtMS(start, sclock::now());
 
 			if (tracker.inertial && record.result.isTracked())
-				postCorrectIMU(tracker, tracker.filter, tracker.inertial, tracker.obs, frame->time, pipeline.params.track);
+			{
+				auto event = postCorrectIMU(tracker, *record.match2D, *frame, pipeline.params.inertial);
+				if (event) handleInertialCalibration(pipeline, tracker.inertial.calibration, event, pipeline.params.inertial);
+			}
 
 			recordTargetTracking(record, tracker);
 
@@ -744,13 +750,6 @@ void UpdateTrackingPipeline(PipelineState &pipeline, std::vector<CameraPipeline*
 			auto &record = frame->trackers[t];
 			auto &conflicts = conflictedMatches2D[t];
 			t++;
-
-			// Has to run on main pipeline thread for recursive pipeline mutex to work
-			if (tracker.inertial && tracker.inertial.calibDirty)
-			{
-				tracker.inertial.calibDirty = false;
-				SignalIMUCalibUpdate(tracker.id, tracker.inertial.imu->id, tracker.inertial.calib);
-			}
 
 			// Update mistrust rating of tracker based on matched points
 			auto &mistrust = pipeline.params.track.mistrust;

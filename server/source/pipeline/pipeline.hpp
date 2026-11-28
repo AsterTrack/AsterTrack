@@ -171,6 +171,12 @@ struct PipelineState
 		OptFrameNum lastTrackedFrame;
 	} tracking = {};
 
+	struct
+	{
+		// All currently ongoing tracker<->inertial calibrations
+		Synchronised<std::map<int, TrackerInertialCalibRef>> trackerInertialCalibs;
+	} imuCalib;
+
 	// Point calibration state
 	struct RoomCalib
 	{

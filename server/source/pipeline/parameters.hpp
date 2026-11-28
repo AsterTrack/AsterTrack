@@ -166,6 +166,10 @@ struct PreprocessingParameters
 	float uncertainResegFactor = 0.1f;
 };
 
+struct InertialCalibrationParameters
+{
+};
+
 struct TrackingParameters
 {
 	PreprocessingParameters pre = {};
@@ -176,6 +180,7 @@ struct TrackingParameters
 	MarkerTrackingParameters marker = {};
 	ContinuousOptimisationParameters cont = {};
 	VirtualTrackingParameters virt = {};
+	InertialCalibrationParameters inertial = {};
 };
 
 #endif // TRACKING_PARAMETERS_H

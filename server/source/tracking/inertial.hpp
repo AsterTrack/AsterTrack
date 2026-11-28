@@ -20,25 +20,39 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #define TRACKING_INERTIAL_H
 
 #include "imu/imu.hpp"
+#include "calib/obs_data.hpp"
 
+#include "util/synchronised.hpp"
 #include "util/util.hpp" // TimePoint_t
 
 
 /* Tracker Components */
 
+enum IMUCalibrationEvent
+{
+	IMU_CALIB_NO_ACTION = 0,
+	IMU_CALIB_INITIALISED,
+	IMU_CALIB_ALIGN_IMU
+};
+
 enum IMUCalibrationPhase
 {
 	IMU_CALIB_UNKNOWN = 0,
 	IMU_CALIB_ALIGNMENT = 1,
-	IMU_CALIB_OPTIMISATION = 2,
-	IMU_CALIB_DONE = 4
+	IMU_CALIB_INITIAL = 2,
+	IMU_CALIB_OPTIMISATION = 4,
+	IMU_CALIB_DONE = 8
 };
 
 struct TrackerInertialCalibration
 {
-	IMUCalibrationPhase phase = IMU_CALIB_UNKNOWN;
+	IMUCalibrationPhase phase;
+	int trackerID;
+	std::shared_ptr<IMU> imu;
+	IMUCalib calib;
+	bool newValidCalib;
 
-	bool samplingAlignment = false;
+	bool samplingAlignment;
 	struct IntegratedFrameSpan
 	{
 		Eigen::Quaterniond quatBegin, quatEnd;
@@ -46,7 +60,13 @@ struct TrackerInertialCalibration
 	};
 	std::vector<IntegratedFrameSpan> samples;
 	IntegratedFrameSpan current;
+
+	TrackerInertialCalibration(int trackerID, const std::shared_ptr<IMU> &imu, const IMUCalib &calib)
+		: phase(IMU_CALIB_UNKNOWN), trackerID(trackerID), imu(imu), calib(calib),
+		 newValidCalib(false), samplingAlignment(false) {}
 };
+
+using TrackerInertialCalibRef = std::shared_ptr<Synchronised<TrackerInertialCalibration>>;
 
 struct TrackerInertialFusion
 {
@@ -64,5 +84,9 @@ struct TrackerInertialFusion
 
 int integrateIMUUntil(const IMU &imu, const IMUCalib &calib, IMUIntegration &integration, TimePoint_t time, bool noInterpolation);
 IMUIntegration integrateIMUTimeSpan(const IMU &imu, const IMUCalib &calib, TimePoint_t A, TimePoint_t B);
+
+struct PipelineState;
+struct InertialCalibrationParameters;
+void handleInertialCalibration(PipelineState &pipeline, TrackerInertialCalibRef &calibRef, IMUCalibrationEvent event, const InertialCalibrationParameters &params);
 
 #endif // TRACKING_INERTIAL_H

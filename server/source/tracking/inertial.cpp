@@ -16,6 +16,10 @@ You should have received a copy of the GNU Lesser General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+#include "util/eigendef.hpp"
+#include "util/util.hpp" // printMatrix
+
+#include "pipeline/pipeline.hpp"
 #include "tracking/tracking.hpp"
 #include "tracking/detail/kalman.hpp"
 #include "imu/integration.inl"
@@ -28,11 +32,12 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #include "flexkalman/FlexibleUnscentedCorrect.h"
 #include "flexkalman/FlexibleKalmanCorrect.h"
 
+
 #include "unsupported/Eigen/NonLinearOptimization"
 
-static bool interruptAlignFrameSpan(TrackerInertial &inertial);
-static bool recordAlignFrameSpans(TrackerInertial &inertial, const TrackerFilter &filter);
-static bool findIMUAlignment(TrackerInertial &inertial);
+static bool interruptAlignFrameSpan(TrackerInertialCalibration &calib);
+static bool recordAlignFrameSpans(TrackerInertialCalibration &calib, const TrackerFilter &filter);
+static float findIMUAlignment(TrackerInertialCalibration &calib);
 
 template<typename IMUSamples>
 static int integrateIMUUntil(const IMUCalib &calib, IMUIntegration &integration, const IMUSamples &samples, TimePoint_t time, bool noInterpolation)
@@ -175,8 +180,7 @@ bool integrateIMU(TrackerFilter &filter, TrackerInertial &inertial, TrackerObser
 
 	//observation.covIMU = ;
 
-	bool updateFilter = inertial.calibration.phase > IMU_CALIB_ALIGNMENT;
-	if (updateFilter && params.filter.imu.useForPrediction)
+	if (inertial.calibValid && params.filter.imu.useForPrediction)
 	{ // Actually apply IMU integrations to state
 		filter.state = filterState;
 	}
@@ -184,70 +188,82 @@ bool integrateIMU(TrackerFilter &filter, TrackerInertial &inertial, TrackerObser
 	return true;
 }
 
-void postCorrectIMU(TrackedBase &tracker, TrackerFilter &filter, TrackerInertial &inertial, TrackerObservation &obs,
-	TimePoint_t time, const TargetTrackingParameters &params)
+IMUCalibrationEvent postCorrectIMU(TrackedTarget &tracker, const TargetMatch2D &match, const FrameRecord &frame, const InertialCalibrationParameters &params)
 {
-	auto &calib = inertial.calibration;
+	auto &inertial = tracker.inertial;
 
-	if (inertial.calibration.phase == IMU_CALIB_UNKNOWN)
+	// Update IMU positions
+	tracker.obs.ext.inertialIntegrated.translation() = tracker.filter.state.position().cast<float>();
+	tracker.obs.ext.inertialFused.translation() = tracker.filter.state.position().cast<float>();
+
+	//LOG(LTrackingIMU, LDebug, "Re-basing IMU Integration!");
+	if (inertial.fusion.corrections == 0 || !inertial.calibValid)
+	{
+		inertial.fusion.quat = tracker.filter.state.getCombinedQuaternion();
+		inertial.fusion.time = frame.time;
+	}
+	else
+	{
+		inertial.fusion.quat = inertial.fusion.quat.slerp(0.1f, tracker.filter.state.getCombinedQuaternion());
+		inertial.fusion.time = frame.time;
+	}
+	inertial.fusion.corrections++;
+
+	if (!tracker.inertial.calibration)
 	{ // Initialise calibration
-		if (inertial.calib.orientation.coeffs().hasNaN())
+		inertial.calibValid = inertial.calibDone = false;
+		inertial.calibration = std::make_shared<Synchronised<TrackerInertialCalibration>>(std::in_place_t(), tracker.id, inertial.imu, inertial.calib);
+		auto calib_lock = inertial.calibration->contextualLock();
+		auto &calib = *calib_lock;
+		if (calib.calib.orientation.coeffs().hasNaN())
 		{
-			LOG(LTrackingIMU, LInfo, "IMU %d is entering Orientation Calibration!", inertial.imu->index);
-			inertial.calibration.phase = IMU_CALIB_ALIGNMENT;
+			LOG(LTrackingIMU, LInfo, "IMU %d is starting first alignment!", calib.imu->index);
+			calib.phase = IMU_CALIB_ALIGNMENT;
+		}
+		else if (calib.calib.offset.hasNaN())
+		{
+			LOG(LTrackingIMU, LInfo, "IMU %d is starting initial full calibration!", calib.imu->index);
+			calib.phase = IMU_CALIB_INITIAL;
 		}
 		else
 		{
-			if (inertial.calib.offset.hasNaN())
-			{
-				LOG(LTrackingIMU, LInfo, "IMU %d is entering Offset Calibration!", inertial.imu->index);
-				inertial.calibration.phase = IMU_CALIB_OPTIMISATION;
-			}
-			else
-			{
-				inertial.calibration.phase = IMU_CALIB_DONE;
-			}
+			LOG(LTrackingIMU, LInfo, "IMU %d is starting calibration optimisation!", calib.imu->index);
+			calib.phase = IMU_CALIB_OPTIMISATION;
 		}
+		return IMU_CALIB_INITIALISED;
 	}
-	else if (calib.phase < IMU_CALIB_DONE)
-	{ // In calibration phase
-		bool newSamples = false;
 
-		if (calib.phase & IMU_CALIB_ALIGNMENT)
-			newSamples |= recordAlignFrameSpans(inertial, filter);
+	auto calib_lock = inertial.calibration->contextualLock();
+	auto &calib = *calib_lock;
 
-		int countSamples = calib.samples.size();
-		if (newSamples && countSamples >= 5 && (countSamples % 5) == 0)
-		{ // Attempt to align orientation with new data
-			findIMUAlignment(inertial);
-		}
+	IMUCalibrationEvent event = IMU_CALIB_NO_ACTION;
+
+	if (calib.phase & IMU_CALIB_ALIGNMENT)
+	{
+		bool newSamples = recordAlignFrameSpans(calib, tracker.filter);
+		if (newSamples && (calib.samples.size() % 5) == 0)
+			event = IMU_CALIB_ALIGN_IMU;
 	}
 	else
-	{
 		calib.samplingAlignment = false;
-	}
 
-	// Update IMU positions
-	obs.ext.inertialIntegrated.translation() = filter.state.position().cast<float>();
-	obs.ext.inertialFused.translation() = filter.state.position().cast<float>();
+	return event;
+}
 
-	//LOG(LTrackingIMU, LDebug, "Re-basing IMU Integration!");
-	if (inertial.fusion.corrections == 0)
-	{
-		inertial.fusion.quat = filter.state.getCombinedQuaternion();
-		inertial.fusion.time = time;
-	}
-	else
-	{
-		inertial.fusion.quat = inertial.fusion.quat.slerp(0.1f, filter.state.getCombinedQuaternion());
-		inertial.fusion.time = time;
-	}
-	inertial.fusion.corrections++;
+IMUCalibrationEvent postCorrectIMU(InertialMarker &tracker, const TriangulatedPoint &match, const FrameRecord &frame, const InertialCalibrationParameters &params)
+{
+	// TODO: Different calibration & fusion routines for single marker with IMU associated
+	return IMU_CALIB_NO_ACTION;
 }
 
 void interruptIMU(TrackerInertial &inertial)
 {
-	interruptAlignFrameSpan(inertial);
+	if (inertial.calibration)
+	{
+		auto calib_lock = inertial.calibration->contextualLock();
+		auto &calib = *calib_lock;
+		interruptAlignFrameSpan(calib);
+	}
 }
 
 void resetIMU(TrackerInertial &inertial)
@@ -256,13 +272,41 @@ void resetIMU(TrackerInertial &inertial)
 	inertial.fusion = {};
 }
 
+void handleInertialCalibration(PipelineState &pipeline, TrackerInertialCalibRef &calibRef, IMUCalibrationEvent event, const InertialCalibrationParameters &params)
+{
+	if (event == IMU_CALIB_INITIALISED)
+	{ // Initialise calibration
+		auto list_lock = pipeline.imuCalib.trackerInertialCalibs.contextualLock();
+		auto ins = list_lock->insert({ calibRef->contextualRLock()->trackerID, calibRef });
+		if (!ins.second)
+		{ // If there was already an inertial calibration, use that, and replace the just initialised on (via reference)
+			// This is relevant for when Tracked objects get recreated between appended recordings - calibration should be reattached
+			calibRef = ins.first->second;
+		}
+		return;
+	}
+
+	auto calib_lock = calibRef->contextualLock();
+	auto &calib = *calib_lock;
+
+	if (event == IMU_CALIB_ALIGN_IMU)
+	{ // Attempt to align IMU orientation to collected samples
+		int countSamples = calib.samples.size();
+		float angleError = findIMUAlignment(calib);
+		if ((countSamples >= 5 && angleError < 2) || (countSamples >= 10 && angleError < 5) || (countSamples >= 20 && angleError < 10))
+		{ // Rough alignment achieved
+			calib.phase = IMU_CALIB_INITIAL;
+			LOG(LTrackingIMU, LInfo, "Accepting rough IMU alignment! Achieved error of %.2f° with %d samples!", angleError, countSamples);
+		}
+	}
+}
+
 const int MinSamples = 50, MaxSamples = 300;
 const double MinAngle = 20, MaxAngle = 60;
 const double MinAngularVel = 0.1f, MaxAngularVel = 5.0f;
 
-static bool interruptAlignFrameSpan(TrackerInertial &inertial)
+static bool interruptAlignFrameSpan(TrackerInertialCalibration &calib)
 {
-	auto &calib = inertial.calibration;
 	if (!calib.samplingAlignment) return false;
 	int samplesCount = calib.current.integration.sampleEnd - calib.current.integration.sampleBegin;
 	float angleDiff = Eigen::AngleAxisd(calib.current.quatBegin.conjugate() * calib.current.quatEnd).angle()*180/PI;
@@ -277,9 +321,8 @@ static bool interruptAlignFrameSpan(TrackerInertial &inertial)
 	return accept;
 }
 
-static bool recordAlignFrameSpans(TrackerInertial &inertial, const TrackerFilter &filter)
+static bool recordAlignFrameSpans(TrackerInertialCalibration &calib, const TrackerFilter &filter)
 {
-	auto &calib = inertial.calibration;
 	int samplesCount = calib.current.integration.sampleEnd - calib.current.integration.sampleBegin;
 	float angleDiff = Eigen::AngleAxisd(calib.current.quatBegin.conjugate() * filter.state.getCombinedQuaternion()).angle()*180/PI;
 	double angularVel = filter.state.angularVelocity().norm();
@@ -294,7 +337,7 @@ static bool recordAlignFrameSpans(TrackerInertial &inertial, const TrackerFilter
 
 	if (calib.samplingAlignment && stopSampling)
 	{ // Accumulation got interrupted
-		return interruptAlignFrameSpan(inertial);
+		return interruptAlignFrameSpan(calib);
 	}
 	else if (!calib.samplingAlignment && !stopSampling)
 	{ // Start new collection
@@ -306,7 +349,7 @@ static bool recordAlignFrameSpans(TrackerInertial &inertial, const TrackerFilter
 	}
 	else if (calib.samplingAlignment)
 	{ // Integrate up until new optical measurement and record corresponding optical rotation
-		integrateIMUUntil(*inertial.imu, inertial.calib, calib.current.integration, filter.time, false);
+		integrateIMUUntil(*calib.imu, calib.calib, calib.current.integration, filter.time, false);
 		calib.current.quatEnd = filter.state.getCombinedQuaternion();
 	}
 
@@ -391,13 +434,13 @@ struct AlignmentErrorTerm
 	int values() const { return integratedSamples.size(); }
 };
 
-static bool findIMUAlignment(TrackerInertial &inertial)
+static float findIMUAlignment(TrackerInertialCalibration &calib)
 {
 	// Precalculation for integrated alignment
 	float diffAvg = 0;
-	for (auto &sample : inertial.calibration.samples)
+	for (auto &sample : calib.samples)
 		diffAvg += Eigen::AngleAxisd(sample.quatEnd * sample.quatBegin.conjugate()).angle();
-	diffAvg = diffAvg/inertial.calibration.samples.size();
+	diffAvg = diffAvg/calib.samples.size();
 
 	float bestError = std::numeric_limits<float>::max();
 	Eigen::Matrix<int8_t,3,3> conversion;
@@ -415,9 +458,9 @@ static bool findIMUAlignment(TrackerInertial &inertial)
 		Eigen::VectorXd quatCoeff = Eigen::VectorXd::Random(errorTerm.inputs());
 
 		LOG(LTrackingIMU, LInfo, "    Aligning with %d integrated samples assuming conversion %d:",
-			 (int)inertial.calibration.samples.size(), c);
+			 (int)calib.samples.size(), c);
 
-		errorTerm.integratedSamples = inertial.calibration.samples;
+		errorTerm.integratedSamples = calib.samples;
 
 		Eigen::VectorXd errorsPre(errorTerm.values());
 		errorTerm(quatCoeff, errorsPre);
@@ -429,7 +472,7 @@ static bool findIMUAlignment(TrackerInertial &inertial)
 
 		{ // LOGGING ONLY:
 
-			auto errorsSamples = errorsOpt.tail(inertial.calibration.samples.size());
+			auto errorsSamples = errorsOpt.tail(calib.samples.size());
 			LOG(LTrackingIMU, LInfo,
 				"        Optimised error of %f° to %f° with max %f° - relative error %f%%",
 				errorsPre.mean()*180/PI, errorsOpt.mean()*180/PI, errorsOpt.maxCoeff()*180/PI, errorsSamples.mean()/diffAvg*100);
@@ -441,9 +484,9 @@ static bool findIMUAlignment(TrackerInertial &inertial)
 			Eigen::VectorXd dObserved = Eigen::VectorXd::Zero(errorsSamples.size());
 			Eigen::VectorXd dIntegrated = Eigen::VectorXd::Zero(errorsSamples.size());
 			Eigen::VectorXd maxDT = Eigen::VectorXd::Zero(errorsSamples.size());
-			for (int i = 0; i < inertial.calibration.samples.size(); i++)
+			for (int i = 0; i < calib.samples.size(); i++)
 			{
-				auto &sample = inertial.calibration.samples[i];
+				auto &sample = calib.samples[i];
 				errorsRel(i) = errorsSamples(i) / Eigen::AngleAxisd(sample.quatEnd * sample.quatBegin.conjugate()).angle();
 				dObserved(i) = Eigen::AngleAxisd(sample.quatEnd * sample.quatBegin.conjugate()).angle() * 180/PI;
 				dIntegrated(i) = Eigen::AngleAxisd(sample.integration.dQuat).angle() * 180/PI;
@@ -479,10 +522,9 @@ static bool findIMUAlignment(TrackerInertial &inertial)
 		LOG(LTrackingIMU, LDebug, "Orientation Quat: (%f, %f, %f), %f", orientation.x(), orientation.y(), orientation.z(), orientation.w());
 		LOG(LTrackingIMU, LDebug, "Conversion matrix: \n%s", printMatrix(conversion).c_str());
 
-		inertial.calib.conversion = conversion;
-		inertial.calib.orientation = orientation.cast<CVScalar>();
-		inertial.calibDirty = true;
-		return true;
+		calib.calib.conversion = conversion;
+		calib.calib.orientation = orientation.cast<CVScalar>();
+		return bestError;
 	}
-	return false;
+	return NAN;
 }

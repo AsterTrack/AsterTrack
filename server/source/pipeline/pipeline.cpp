@@ -59,6 +59,7 @@ static void DeletePipelineData(PipelineState &pipeline)
 	// And internal frame indexing (frameNum) needs a rework anyway, so better to keep it running between streaming start/stops
 
 	// Delete data
+	pipeline.imuCalib.trackerInertialCalibs.contextualLock()->clear();
 	pipeline.seqDatabase.contextualLock()->clear();
 	*pipeline.obsDatabase.contextualLock() = {};
 	pipeline.record.frames.cull_clear(); // Non-blocking, might need another delete_culled later

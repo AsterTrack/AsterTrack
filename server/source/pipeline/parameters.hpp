@@ -69,9 +69,13 @@ struct ContinuousOptimisationParameters
 		int minTotalSamples = 12;
 	} targetObs;
 
-	SubsampleTargetParameters targetOptSubsampling = {};
+	SubsampleTargetParameters targetOptSubsampling = {
+		true,
+		20000, 0
+	};
 	SubsampleTargetParameters cameraOptSubsampling = {
-		0, 10000,
+		true,
+		0, 100000,
 		1.0f, 2.0f,
 		0.0f, 0.0f
 	};

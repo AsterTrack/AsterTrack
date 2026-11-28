@@ -606,6 +606,9 @@ template int reevaluateMarkerSequences<false>(const std::vector<CameraCalib> &ca
 
 ObsTarget subsampleTargetObservations(const BlockedQueue<std::shared_ptr<FrameRecord>> &frameRecords, const ObsTarget &target, SubsampleTargetParameters params)
 {
+	if (!params.enableResampling)
+		return target;
+
 	ObsTarget subsampled = {};
 	subsampled.trackerID = target.trackerID;
 	subsampled.markerMap = target.markerMap;
@@ -671,7 +674,7 @@ ObsTarget subsampleTargetObservations(const BlockedQueue<std::shared_ptr<FrameRe
 		{
 			float factor = getBlobFactor(frame.frame, sample.camera, sample.point);
 			if (factor <= 0) continue;
-			int bucket = (int)std::floor(factor * BUCKET_SIZE);
+			int bucket = (int)std::floor(factor * (BUCKET_SIZE-1));
 			int marker = target.markerMap.at(sample.marker);
 			markerValueBuckets[marker][bucket]++;
 			cameraValueBuckets[sample.camera][bucket]++;

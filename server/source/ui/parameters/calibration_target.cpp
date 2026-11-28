@@ -24,9 +24,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 void InterfaceState::UpdateSubsamplingParameters(SubsampleTargetParameters &params, const SubsampleTargetParameters &standard)
 {
 	bool sub = false;
+	sub |= BooleanProperty("Enable Resampling", &params.enableResampling, &standard.enableResampling);
 	sub |= ScalarProperty<int>("Opt Resample Interval", "", &params.resampleInterval, &standard.resampleInterval, 0, 100);
-	sub |= ScalarProperty<int>("Target Marker Samples", "", &params.targetMarkerSamples, &standard.targetMarkerSamples, 0, 10000, 100);
-	sub |= ScalarProperty<int>("Target Camera Samples", "", &params.targetCameraSamples, &standard.targetCameraSamples, 0, 100000, 100);
+	sub |= ScalarProperty<int>("Target Marker Samples", "", &params.targetMarkerSamples, &standard.targetMarkerSamples, 0, 1000000, 100);
+	sub |= ScalarProperty<int>("Target Camera Samples", "", &params.targetCameraSamples, &standard.targetCameraSamples, 0, 1000000, 100);
 	sub |= ScalarProperty<int>("Frame Batch Size", "", &params.frameBatchSize, &standard.frameBatchSize, 0, 100);
 	sub |= ScalarProperty<float>("Percentile", "%", &params.percentile, &standard.percentile, 1, 100, 5.0f, 100, "%.1f");
 	sub |= ScalarProperty<float>("Marker Value Distribution", "", &params.markerValueDist, &standard.markerValueDist, -10, 10, 0.1f);
@@ -34,7 +35,7 @@ void InterfaceState::UpdateSubsamplingParameters(SubsampleTargetParameters &para
 	sub |= ScalarProperty<float>("Dynamic Marker Factor", "", &params.dynamicMarkerFactor, &standard.dynamicMarkerFactor, 0, 1000, 0.01f);
 	sub |= ScalarProperty<float>("Dynamic Camera Factor", "", &params.dynamicCameraFactor, &standard.dynamicCameraFactor, 0, 1000, 0.01f);
 	sub |= ScalarProperty<float>("Noise Std Dev", "", &params.randomStdDev, &standard.randomStdDev, 0.0001f, 100, 0.01f);
-	if (sub && visState.target.inspectingID != 0)
+	if (sub && visState.target.inspectingID != 0 && SHOULD_LOG(LTargetCalib, LDebug))
 	{
 		for (auto &tgt  : GetState().pipeline.obsDatabase.contextualRLock()->targets)
 		{

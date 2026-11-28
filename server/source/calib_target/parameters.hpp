@@ -66,7 +66,8 @@ struct ReevaluateSequenceParameters
 
 struct SubsampleTargetParameters
 {
-	int targetMarkerSamples = 1000;
+	bool enableResampling = true;
+	int targetMarkerSamples = 50000;
 	int targetCameraSamples = 0;
 	// Dynamic factors to reach equal sample distribution within [marker|camera]
 	float dynamicMarkerFactor = 5.0f;
@@ -108,7 +109,7 @@ struct TargetAssemblyParameters
 	MatchingParameters match = { 1.0f/1000, 3, 3, 2, 1 };
 
 	float optThresh = 1.2f;
-	float optTolerance = 20.0f;
+	float optTolerance = 1.0f;
 	int optMaxIt = 15;
 	TargetOutlierErrors outlierSigmas = {};
 	TargetOutlierErrors outlierSigmasConservative = { 10, 6, 6, 10 };

@@ -2,8 +2,8 @@
 
 # Ceres latest master (since 2.2.0 is very old and doesn't work with our Eigen version)
 FETCH_URL=https://github.com/ceres-solver/ceres-solver.git
-FETCH_COMMIT=d21667536250ac4099da776ff2d06b3562f4519a
-FETCH_VERSION=d216675
+FETCH_COMMIT=d7ccdac35651fa38cdd6980b13fa877a460d7f0d
+FETCH_VERSION=d7ccdac
 FETCH_NAME=ceres
 
 if [[ -f "source/srcversion" ]]; then

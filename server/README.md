@@ -23,7 +23,7 @@ If you want to build & develop normally:
 - wget for fetching dependencies
 
 Or use the release build tooling with limited development capabilities:
-- will setup a Debian 13 environment (GLIBC v2.41) and install dependencies
+- will setup a Debian 12 environment (GLIBC v2.36) and install dependencies
 - will compile the LLVM 22.1.8 toolchain with flags for static libc++
 - will compile server in release mode and statically linked libc++
 
@@ -41,14 +41,14 @@ This is intended for building a binary distribution compatible with most modern 
 **1. MSVC compiler** <br>
 If you have Visual Studio installed, you're good <br>
 Otherwise, to download the minimal setup (only the build tools):
-  - Download the <a href="https://visualstudio.microsoft.com/visual-cpp-build-tools/">Visual Studio Build Tools</a>
+  - Download the <a href="https://visualstudio.microsoft.com/visual-cpp-build-tools/">Visual Studio Build Tools</a>, preferrably <a href="https://aka.ms/vs/18/release.ltsc.18.11/vs_BuildTools.exe">LTSC 18.11</a>.
   - On installation, select "Desktop development with C++"
   - Then select the following components on the right (can unselect the others):
     - `MSVC Build Tools`, `Windows 11 SDK`, `C++ CMake`
 
 Also make sure that <a href="https://docs.microsoft.com/en-us/cpp/build/building-on-the-command-line#developer_command_file_locations">vcvars64.bat</a> is executable:
   - Add it to the path, depending on your version, e.g: <br>
-    `C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build`
+    `C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build`
   - Alternatively, modify .vscode/tasks.json to point to the vcvars64.bat file
 
 **2. turbojpeg** <br>
@@ -92,7 +92,7 @@ Run task "Build" or "Build (clangd)" if you use the clangd extension. Then selec
 
 #### Manually
 **Linux** (in server directory):
-  - `make BUILD_TYPE=clang-libc BUILD_TYPE=debug-fast -j$(nproc --ignore=2)`
+  - `make BUILD_CONFIG=clang-libc BUILD_TYPE=debug-fast -j$(nproc --ignore=2)`
 
 **Windows** (in server directory, in vcvars64 environment):
   - `mkdir build & cd build`

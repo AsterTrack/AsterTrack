@@ -1,21 +1,5 @@
 # To be used with GNU Make
 
-
-# Read implicit compiler defaults if not explicitly specified
-ifneq ($(BUILD_CONFIG), clang-libc-static)
-ifneq ($(BUILD_CONFIG), clang-libc)
-ifneq ($(BUILD_CONFIG), clang-std)
-ifneq ($(BUILD_CONFIG), gcc)
-ifneq '' '$(findstring clang,$(CC))'
-BUILD_CONFIG=clang-libc
-else
-BUILD_CONFIG=gcc
-endif
-endif
-endif
-endif
-endif
-
 # Base architecture to target
 # v2 has better compatibility with older processors
 # v3 is much better for linear algebra heavy applications such as ours
@@ -29,9 +13,9 @@ idbus = $(shell pkg-config --cflags dbus-1)
 # Set compiler and options used
 ifeq ($(BUILD_CONFIG), clang-libc-static)
 # clang compiler
-CXX=clang++ -MMD -MP
-CC=clang
-LD=clang++
+CXX = clang++ -MMD -MP
+CC = clang
+LD = clang++
 # clang libraries (libc++ + libomp), linked statically
 cstd = -stdlib=libc++ -fopenmp=libomp -Wno-gcc-compat
 lstd = -fuse-ld=lld -Wl,-Bstatic -lc++ -lc++abi -Wl,-Bdynamic -static-libgcc -static-libstdc++ -fopenmp=libomp -static-openmp --rtlib=compiler-rt --unwindlib=libunwind -Wl,-rpath='$$ORIGIN'
@@ -39,9 +23,9 @@ lto = -flto=thin
 STDLIB = libcpp
 else ifeq ($(BUILD_CONFIG), clang-libc)
 # clang compiler
-CXX=clang++ -MMD -MP
-CC=clang
-LD=clang++
+CXX = clang++ -MMD -MP
+CC = clang
+LD = clang++
 # clang libraries (libc++ + libomp)
 cstd = -stdlib=libc++ -fopenmp=libomp -Wno-gcc-compat
 lstd = -fuse-ld=lld -lc++ -lc++abi -fopenmp=libomp --rtlib=platform --unwindlib=platform -Wl,-rpath='$$ORIGIN'
@@ -50,9 +34,9 @@ lto = -flto=thin
 STDLIB = libcpp
 else ifeq ($(BUILD_CONFIG), clang-std)
 # clang compiler
-CXX=clang++ -MMD -MP
-CC=clang
-LD=clang++
+CXX = clang++ -MMD -MP
+CC = clang
+LD = clang++
 # gnu library (libstdc++) but using clangs libomp (libgomp config stopped working)
 cstd = -stdlib=libstdc++ -fopenmp=libomp -Wno-gcc-compat
 lstd = -fuse-ld=lld -lstdc++ -fopenmp=libomp --rtlib=libgcc --unwindlib=libgcc -latomic -Wl,-rpath='$$ORIGIN'
@@ -60,9 +44,9 @@ lto = -flto=thin
 STDLIB = libstdcpp
 else ifeq ($(BUILD_CONFIG), gcc)
 # gcc compiler
-CXX=g++ -MMD -MP
-CC=gcc
-LD=g++
+CXX = g++ -MMD -MP
+CC = gcc
+LD = g++
 # gnu libraries (libstdc++ + libgomp)
 cstd = -fopenmp -Wno-virtual-move-assign -Wno-var-tracking-assignments
 lstd = -fopenmp -latomic -Wl,-rpath='$$ORIGIN'
@@ -73,10 +57,13 @@ else
 	lstd += -lstdc++
 endif
 STDLIB = libstdcpp
+else
+	$(error BUILD_CONFIG was not specified!)
 endif
 
 
 # Set mode-specific options
+DO_LTO_EXPLICIT_SYMBOLS = 0
 ifeq ($(BUILD_TYPE), release)
 # Very fast, but slow to iterate on, used for final deployment
 # lto makes it faster to compile from scratch, but slower to iterate, as linking will do all optimisations
@@ -86,6 +73,7 @@ ifeq ($(STDLIB), libcpp)
 endif
 lmode = $(lto) # too large: -Wl,--thinlto-cache-dir=build/.cache/thinlto
 mode = release
+DO_LTO_EXPLICIT_SYMBOLS = 1
 
 else ifeq ($(BUILD_TYPE), release-native)
 # Very fast, but slow to iterate on, only used to check for any modern optimisation we missed to take advantage of
@@ -98,6 +86,7 @@ endif
 lmode = $(lto) # too large: -Wl,--thinlto-cache-dir=build/.cache/thinlto
 march = -march=native -mtune=native
 mode = release-native
+DO_LTO_EXPLICIT_SYMBOLS = 1
 
 else ifeq ($(BUILD_TYPE), sanitize-thread)
 # Super slow (?), can verify no data races exist
@@ -182,6 +171,8 @@ else # gccs libstdc++ - may technically already break ABI, but doesn't matter fo
 endif
 mode = verify-extensive-debug
 
+else
+	$(error BUILD_TYPE was not specified!)
 endif
 
 
@@ -366,6 +357,16 @@ endif
 # Force rebuild of version which includes a build indentifier
 $(shell touch source/version.cpp >/dev/null)
 
+ifeq ($(DO_LTO_EXPLICIT_SYMBOLS),1)
+	LINK_OPTS = -Wl,--export-dynamic-symbol-list=$(o)/server_exported_symbols.list
+else
+	LINK_OPTS = -rdynamic
+endif
+
+# -----------------------------
+# Commands above, Targets below
+# -----------------------------
+
 all: $(o)/astertrack-interface.so $(o)/astertrack-server copybinaries
 
 .PHONY: copybinaries
@@ -374,6 +375,20 @@ copybinaries: $(o)/astertrack-interface.so $(o)/astertrack-server
 	@-rm -f $(b)/astertrack*
 	@ln -sr $(o)/astertrack* $(b)/
 
+# Can just export all symbols in server to dynamic list for interface, with rdynamic
+# Or can check exactly which symbols are needed by interface, and only export those
+# Latter is mainly interesting so LTO can do much better work, so will only be used then 
+.PHONY: updated_exported_symbols
+ifeq ($(DO_LTO_EXPLICIT_SYMBOLS),1)
+updated_exported_symbols: $(o)/astertrack-interface.so
+	@nm -D --undefined-only --format=posix $(o)/astertrack-interface.so | awk '{print $$1}' | sort -u | \
+		grep -Ev -f distrib/exclude-library-symbols.regex > $(o)/interface_used_symbols.txt
+	@echo '{' > $(o)/server_exported_symbols.list
+	@sed 's/$$/;/' $(o)/interface_used_symbols.txt >> $(o)/server_exported_symbols.list
+	@echo '};' >> $(o)/server_exported_symbols.list
+else
+updated_exported_symbols:
+endif
 
 # May prefix this before each target to measure compile times
 # time --format="%E | $@"
@@ -413,8 +428,8 @@ $(o)/astertrack-static: $(OBJECTS_STATIC)
 
 # AsterTrack Server
 # Main binary, may load astertrack-interface.so
-$(o)/astertrack-server: $(OBJECTS_SERVER)
-	$(LD) -rdynamic -o $@ $(OBJECTS_SERVER) $(server_libs) $(lflags)
+$(o)/astertrack-server: $(OBJECTS_SERVER) updated_exported_symbols
+	$(LD) $(LINK_OPTS) -o $@ $(OBJECTS_SERVER) $(server_libs) $(lflags)
 	objcopy --only-keep-debug $@ $@.debug
 	strip -S $@
 	objcopy --add-gnu-debuglink=$@.debug $@

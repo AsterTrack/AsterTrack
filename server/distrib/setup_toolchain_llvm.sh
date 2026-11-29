@@ -19,20 +19,35 @@ cmake -S llvm -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
 	-DCLANG_CONFIG_FILE_USER_DIR=$TOOLCHAIN/config \
 	-DLLVM_ENABLE_PROJECTS='clang;lld;clang-tools-extra' \
 	-DLLVM_ENABLE_RUNTIMES='libunwind;libcxxabi;libcxx;compiler-rt;openmp' \
-	-DLIBCXX_STATICALLY_LINK_ABI_IN_STATIC_LIBRARY=ON \
-	-DLIBCXXABI_STATICALLY_LINK_UNWINDER_IN_STATIC_LIBRARY=ON \
-	-DLIBOMP_ENABLE_SHARED=OFF \
+	-DLLVM_TARGETS_TO_BUILD='X86' \
+	\
+	-DLLVM_BUILD_LLVM_DYLIB=OFF \
+	-DLLVM_LINK_LLVM_DYLIB=OFF \
+	\
+	-DCOMPILER_RT_BUILD_BUILTINS=ON \
+	-DCOMPILER_RT_BUILD_SANITIZERS=OFF \
+	-DCOMPILER_RT_USE_LLVM_UNWINDER=ON \
+	\
+	-DLIBCXX_ENABLE_SHARED=OFF \
 	-DLIBCXX_ENABLE_STATIC=ON \
 	-DLIBCXX_ENABLE_STATIC_ABI_LIBRARY=ON \
-	-DLIBUNWIND_ENABLE_STATIC=ON \
+	-DLIBCXX_STATICALLY_LINK_ABI_IN_STATIC_LIBRARY=ON \
 	-DLIBCXX_USE_COMPILER_RT=ON \
+	\
+	-DLIBCXXABI_ENABLE_SHARED=OFF \
+	-DLIBCXXABI_ENABLE_STATIC=ON \
 	-DLIBCXXABI_USE_COMPILER_RT=ON \
 	-DLIBCXXABI_USE_LLVM_UNWINDER=ON \
-	-DCOMPILER_RT_USE_LLVM_UNWINDER=ON \
+	-DLIBCXXABI_STATICALLY_LINK_UNWINDER_IN_STATIC_LIBRARY=ON \
+	\
 	-DCLANG_DEFAULT_RTLIB=compiler-rt \
 	-DCLANG_DEFAULT_UNWINDLIB=libunwind \
 	-DCLANG_DEFAULT_CXX_STDLIB=libc++ \
-	-DLLVM_TARGETS_TO_BUILD='X86' \
+	\
+	-DLIBUNWIND_ENABLE_SHARED=OFF \
+	-DLIBUNWIND_ENABLE_STATIC=ON \
+	\
+	-DLIBOMP_ENABLE_SHARED=OFF \
 	-DLIBOMP_LDFLAGS='-Wl,--no-as-needed' # Patch, see below
 
 # libclang_rt.builtins.a contains divxc3, which depends on libm
@@ -52,8 +67,10 @@ cmake -S llvm -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
 #  namely libusbs libtool strips out --rtlib=compiler-rt
 
 # Compile and install
-ninja -C build runtimes
-ninja -C build install-runtimes
+ninja -C build
 ninja -C build install
+
+# Fix missing omp.h (at least inaccessible to some tooling)
+RUN cp $TOOLCHAIN/lib/clang/22/include/omp.h $TOOLCHAIN/include/c++/v1/
 
 popd

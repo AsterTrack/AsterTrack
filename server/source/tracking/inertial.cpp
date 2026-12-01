@@ -464,7 +464,7 @@ static bool recordOptFrameSpans(TrackerInertialCalibration &calib, const Tracker
 	{ // Start new collection
 		calib.samplingOptimisation = true;
 		// Start collecting for frame span
-		calib.obsTarget.frameSpans.emplace_back(calib.obsTarget.frames.size());
+		calib.obsTarget.frameSpans.emplace_back((int)calib.obsTarget.frames.size());
 	}
 
 	if (calib.samplingOptimisation)

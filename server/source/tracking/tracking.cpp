@@ -550,8 +550,8 @@ void adoptTransientMarkers(
 
 		// Record markers used for initialisation
 		marker.initTris.reserve(params.detect.minValidationFrames);
-		marker.initTris.emplace_back(preFrame->num, preFrame->markers3D.size() - preTriangulations.size() + tt);
-		marker.initTris.emplace_back(frame->num, frame->markers3D.size() - triangulations.size() + t);
+		marker.initTris.emplace_back(preFrame->num, (int)(preFrame->markers3D.size() - preTriangulations.size() + tt));
+		marker.initTris.emplace_back(frame->num, (int)(frame->markers3D.size() - triangulations.size() + t));
 
 		LOG(LTracking, LDebug, "    New Marker detected with %d and %d samples, moved %.2fmm, filter reflects %.2fmm!",
 			(int)preTri.samples.size(), (int)tri.samples.size(), (tri.pos - preTri.pos).norm()*1000,

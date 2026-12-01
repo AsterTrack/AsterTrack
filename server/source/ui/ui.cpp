@@ -314,6 +314,7 @@ void InterfaceState::UpdateUI()
 	ImGui::PopFont();
 
 	// Render UI out to a DrawData list, for later GL rendering
+	ImGui::EndFrame();
 	ImGui::Render();
 }
 

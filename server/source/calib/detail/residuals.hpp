@@ -218,7 +218,7 @@ struct TargetObservationErrorTerm
 			int c = sample.camera;
 			int l = -1;
 			if (params.getLensBlock(params.cameraLensMap[c])) // Insert and get running index
-				l = usedLenses.insert({ params.cameraLensMap[c], usedLenses.size() }).first->second;
+				l = usedLenses.insert({ params.cameraLensMap[c], (int)usedLenses.size() }).first->second;
 			usedCameras.insert({ c, l });
 		}
 

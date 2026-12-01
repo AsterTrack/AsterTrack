@@ -753,7 +753,7 @@ static std::optional<ErrorMessage> parseTrackerConfigurationLegacy(std::filesyst
 			try { readTargetCalib(jsCalib, tracker.calib); }
 			catch (json::exception e)
 			{
-				return asprintf_s("Failed to fully parse target calib '%s': '%s'!", targetFile.c_str(), e.what());
+				return asprintf_s("Failed to fully parse target calib '%s': '%s'!", targetFile.string().c_str(), e.what());
 			}
 		}
 		else if (!readTargetCalib(jsTarget, tracker.calib))
@@ -901,7 +901,7 @@ std::optional<ErrorMessage> parseTrackerConfigurations(const std::string &folder
 {
 	std::filesystem::path basePath = std::filesystem::path(folder);
 	if (!std::filesystem::is_directory(basePath))
-		return asprintf_s("Failed to find target calib directory '%s'!", basePath.c_str());
+		return asprintf_s("Failed to find target calib directory '%s'!", basePath.string().c_str());
 
 	std::optional<ErrorMessage> error;
 
@@ -1063,11 +1063,11 @@ std::optional<ErrorMessage> storeTrackerConfiguration(const std::string &folder,
 	try
 	{
 		if (!std::filesystem::is_directory(basePath) && !std::filesystem::create_directory(basePath))
-			return asprintf_s("Failed to create tracker config directory '%s'!", basePath.c_str());
+			return asprintf_s("Failed to create tracker config directory '%s'!", basePath.string().c_str());
 	}
 	catch (std::filesystem::filesystem_error e)
 	{
-		return asprintf_s("Failed to create tracker config directory '%s'!", basePath.c_str());
+		return asprintf_s("Failed to create tracker config directory '%s'!", basePath.string().c_str());
 	}
 
 	std::optional<ErrorMessage> error;
@@ -1792,7 +1792,7 @@ std::optional<ErrorMessage> parseSequenceDatabase(const std::string &path, std::
 					{
 						points.emplace_back(jsBlob["x"].get<float>(), jsBlob["y"].get<float>());
 						rawPoints.emplace_back(jsBlob["rx"].get<float>(), jsBlob["ry"].get<float>());
-						values.emplace_back(jsBlob.contains("v")? jsBlob["v"].get<float>() : 1.0);
+						values.emplace_back(jsBlob.contains("v")? jsBlob["v"].get<float>() : 1.0f);
 					}
 
 					marker.lastFrame = std::max(marker.lastFrame, camera.sequences[s].lastFrame());

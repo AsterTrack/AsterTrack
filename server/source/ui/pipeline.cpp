@@ -190,7 +190,7 @@ void InterfaceState::UpdatePipeline(InterfaceWindow &window)
 		auto updateStats = [&](const auto &samples)
 		{
 			if (samples.empty() || t.imuSampleLastStat == samples.endIndex()-1) return;
-			t.imuSampleLastStat = std::max(samples.beginIndex()+1, std::max(std::max(samples.endIndex(), 50UL) - 50, std::min(samples.endIndex(), t.imuSampleLastStat)));
+			t.imuSampleLastStat = std::max(samples.beginIndex()+1, std::max(std::max<std::size_t>(samples.endIndex(), 50) - 50, std::min(samples.endIndex(), t.imuSampleLastStat)));
 			auto last = samples.pos(t.imuSampleLastStat-1);
 			for (auto sample = samples.pos(t.imuSampleLastStat); sample != samples.end(); sample++)
 			{

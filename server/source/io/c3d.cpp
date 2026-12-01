@@ -181,5 +181,5 @@ std::string c3d_exportFile(std::string filePath, FrameNum frameFirst, FrameNum f
 
 	return asprintf_s("Exported C3D with %d frames, %d markers and %d trackers to:\n'%s'",
 		(int)(frameEnd.index() - frameBegin.index()), (int)markers.size(), (int)trackers.size(),
-		std::filesystem::absolute(filePath).c_str());
+		std::filesystem::absolute(filePath).string().c_str());
 }

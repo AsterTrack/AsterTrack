@@ -25,6 +25,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <map>
 #include <cassert>
+#include <omp.h>
 
 /**
  * Recovery of measurement matrix by estimating projective depths and filling missing data

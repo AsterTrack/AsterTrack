@@ -936,10 +936,10 @@ void UpdateTrackingPipeline(PipelineState &pipeline, std::vector<CameraPipeline*
 
 		if (marker.id == 0)
 		{ // Not yet validated, add init marker using markers3D index
-			marker.initTris.emplace_back(frame->num, frame->markers3D.size());
+			marker.initTris.emplace_back(frame->num, (int)frame->markers3D.size());
 		}
 
-		frame->markers3D.emplace_back(marker.id, pos, marker.error2D, uncertainty3D, marker.marker.size, marker.samples.size(), confidence);
+		frame->markers3D.emplace_back(marker.id, pos, marker.error2D, uncertainty3D, marker.marker.size, (int)marker.samples.size(), confidence);
 		frame->markersCov.emplace_back(cov.cast<CovStorageScalar>());
 		points3D.emplace_back(pos);
 	}
@@ -972,7 +972,7 @@ void UpdateTrackingPipeline(PipelineState &pipeline, std::vector<CameraPipeline*
 		LOG(LTriangulation, LTrace, "    -> Triangulation of size %.3fmm with %d samples (confidence %.1f), %.2fmm 3D error and %.2fpx reprojection RMSE",
 			tri.size*1000, (int)tri.samples.size(), tri.confidence, tri.error*1000, error2D*PixelFactor);
 
-		frame->markers3D.emplace_back(0, tri.pos, error2D, tri.error, tri.size, tri.samples.size(), tri.confidence);
+		frame->markers3D.emplace_back(0, tri.pos, error2D, tri.error, tri.size, (int)tri.samples.size(), tri.confidence);
 		frame->markersCov.emplace_back(Eigen::Vector3f::Constant(tri.error*tri.error).cast<CovStorageScalar>().asDiagonal());
 		points3D.emplace_back(tri.pos);
 	}

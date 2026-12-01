@@ -166,6 +166,7 @@ bool TrackingCameraState::updateBackgroundCalib(BackgroundCalibOpt opt)
 		case BG_ACCEPT:
 			return sendModeSet(streaming | TRCAM_MODE_BGCALIB | TRCAM_OPT_BGCALIB_ACCEPT);
 	}
+	return false;
 }
 
 static bool CameraControllerDisconnected(const ServerState &state, const TrackingCameraState &camera, const TrackingCameraState::Status &camStatus)

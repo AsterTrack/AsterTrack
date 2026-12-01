@@ -638,10 +638,11 @@ void InterfaceState::UpdateControl(InterfaceWindow &window)
 					nfdsavedialogu8args_t args;
 					args.filterList = filterList;
 					args.filterCount = filterLen;
-					std::filesystem::path path = std::filesystem::absolute(exportDlg.path);
-					std::filesystem::path file = path.filename();
+					std::filesystem::path abs = std::filesystem::absolute(exportDlg.path);
+					std::string file = abs.filename().string();
+					std::string path = abs.remove_filename().string();
 					args.defaultName = file.c_str();
-					args.defaultPath = path.remove_filename().c_str();
+					args.defaultPath = path.c_str();
 					ConvertGLFWHandleToNFD(GetUI().glfwWindow, &args.parentWindow);
 					nfdresult_t result = NFD_SaveDialogU8_With(&outPath, &args);
 					if (result == NFD_OKAY)

@@ -163,7 +163,7 @@ struct VisualisationState
 
 		// Active tracker to focus on, selected in pipeline UI, affects view3D and insights
 		int focusedID = 0;
-		bool focusTrackingInsights, focusTrackerCompare;
+		bool focusTrackingInsights = false, focusTrackerCompare = false;
 	} tracker;
 
 	struct
@@ -377,7 +377,7 @@ struct View3D
 	Eigen::Vector2f selectMouseStart;
 	Bounds2f selectBounds;
 	struct Clickable { ImGuiKey key; char source; int64_t id; int priority; };
-	Clickable clickReg;
+	Clickable clickReg = {};
 
 	bool sidePanelOpen = true;
 

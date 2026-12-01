@@ -1,21 +1,122 @@
-cmake_minimum_required(VERSION 3.15)
+cmake_minimum_required(VERSION 3.21)
+
+# ========================================
+# Toolchain Validation & Defaults
+# ========================================
+
+if(WIN32)
+
+	set(VALID_CONFIGS "MSVC")
+	set(VALID_TYPES "Release"
+		"Debug_Fast" "Debug" "Verify")
+
+	set(BUILD_CONFIG "MSVC" CACHE STRING "Build configuration (compiler/toolchain)" FORCE)
+
+else()
+	set(VALID_CONFIGS "Clang_LibC" "Clang_LibC_Static" "Clang_StdCpp" "GCC")
+	set(VALID_TYPES "Release" "Release_Native"
+		"Debug_Fast" "Debug" "Verify_Fast"
+		"Verify_Extensive_Fast" "Verify_Extensive_Debug"
+		"Sanitize_Thread" "Sanitize_Memory")
+
+	set(BUILD_CONFIG "Clang_LibC" CACHE STRING "Build configuration (compiler/toolchain)")
+endif()
+
+list(FIND VALID_CONFIGS "${BUILD_CONFIG}" index)
+if(index EQUAL -1)
+	message(FATAL_ERROR "BUILD_CONFIG '${BUILD_CONFIG}' is invalid:\n  ${VALID_CONFIGS}")
+endif()
+
+set(CMAKE_CONFIGURATION_TYPES ${VALID_TYPES} CACHE STRING "" FORCE)
+
+if(NOT GENERATOR_IS_MULTI_CONFIG AND NOT DEFINED CMAKE_BUILD_TYPE)
+	set(CMAKE_BUILD_TYPE "Debug_Fast" CACHE STRING "" FORCE)
+endif()
+
+
+# ========================================
+# Toolchain Configuration (Compiler + STL)
+# ========================================
+
+if(BUILD_CONFIG STREQUAL "Clang_LibC")
+	# clang compiler
+	set(STDLIB			"libcpp")
+	set(STDLIB_FLAGS	"-stdlib=libc++ -fopenmp=libomp -Wno-gcc-compat")
+	set(LSTD_FLAGS		"-fuse-ld=lld -lc++ -lc++abi -fopenmp=libomp --rtlib=platform --unwindlib=platform")
+	set(LTO				"-flto=thin")
+	set(CMAKE_C_COMPILER	"clang"		CACHE STRING "")
+	set(CMAKE_CXX_COMPILER	"clang++"	CACHE STRING "")
+
+elseif(BUILD_CONFIG STREQUAL "Clang_LibC_Static")
+	# clang libraries (libc++ + libomp)
+	set(STDLIB			"libcpp")
+	set(STDLIB_FLAGS	"-stdlib=libc++ -fopenmp=libomp -Wno-gcc-compat")
+	set(LSTD_FLAGS		"-fuse-ld=lld -Wl,-Bstatic -lc++ -lc++abi -Wl,-Bdynamic -static-libgcc -static-libstdc++ -fopenmp=libomp -static-openmp --rtlib=compiler-rt --unwindlib=libunwind")
+	set(LTO				"-flto=thin")
+	set(CMAKE_C_COMPILER	"clang"		CACHE STRING "")
+	set(CMAKE_CXX_COMPILER	"clang++"	CACHE STRING "")
+
+elseif(BUILD_CONFIG STREQUAL "Clang_StdCpp")
+	# gnu library (libstdc++) but using clangs libomp (libgomp config stopped working)
+	set(STDLIB			"libstdcpp")
+	set(STDLIB_FLAGS	"-stdlib=libstdc++ -fopenmp=libomp -Wno-gcc-compat")
+	set(LSTD_FLAGS		"-fuse-ld=lld -lstdc++ -fopenmp=libomp --rtlib=libgcc --unwindlib=libgcc -latomic")
+	set(LTO				"-flto=thin")
+	set(CMAKE_C_COMPILER	"clang"		CACHE STRING "")
+	set(CMAKE_CXX_COMPILER	"clang++"	CACHE STRING "")
+
+elseif(BUILD_CONFIG STREQUAL "GCC")
+	# gnu libraries (libstdc++ + libgomp)
+	set(STDLIB			"libstdcpp")
+	set(STDLIB_FLAGS	"-fopenmp -Wno-virtual-move-assign -Wno-var-tracking-assignments")
+	set(LSTD_FLAGS		"-fopenmp -latomic")
+	set(LTO				"-flto=auto")
+	# GCC >= 14 needs -lstdc++exp
+	if(CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 14.0)
+		set(LSTD_FLAGS "${LSTD_FLAGS} -lstdc++exp")
+	else()
+		set(LSTD_FLAGS "${LSTD_FLAGS} -lstdc++")
+	endif()
+	set(CMAKE_C_COMPILER	"gcc"		CACHE STRING "")
+	set(CMAKE_CXX_COMPILER	"g++"		CACHE STRING "")
+
+elseif(BUILD_CONFIG STREQUAL "MSVC")
+	set(LSTD_FLAGS "-DEBUG") # Always generate .pdb with debug info
+
+else()
+	message(FATAL_ERROR "BUILD_CONFIG '${BUILD_CONFIG}' is invalid:\n  ${VALID_CONFIGS}")
+endif()
+
+if(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "Release_Native")
+	set(STDLIB_FLAGS "${STDLIB_FLAGS} ${LTO}")
+	set(LSTD_FLAGS "${LSTD_FLAGS} ${LTO}")
+endif()
+
+# Prevent CMake from messing with flags and remove from cache
+foreach(type C CXX EXE_LINKER SHARED_LINKER MODULE_LINKER)
+	foreach(mode FLAGS FLAGS_RELEASE FLAGS_DEBUG)
+		unset(CMAKE_${type}_${mode}_INIT CACHE)
+		set(CMAKE_${type}_${mode}_INIT "")
+	endforeach()
+endforeach()
+set(CMAKE_C_FLAGS_INIT				"")
+set(CMAKE_CXX_FLAGS_INIT			${STDLIB_FLAGS})
+set(CMAKE_EXE_LINKER_FLAGS_INIT		${LSTD_FLAGS})
+set(CMAKE_SHARED_LINKER_FLAGS_INIT	${LSTD_FLAGS})
+set(CMAKE_MODULE_LINKER_FLAGS_INIT	${LSTD_FLAGS})
+
 project(AsterTrack)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# Assure either debug or release is set
-if (NOT CMAKE_BUILD_TYPE)
-	message(Defaulting to Release build...)
-	set(CMAKE_BUILD_TYPE Release)
-else()
-	string(TOLOWER "${CMAKE_BUILD_TYPE}" buildType)
-	if(buildType STREQUAL release)
-		set(CMAKE_BUILD_TYPE Release)
-	else()
-		set(CMAKE_BUILD_TYPE Debug)
-	endif()
-endif()
+set_property(CACHE BUILD_CONFIG PROPERTY STRINGS ${VALID_CONFIGS})
 
-# Accumulate sources
+set(WORKING_BUILD_DIR "" CACHE STRING "Create symlinks to binaries, debug files and compile_commands.json in this working directory.")
+
+
+# ========================================
+# Project Sources
+# ========================================
+
 set(SERVER
 	app.cpp config.cpp version.cpp
 	server/server.cpp server/server_device.cpp server/server_sideline.cpp
@@ -37,6 +138,7 @@ set(SERVER
 	tracking/cluster.cpp tracking/tracking.cpp tracking/inertial.cpp tracking/virtual.cpp
 	util/impl.cpp
 )
+
 set(SERVER_SHARED
 	blob/report.cpp
 	util/timesync.cpp
@@ -46,10 +148,10 @@ set(SERVER_SHARED
 	comm/serial.cpp
 	comm/protocol_stream.cpp
 )
+
 set(SERVER_DEP
 	recursive_shared_mutex/recursive_shared_mutex.cpp
 	poselib/p3p_ding.cpp dbscan/dbscan.cpp
-	miniz/miniz.c
 	oscpack/OscTypes.cpp oscpack/OscOutboundPacketStream.cpp
 	oscpack/OscReceivedElements.cpp oscpack/OscPrintReceivedElements.cpp
 	ezc3d/src/ezc3d.cpp ezc3d/src/Header.cpp ezc3d/src/Data.cpp ezc3d/src/DataStartInfo.cpp
@@ -59,14 +161,17 @@ set(SERVER_DEP
 	ezc3d/src/Rotation.cpp ezc3d/src/Rotations.cpp ezc3d/src/RotationsInfo.cpp ezc3d/src/RotationsSubframe.cpp
 	ezc3d/src/math/Matrix.cpp ezc3d/src/math/Vector3d.cpp ezc3d/src/math/Vector6d.cpp
 	ezc3d/src/math/Matrix33.cpp ezc3d/src/math/Matrix44.cpp ezc3d/src/math/Matrix66.cpp
+	miniz/miniz.c
 )
+
 set(INTERFACE
 	ui/ui.cpp ui/menu.cpp
 	ui/pipeline.cpp ui/control.cpp
 	ui/pipeline_calibration_point.cpp ui/pipeline_calibration_target.cpp
 	ui/insights.cpp ui/logging.cpp
 	ui/devices.cpp ui/wireless.cpp ui/cameraSettings.cpp
-	ui/parameters/sequence2D.cpp ui/parameters/calibration_point.cpp ui/parameters/calibration_target.cpp
+	ui/parameters/sequence2D.cpp ui/parameters/calibration_point.cpp
+	ui/parameters/calibration_target.cpp
 	ui/parameters/tracking.cpp ui/parameters/pipeline.cpp ui/parameters/simulation.cpp
 	ui/trackers.cpp ui/integrations.cpp
 	ui/tools/lens_selection.cpp ui/tools/testing.cpp ui/tools/production.cpp
@@ -78,9 +183,11 @@ set(INTERFACE
 	ui/util/nfd.cpp
 	emulation/detection.cpp emulation/integration.cpp
 )
+
 set(INTERFACE_SHARED
 	blob/blob.cpp
 )
+
 set(INTERFACE_DEP
 	imgui/imgui.cpp imgui/imgui_draw.cpp
 	imgui/imgui_widgets.cpp imgui/imgui_tables.cpp
@@ -93,157 +200,350 @@ set(INTERFACE_DEP
 	stb/stb_image.c
 )
 
-set(SOURCES_FILES "")
+# Server sources
+set(SOURCES_SERVER "")
 foreach(it ${SERVER})
-	list(APPEND SOURCES_FILES "${PROJECT_SOURCE_DIR}/source/${it}")
+	list(APPEND SOURCES_SERVER "${PROJECT_SOURCE_DIR}/source/${it}")
 endforeach()
 foreach(it ${SERVER_SHARED})
-	list(APPEND SOURCES_FILES "${PROJECT_SOURCE_DIR}/../shared/${it}")
+	list(APPEND SOURCES_SERVER "${PROJECT_SOURCE_DIR}/../shared/${it}")
 endforeach()
 foreach(it ${SERVER_DEP})
-	list(APPEND SOURCES_FILES "${PROJECT_SOURCE_DIR}/dependencies/sources/${it}")
+	list(APPEND SOURCES_SERVER "${PROJECT_SOURCE_DIR}/dependencies/sources/${it}")
 endforeach()
+
+# Interface sources
+set(SOURCES_INTERFACE "")
 foreach(it ${INTERFACE})
-	list(APPEND SOURCES_FILES "${PROJECT_SOURCE_DIR}/source/${it}")
+	list(APPEND SOURCES_INTERFACE "${PROJECT_SOURCE_DIR}/source/${it}")
 endforeach()
 foreach(it ${INTERFACE_SHARED})
-	list(APPEND SOURCES_FILES "${PROJECT_SOURCE_DIR}/../shared/${it}")
+	list(APPEND SOURCES_INTERFACE "${PROJECT_SOURCE_DIR}/../shared/${it}")
 endforeach()
 foreach(it ${INTERFACE_DEP})
-	list(APPEND SOURCES_FILES "${PROJECT_SOURCE_DIR}/dependencies/sources/${it}")
+	list(APPEND SOURCES_INTERFACE "${PROJECT_SOURCE_DIR}/dependencies/sources/${it}")
 endforeach()
 
-# Register application (with GUI entry point on windows)
-add_executable(astertrack WIN32 ${SOURCES_FILES})
 
-# Add include directories
-target_include_directories(astertrack PUBLIC "${PROJECT_SOURCE_DIR}/source")
-target_include_directories(astertrack PUBLIC "${PROJECT_SOURCE_DIR}/../shared")
-target_include_directories(astertrack PRIVATE "${PROJECT_SOURCE_DIR}/dependencies/include")
-target_include_directories(astertrack PRIVATE "${PROJECT_SOURCE_DIR}/dependencies/sources")
-target_include_directories(astertrack PRIVATE "${PROJECT_SOURCE_DIR}/dependencies/sources/imgui")
+# ========================================
+# Project Configuration
+# ========================================
 
-# Specify language features used
-target_compile_features(astertrack PRIVATE cxx_generalized_initializers cxx_static_assert cxx_std_23)
+set(COMMON_DEFINES
+	GLEW_STATIC
+	EIGEN_MPL2_ONLY
+	EIGEN_NO_AUTOMATIC_RESIZING
+	EIGEN_INITIALIZE_MATRICES_BY_NAN
+	BLOB_EMULATION
+)
 
-# Specify definitions
-target_compile_definitions(astertrack PUBLIC GLEW_STATIC
-	EIGEN_MPL2_ONLY EIGEN_NO_AUTOMATIC_RESIZING EIGEN_INITIALIZE_MATRICES_BY_NAN BLOB_EMULATION)
-target_compile_definitions(astertrack PUBLIC $<$<CONFIG:Debug>:_DEBUG -DLOG_MAX_LEVEL_DEFAULT=LTrace>)
-target_compile_definitions(astertrack PUBLIC $<$<CONFIG:Release>:NDEBUG EIGEN_NO_DEBUG>)
+set(COMMON_INCLUDES
+	"${PROJECT_SOURCE_DIR}/source"
+	"${PROJECT_SOURCE_DIR}/../shared"
+	"${PROJECT_SOURCE_DIR}/dependencies/sources")
 
-# Disable linking of default system libraries, do it explicitly later
-set(CMAKE_C_STANDARD_LIBRARIES_INIT "")
-set(CMAKE_CXX_STANDARD_LIBRARIES_INIT "")
-set(CMAKE_CXX_STANDARD_LIBRARIES "")
+add_custom_target(
+	recompile_info
+	COMMAND ${CMAKE_COMMAND} -E touch "${PROJECT_SOURCE_DIR}/source/version.cpp"
+)
 
 if(MSVC)
-	set(PLT_LIB_DIR "${PROJECT_SOURCE_DIR}/dependencies/lib/win")
 
-	# Platform-specific compilation units
-	target_sources(astertrack PRIVATE ${PROJECT_SOURCE_DIR}/dependencies/sources/nativefiledialog-extended/nfd_win.cpp)
-	target_sources(astertrack PRIVATE ${PROJECT_SOURCE_DIR}/dependencies/sources/hidapi/windows/hid.c )
+	# ===========================================================================
+	# Windows (MSVC)
+	# ===========================================================================
 
-	# MSVC-specific compiler setup
-	target_compile_definitions(astertrack PUBLIC _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES _ENABLE_EXTENDED_ALIGNED_STORAGE INTERFACE_LINKED)
-	target_compile_options(astertrack PUBLIC -nologo -bigobj -EHsc -W1 -utf-8)
-	target_link_options(astertrack PUBLIC -subsystem:windows -ENTRY:mainCRTStartup) # re-route GUI entry point to main
-#	target_compile_options(astertrack PUBLIC "-Wall -wd4477")
-	target_compile_options(astertrack PUBLIC "-wd4348")
-	target_compile_options(astertrack PUBLIC "-wd4068")
+	# Select CRT explicitly
+	set(USE_REL_CRT "$<CONFIG:Release,ASan>")
+	set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<NOT:${USE_REL_CRT}>:Debug>")
+	set(SUPPRESS_REL_CRT "-NODEFAULTLIB:libcmt.lib") # Required for prebuilt libturbojpeg binary
 
-	# Configuration-specific setup
-	# Gave up on windows dual Release/Debug builds, support for that is lackluster in CMake at best
-	if(CMAKE_BUILD_TYPE STREQUAL Debug)
-		set(LIB_DIR ${PLT_LIB_DIR}/debug)
-		# Address Sanitizer just crashes outright (even with dependencies built using it)
-		# Some of the harsh restrictions could not be met, like no OpenMP, and perhaps some others I missed
-		#set(SAN -Od -fsanitize=address)
-		set(SAN -RTCsu)
-		#set(SAN -O2)
-		target_compile_options(astertrack PUBLIC -Z7 -Zi ${SAN})
-		set_target_properties(astertrack PROPERTIES MSVC_RUNTIME_LIBRARY MultiThreadedDebug)
-	else()
-		set(LIB_DIR ${PLT_LIB_DIR}/release)
-		target_compile_options(astertrack PUBLIC -O2)
-		set_target_properties(astertrack PROPERTIES MSVC_RUNTIME_LIBRARY MultiThreaded)
-	endif()
+	set(CMAKE_C_FLAGS_RELEASE "-Zi -O2 -DNDEBUG")
+	set(CMAKE_CXX_FLAGS_RELEASE "-Zi -O2 -DNDEBUG -DEIGEN_NO_DEBUG -DPERF=3")
+	set(CMAKE_EXE_LINKER_FLAGS_RELEASE "-OPT:REF,ICF")
+	set(CMAKE_SHARED_LINKER_FLAGS_RELEASE "-OPT:REF,ICF")
 
-	# Find local libraries
-	file(GLOB LIB_LUSB ${LIB_DIR}/libusb/libusb*.lib)
-	file(GLOB LIB_VRPN ${LIB_DIR}/vrpn/*.lib)
-	file(GLOB LIB_GLFW ${LIB_DIR}/glfw3.lib)
-	file(GLOB LIB_CERES ${LIB_DIR}/ceres.lib)
-	file(GLOB LIB_ABSL ${LIB_DIR}/absl.lib)
-	if(LIB_LUSB STREQUAL "" OR LIB_VRPN STREQUAL "" OR LIB_GLFW STREQUAL "" OR LIB_CERES STREQUAL "" OR LIB_ABSL STREQUAL "")
-		message(STATUS "LIB_DIR: '${LIB_DIR}'")
-		message(STATUS "LIB_LUSB: '${LIB_LUSB}'")
-		message(STATUS "LIB_VRPN: '${LIB_VRPN}'")
-		message(STATUS "LIB_GLFW: '${LIB_GLFW}'")
-		message(STATUS "LIB_CERES: '${LIB_CERES}'")
-		message(STATUS "LIB_ABSL: '${LIB_ABSL}'")
-		message(FATAL_ERROR "Failed to find libraries! You may have to build the dependencies for the specific mode (release/debug)")
-	endif()
-	find_library(LIB_TJPEG NAMES turbojpeg-static PATHS ${PLT_LIB_DIR} "C:/libjpeg-turbo64/lib") # Built with -MT by default
-	target_include_directories(astertrack PRIVATE "C:/libjpeg-turbo64/include")
+	set(CMAKE_C_FLAGS_DEBUG_FAST "-Zi -O2")
+	set(CMAKE_CXX_FLAGS_DEBUG_FAST "-Zi -O2 -DPERF=2 -DLOG_MAX_LEVEL_DEFAULT=LTrace")
+	set(CMAKE_EXE_LINKER_FLAGS_DEBUG_FAST "${SUPPRESS_REL_CRT}")
+	set(CMAKE_SHARED_LINKER_FLAGS_DEBUG_FAST "${SUPPRESS_REL_CRT}")
 
-	# Force CRT library to be statically linked (allows static linking with prebuilt turbojpeg which as been built with -MT instead of -MD)
-	set_property(TARGET astertrack APPEND_STRING PROPERTY LINK_FLAGS " -NODEFAULTLIB:msvcrt -NODEFAULTLIB:msvcrtd -NODEFAULTLIB:msvcprt -NODEFAULTLIB:msvcprtd")
-	set_property(TARGET astertrack APPEND_STRING PROPERTY LINK_FLAGS " -NODEFAULTLIB:ucrt -NODEFAULTLIB:ucrtd")
-	set_property(TARGET astertrack APPEND_STRING PROPERTY LINK_FLAGS " -NODEFAULTLIB:cmt")
+	set(CMAKE_C_FLAGS_DEBUG "-Zi -Od")
+	set(CMAKE_CXX_FLAGS_DEBUG "-Zi -Od -DPERF=1 -DLOG_MAX_LEVEL_DEFAULT=LTrace")
+	set(CMAKE_EXE_LINKER_FLAGS_DEBUG "${SUPPRESS_REL_CRT}")
+	set(CMAKE_SHARED_LINKER_FLAGS_DEBUG "${SUPPRESS_REL_CRT}")
 
-	# Link libraries
-	target_link_libraries(astertrack ${LIB_VRPN} ${LIB_TJPEG} ${LIB_GLFW} ${LIB_CERES} ${LIB_ABSL} ${LIB_LUSB})
-	target_link_libraries(astertrack opengl32 gdi32 shell32 advapi32 ole32)
+	set(CMAKE_C_FLAGS_VERIFY "-Zi -RTCsu")
+	set(CMAKE_CXX_FLAGS_VERIFY "-Zi -RTCsu -DPERF=1 -DLOG_MAX_LEVEL_DEFAULT=LTrace")
+	set(CMAKE_EXE_LINKER_FLAGS_VERIFY "${SUPPRESS_REL_CRT}")
+	set(CMAKE_SHARED_LINKER_FLAGS_VERIFY "${SUPPRESS_REL_CRT}")
 
-	# Add windows-specific resource file
-	target_sources(astertrack PRIVATE "${PROJECT_SOURCE_DIR}/resources/astertrack.rc")
-	target_sources(astertrack PRIVATE "${PROJECT_SOURCE_DIR}/resources/astertrack.manifest")
+	# Does not work, perhaps because of OpenMP. Disabled (not in VALID_TYPES)
+	set(CMAKE_C_FLAGS_ASAN "-Zi -O2 -fsanitize=address")
+	set(CMAKE_CXX_FLAGS_ASAN "-Zi -O2 -fsanitize=address -DPERF=2 -DLOG_MAX_LEVEL_DEFAULT=LTrace")
+	set(CMAKE_EXE_LINKER_FLAGS_ASAN "")
+	set(CMAKE_SHARED_LINKER_FLAGS_ASAN "")
 
-	# Prevent MSVC from putting it in /Debug or /Release subdirectories
-	set_target_properties(astertrack PROPERTIES RUNTIME_OUTPUT_DIRECTORY_DEBUG ${CMAKE_CURRENT_BINARY_DIR})
-	set_target_properties(astertrack PROPERTIES RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_CURRENT_BINARY_DIR})
+	add_subdirectory(dependencies)
 
-	# Copy dlls post-build
-	add_custom_command(TARGET astertrack POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
-		"${LIB_DIR}/libusb/libusb-1.0.dll" $<TARGET_FILE_DIR:astertrack>)
+	find_package(libjpeg-turbo CONFIG REQUIRED HINTS "C:/libjpeg-turbo64")
+
+	add_executable(astertrack WIN32 ${SOURCES_SERVER} ${SOURCES_INTERFACE})
+	target_sources(astertrack PRIVATE
+		"${PROJECT_SOURCE_DIR}/dependencies/sources/nativefiledialog-extended/nfd_win.cpp"
+		"${PROJECT_SOURCE_DIR}/dependencies/sources/hidapi/windows/hid.c"
+		"${PROJECT_SOURCE_DIR}/resources/astertrack.rc"
+		"${PROJECT_SOURCE_DIR}/resources/astertrack.manifest")
+	target_include_directories(astertrack PRIVATE ${COMMON_INCLUDES}
+		"${PROJECT_SOURCE_DIR}/dependencies/sources/imgui")
+	target_compile_definitions(astertrack PRIVATE ${COMMON_DEFINES}
+		INTERFACE_LINKED
+		_CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES _ENABLE_EXTENDED_ALIGNED_STORAGE)
+	target_compile_options(astertrack PRIVATE
+		-nologo -bigobj -EHsc -W1 -utf-8
+		-wd4348 -wd4068
+	)
+	target_link_options(astertrack PUBLIC -subsystem:windows
+		-ENTRY:mainCRTStartup) # re-route GUI entry point to main
+	target_link_libraries(astertrack
+		Eigen3::Eigen
+		Ceres::ceres
+		glfw
+		vrpn quat
+		libusb
+		libjpeg-turbo::turbojpeg-static
+		opengl32 gdi32 shell32 advapi32 ole32)
+
+	set_property(TARGET astertrack PROPERTY CXX_STANDARD 20)
+	set_property(TARGET astertrack PROPERTY CXX_EXTENSIONS OFF)
+
+	add_dependencies(astertrack recompile_info)
+
+	install(TARGETS astertrack DESTINATION .)
 
 else()
-	set(LIB_DIR "${PROJECT_SOURCE_DIR}/dependencies/lib/linux")
 
-	# Platform-specific compilation units
-	target_sources(astertrack PRIVATE ${PROJECT_SOURCE_DIR}/dependencies/sources/nativefiledialog-extended/nfd_portal.cpp)
-	target_sources(astertrack PRIVATE ${PROJECT_SOURCE_DIR}/dependencies/sources/hidapi/linux/hid.c )
+	# ===========================================================================
+	# Linux (GCC, Clang)
+	# ===========================================================================
 
-	# gcc-specific compiler setup for Debug and Release
-	target_compile_definitions(astertrack PUBLIC GLEW_EGL _FILE_OFFSET_BITS=64)
-	target_compile_options(astertrack PUBLIC "-msse4")
-	target_compile_options(astertrack PUBLIC "$<$<CONFIG:Debug>:-g>")
-	target_compile_options(astertrack PUBLIC "$<$<CONFIG:Release>:-O3>")
-	target_compile_options(astertrack PUBLIC "-Wall")
+	if(STDLIB STREQUAL "libcpp")
+		set(STDLIB_HARDENING_1 "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST")
+		set(STDLIB_HARDENING_2 "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE")
+		set(STDLIB_HARDENING_3 "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG")
+		set(STDLIB_DEBUGGING "-DLIBCXX_ENABLE_ASSERTIONS=ON" "-D_LIBCPP_ENABLE_THREAD_SAFETY_ANNOTATIONS")
+	elseif(STDLIB STREQUAL "libstdcpp")
+		set(STDLIB_DEBUGGING "-D_GLIBCXX_DEBUG $<$<CXX_COMPILER_ID:GNU>:-D_GLIBCXX_DEBUG_BACKTRACE>")
+	endif()
 
-	# Link specific libraries
-	target_link_libraries(astertrack ${LIB_DIR}/libusb/libusb-1.0.so)
-	target_link_libraries(astertrack ${LIB_DIR}/vrpn/libvrpn.a)
-	target_link_libraries(astertrack ${LIB_DIR}/vrpn/libquat.a)
-	target_link_libraries(astertrack ${LIB_DIR}/libglfw3.a)
+	set(DISTRIB "-march=x86-64-v3")
+	set(NATIVE "-march=native -mtune=native")
+	set(SHARED "-g -fno-omit-frame-pointer")
 
-	set_target_properties(astertrack PROPERTIES LINK_OPTIONS "-Wl,-gc-sections;-Wl,-rpath='$ORIGIN'")
-	set_target_properties(astertrack PROPERTIES LINK_OPTIONS_DEBUG "")
-	set_target_properties(astertrack PROPERTIES LINK_OPTIONS_RELEASE "")
+	set(CMAKE_C_FLAGS_RELEASE "${SHARED} ${LTO} ${DISTRIB} -O3 -DNDEBUG")
+	set(CMAKE_CXX_FLAGS_RELEASE "${SHARED} ${LTO} ${DISTRIB} -O3 -DNDEBUG -DEIGEN_NO_DEBUG -DPERF=3")
+	set(CMAKE_EXE_LINKER_FLAGS_RELEASE "${LTO}")
+	set(CMAKE_SHARED_LINKER_FLAGS_RELEASE "${LTO}")
+	add_compile_options("$<$<CONFIG:Release>:${STDLIB_HARDENING_1}>")
 
-	# Link system libraries
-	target_link_libraries(astertrack "-lrt -lGL -lturbojpeg -lgomp")
+	set(CMAKE_C_FLAGS_RELEASE_NATIVE "${SHARED} ${LTO} ${NATIVE} -O3 -DNDEBUG")
+	set(CMAKE_CXX_FLAGS_RELEASE_NATIVE "${SHARED} ${LTO} ${NATIVE} -O3 -DNDEBUG -DEIGEN_NO_DEBUG PERF=3")
+	set(CMAKE_EXE_LINKER_FLAGS_RELEASE_NATIVE "${LTO}")
+	set(CMAKE_SHARED_LINKER_FLAGS_RELEASE_NATIVE "${LTO}")
+	add_compile_options("$<$<CONFIG:Release_Native>:${STDLIB_HARDENING_1}>")
 
-	if("${CMAKE_CXX_COMPILER_ID}" STREQUAL "Clang")
-	else() # GCC
+	set(CMAKE_C_FLAGS_DEBUG_FAST "${SHARED} ${NATIVE} -Og")
+	set(CMAKE_CXX_FLAGS_DEBUG_FAST "${SHARED} ${NATIVE} -Og -DPERF=2 -DLOG_MAX_LEVEL_DEFAULT=LTrace")
+	set(CMAKE_EXE_LINKER_FLAGS_DEBUG_FAST "")
+	set(CMAKE_SHARED_LINKER_FLAGS_DEBUG_FAST "")
+	add_compile_options("$<$<CONFIG:Debug_Fast>:${STDLIB_HARDENING_1}>")
+
+	set(CMAKE_C_FLAGS_DEBUG "${SHARED} ${NATIVE} -O0")
+	set(CMAKE_CXX_FLAGS_DEBUG "${SHARED} ${NATIVE} -O0 -DPERF=1 -DLOG_MAX_LEVEL_DEFAULT=LTrace")
+	set(CMAKE_EXE_LINKER_FLAGS_DEBUG "")
+	set(CMAKE_SHARED_LINKER_FLAGS_DEBUG "")
+	add_compile_options("$<$<CONFIG:Debug>:${STDLIB_HARDENING_1}>")
+
+	set(SAN_FAST "-fsanitize=address")
+	set(CMAKE_C_FLAGS_VERIFY_FAST "${SHARED} ${NATIVE} -O3 ${SAN_FAST}")
+	set(CMAKE_CXX_FLAGS_VERIFY_FAST "${SHARED} ${NATIVE} -O3 -DPERF=2 -DLOG_MAX_LEVEL_DEFAULT=LTrace ${SAN_FAST}")
+	set(CMAKE_EXE_LINKER_FLAGS_VERIFY_FAST "${SAN_FAST}")
+	set(CMAKE_SHARED_LINKER_FLAGS_VERIFY_FAST "${SAN_FAST}")
+	add_compile_options("$<$<CONFIG:Verify_Fast>:${STDLIB_HARDENING_2};${STDLIB_DEBUGGING}>")
+
+	set(SAN_EXT "-fsanitize=address -fsanitize=undefined -fno-sanitize=alignment")
+	set(CMAKE_C_FLAGS_VERIFY_EXTENSIVE_FAST "${SHARED} ${NATIVE} -O3 ${SAN_EXT}")
+	set(CMAKE_CXX_FLAGS_VERIFY_EXTENSIVE_FAST "${SHARED} ${NATIVE} -O3 -DPERF=1 -DLOG_MAX_LEVEL_DEFAULT=LTrace ${SAN_EXT}")
+	set(CMAKE_EXE_LINKER_FLAGS_VERIFY_EXTENSIVE_FAST "${SAN_EXT}")
+	set(CMAKE_SHARED_LINKER_FLAGS_VERIFY_EXTENSIVE_FAST "${SAN_EXT}")
+	add_compile_options("$<$<CONFIG:Verify_Extensive_Fast>:${STDLIB_HARDENING_3};${STDLIB_DEBUGGING}>")
+
+	set(CMAKE_C_FLAGS_VERIFY_EXTENSIVE_DEBUG "${SHARED} ${NATIVE} -O0 ${SAN_EXT}")
+	set(CMAKE_CXX_FLAGS_VERIFY_EXTENSIVE_DEBUG "${SHARED} ${NATIVE} -O0 -DPERF=0 -DLOG_MAX_LEVEL_DEFAULT=LTrace ${SAN_EXT}")
+	set(CMAKE_EXE_LINKER_FLAGS_VERIFY_EXTENSIVE_DEBUG "${SAN_EXT}")
+	set(CMAKE_SHARED_LINKER_FLAGS_VERIFY_EXTENSIVE_DEBUG "${SAN_EXT}")
+	add_compile_options("$<$<CONFIG:Verify_Extensive_Debug>:${STDLIB_HARDENING_3};${STDLIB_DEBUGGING}>")
+
+	set(SAN_T "-fsanitize=thread")
+	set(CMAKE_C_FLAGS_SANITIZE_THREAD "${SHARED} ${NATIVE} -O3 -DNDEBUG ${SAN_T}")
+	set(CMAKE_CXX_FLAGS_SANITIZE_THREAD "${SHARED} ${NATIVE} -O3 -DNDEBUG -DEIGEN_NO_DEBUG -DPERF=1 ${SAN_T}")
+	set(CMAKE_EXE_LINKER_FLAGS_SANITIZE_THREAD "${SAN_T}")
+	set(CMAKE_SHARED_LINKER_FLAGS_SANITIZE_THREAD "${SAN_T}")
+	add_compile_options("$<$<CONFIG:Sanitize_Thread>:${STDLIB_HARDENING_2}>")
+
+	set(SAN_M "-fsanitize=memory")
+	set(CMAKE_C_FLAGS_SANITIZE_MEMORY "${SHARED} ${NATIVE} -O1 -DNDEBUG ${SAN_M} -fno-optimize-sibling-calls")
+	set(CMAKE_CXX_FLAGS_SANITIZE_MEMORY "${SHARED} ${NATIVE} -O1 -DNDEBUG -DEIGEN_NO_DEBUG -DPERF=1 ${SAN_M} -fno-optimize-sibling-calls")
+	set(CMAKE_EXE_LINKER_FLAGS_SANITIZE_MEMORY "${SAN_M}")
+	set(CMAKE_SHARED_LINKER_FLAGS_SANITIZE_MEMORY "${SAN_M}")
+	add_compile_options("$<$<CONFIG:Sanitize_Memory>:${STDLIB_HARDENING_2}>")
+
+	add_subdirectory(dependencies)
+
+	find_package(PkgConfig REQUIRED)
+	pkg_check_modules(DBUS REQUIRED dbus-1)
+
+	set(SERVER_LIBS
+		Eigen3::Eigen
+		Ceres::ceres
+		vrpn quat
+		libusb
+		turbojpeg
+		udev m)
+
+	set(INTERFACE_LIBS
+		Eigen3::Eigen
+		glfw
+		vrpn quat
+		${DBUS_LINK_LIBRARIES} GL)
+
+	set(SHARED_OPTIONS
+		-ffunction-sections -fpic -mshstk
+		-ffp-contract=fast -fno-math-errno -fno-signed-zeros -fno-trapping-math
+		$<$<COMPILE_LANGUAGE:CXX>:-Wno-deprecated-enum-enum-conversion -Wno-unknown-attributes>)
+
+	add_executable(astertrack-server ${SOURCES_SERVER})
+	set_target_properties(astertrack-server PROPERTIES BUILD_RPATH "$ORIGIN")
+	set_target_properties(astertrack-server PROPERTIES INSTALL_RPATH "$ORIGIN")
+	target_compile_definitions(astertrack-server PRIVATE ${COMMON_DEFINES})
+	target_compile_options(astertrack-server PRIVATE ${SHARED_OPTIONS})
+	target_link_libraries(astertrack-server PRIVATE ${SERVER_LIBS})
+	target_sources(astertrack-server PRIVATE "${PROJECT_SOURCE_DIR}/dependencies/sources/hidapi/linux/hid.c")
+	target_include_directories(astertrack-server PRIVATE ${COMMON_INCLUDES})
+
+	add_library(astertrack-interface MODULE ${SOURCES_INTERFACE})
+	set_target_properties(astertrack-interface PROPERTIES PREFIX "") # no libastertrack-interface
+	target_compile_definitions(astertrack-interface PRIVATE ${COMMON_DEFINES})
+	target_compile_options(astertrack-interface PRIVATE ${SHARED_OPTIONS})
+	target_link_libraries(astertrack-interface PRIVATE ${INTERFACE_LIBS})
+	target_sources(astertrack-interface PRIVATE "${PROJECT_SOURCE_DIR}/dependencies/sources/nativefiledialog-extended/nfd_portal.cpp")
+	target_include_directories(astertrack-interface PRIVATE ${COMMON_INCLUDES}
+		"${PROJECT_SOURCE_DIR}/dependencies/sources/imgui"
+		${DBUS_INCLUDE_DIRS}
+	)
+
+	set_property(TARGET astertrack-server PROPERTY CXX_STANDARD 20)
+	set_property(TARGET astertrack-server PROPERTY CXX_EXTENSIONS OFF)
+	set_property(TARGET astertrack-interface PROPERTY CXX_STANDARD 20)
+	set_property(TARGET astertrack-interface PROPERTY CXX_EXTENSIONS OFF)
+
+	target_link_options(astertrack-server PRIVATE $<$<CONFIG:Release,Release_Native>:-Wl$<COMMA>--gc-sections>)
+	target_link_options(astertrack-interface PRIVATE $<$<CONFIG:Release,Release_Native>:-Wl$<COMMA>--gc-sections>)
+
+	add_dependencies(astertrack-server recompile_info)
+
+	# Generate symbols servers should export (instead of all) from symbols interface actually uses
+	set(SYMBOL_REGEX ${PROJECT_SOURCE_DIR}/distrib/exclude-library-symbols.regex)
+	set(INTERFACE_LIB "${CMAKE_CURRENT_BINARY_DIR}/astertrack-interface.so")
+	set(INTERFACE_USED "${CMAKE_CURRENT_BINARY_DIR}/interface_used_symbols.txt")
+	set(SERVER_EXPORT "${CMAKE_CURRENT_BINARY_DIR}/server_exported_symbols.list")
+	add_custom_command(
+		OUTPUT "${SERVER_EXPORT}" "${INTERFACE_USED}"
+		COMMAND nm -D --undefined-only --format=posix '${INTERFACE_LIB}' | awk '{print $$1}' | sort -u | grep -Ev -f '${SYMBOL_REGEX}' > ${INTERFACE_USED}
+		COMMAND echo '{' > ${SERVER_EXPORT}
+		COMMAND sed 's/$$/\;/' '${INTERFACE_USED}' >> ${SERVER_EXPORT}
+		COMMAND echo '}\;' >> ${SERVER_EXPORT}
+		DEPENDS astertrack-interface
+	)
+
+	# Only enable this step for Release where LTO can make use of it
+	# In Debug, allow a newly build interface to link to new symbols 
+	set(EXPLICIT "$<CONFIG:Release,Release_Native>")
+	add_custom_target(server_exported_symbols DEPENDS "$<${EXPLICIT}:${SERVER_EXPORT}>")
+	add_dependencies(astertrack-server server_exported_symbols)
+	target_link_options(astertrack-server PRIVATE $<${EXPLICIT}:-Wl$<COMMA>--export-dynamic-symbol-list=${SERVER_EXPORT}>$<$<NOT:${EXPLICIT}>:-rdynamic>)
+
+	# Post-build: strip and separate debug symbols
+	add_custom_command(TARGET astertrack-interface POST_BUILD
+		COMMAND objcopy --only-keep-debug $<TARGET_FILE:astertrack-interface> $<TARGET_FILE_DIR:astertrack-interface>/$<TARGET_FILE_NAME:astertrack-interface>.debug
+		COMMAND strip -S $<TARGET_FILE:astertrack-interface>
+		COMMAND objcopy --add-gnu-debuglink=$<TARGET_FILE_DIR:astertrack-interface>/$<TARGET_FILE_NAME:astertrack-interface>.debug $<TARGET_FILE:astertrack-interface>
+	)
+
+	# Post-build: strip and separate debug symbols
+	add_custom_command(TARGET astertrack-server POST_BUILD
+		COMMAND objcopy --only-keep-debug $<TARGET_FILE:astertrack-server> $<TARGET_FILE_DIR:astertrack-server>/$<TARGET_FILE_NAME:astertrack-server>.debug
+		COMMAND strip -S $<TARGET_FILE:astertrack-server>
+		COMMAND objcopy --add-gnu-debuglink=$<TARGET_FILE_DIR:astertrack-server>/$<TARGET_FILE_NAME:astertrack-server>.debug $<TARGET_FILE:astertrack-server>
+	)
+
+	install(TARGETS astertrack-server DESTINATION .)
+	install(TARGETS astertrack-interface DESTINATION .)
+
+endif()
+
+if(DEFINED WORKING_BUILD_DIR AND WORKING_BUILD_DIR)
+
+	if(IS_ABSOLUTE "${WORKING_BUILD_DIR}")
+		set(TGT_DIR "${WORKING_BUILD_DIR}")
+	else()
+		set(TGT_DIR "${PROJECT_SOURCE_DIR}/${WORKING_BUILD_DIR}")
+	endif()
+	file(MAKE_DIRECTORY "${TGT_DIR}")
+
+	if(MSVC)
+		add_custom_command(TARGET astertrack POST_BUILD
+			COMMAND ${CMAKE_COMMAND} -E create_hardlink $<TARGET_FILE_DIR:astertrack>/astertrack.exe ${TGT_DIR}/astertrack.exe
+			COMMAND ${CMAKE_COMMAND} -E create_hardlink $<TARGET_FILE_DIR:astertrack>/astertrack.pdb ${TGT_DIR}/astertrack.pdb
+		)
+	else()
+		add_custom_command(TARGET astertrack-server POST_BUILD
+			COMMAND ${CMAKE_COMMAND} -E create_symlink ${CMAKE_CURRENT_BINARY_DIR}/astertrack-server ${TGT_DIR}/astertrack-server
+			COMMAND ${CMAKE_COMMAND} -E create_symlink ${CMAKE_CURRENT_BINARY_DIR}/astertrack-server.debug ${TGT_DIR}/astertrack-server.debug
+		)
+		add_custom_command(TARGET astertrack-interface POST_BUILD
+			COMMAND ${CMAKE_COMMAND} -E create_symlink ${CMAKE_CURRENT_BINARY_DIR}/astertrack-interface.so ${TGT_DIR}/astertrack-interface.so
+			COMMAND ${CMAKE_COMMAND} -E create_symlink ${CMAKE_CURRENT_BINARY_DIR}/astertrack-interface.so.debug ${TGT_DIR}/astertrack-interface.so.debug
+		)
+	endif()
+
+	# compile_commands are created on initial configure, but also symlink it when switching build types
+	if(NOT ${CMAKE_CURRENT_BINARY_DIR} STREQUAL ${TGT_DIR})
+		file(CREATE_LINK ${CMAKE_CURRENT_BINARY_DIR}/compile_commands.json ${TGT_DIR}/compile_commands.json SYMBOLIC)
+		add_custom_target(copy_compile_commands ALL
+			COMMAND ${CMAKE_COMMAND} -E create_symlink ${CMAKE_CURRENT_BINARY_DIR}/compile_commands.json ${TGT_DIR}/compile_commands.json
+		)
 	endif()
 
 endif()
 
-# Force rebuild of version which includes a build indentifiercma
-add_custom_target(
-	recompile_info
-	COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_CURRENT_SOURCE_DIR}/source/version.cpp"
-)
-add_dependencies(astertrack recompile_info)
+install(FILES ${PROJECT_SOURCE_DIR}/README.md DESTINATION .)
+install(DIRECTORY ${PROJECT_SOURCE_DIR}/licenses DESTINATION .)
+install(DIRECTORY ${PROJECT_SOURCE_DIR}/resources/icons DESTINATION resources)
+install(DIRECTORY ${PROJECT_SOURCE_DIR}/resources/fonts DESTINATION resources)
+install(FILES ${PROJECT_SOURCE_DIR}/resources/astertrack_icon_release.png DESTINATION resources RENAME astertrack_icon.png)
+install(FILES ${PROJECT_SOURCE_DIR}/resources/astertrack_icon_release.svg DESTINATION resources RENAME astertrack_icon.svg)
+install(FILES ${PROJECT_SOURCE_DIR}/config/lens_presets_builtin.json DESTINATION config)
+install(FILES ${PROJECT_SOURCE_DIR}/config/general_config.json DESTINATION config)
+install(FILES ${PROJECT_SOURCE_DIR}/config/camera_simulated.json DESTINATION config)
+install(FILES ${PROJECT_SOURCE_DIR}/config/Target_Ring.obj DESTINATION config)
+install(FILES ${PROJECT_SOURCE_DIR}/config/Target_Sparse.obj DESTINATION config)
+install(DIRECTORY DESTINATION store/trackers)
+
+if(WIN32)
+	# Windows desktop integration
+else()
+	install(FILES ${PROJECT_SOURCE_DIR}/distrib/astertrack.desktop DESTINATION .)
+	install(FILES ${PROJECT_SOURCE_DIR}/distrib/40-astertrack.rules DESTINATION .)
+	install(PROGRAMS ${PROJECT_SOURCE_DIR}/distrib/install.sh DESTINATION .)
+endif()

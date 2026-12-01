@@ -1,0 +1,93 @@
+# ========================================
+# libusb CMake build
+# ========================================
+
+set(LIBUSB_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/libusb")
+set(LIBUSB_PROJECT_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+
+add_library(libusb STATIC)
+
+# To be consistent with mainline libusb build system(s)
+set_target_properties(libusb PROPERTIES OUTPUT_NAME "usb-1.0" PREFIX lib)
+set_target_properties(libusb PROPERTIES ARCHIVE_OUTPUT_NAME "usb-1.0" IMPORT_PREFIX lib)
+
+target_sources(libusb PRIVATE
+  "${LIBUSB_SOURCE_DIR}/core.c"
+  "${LIBUSB_SOURCE_DIR}/descriptor.c"
+  "${LIBUSB_SOURCE_DIR}/hotplug.c"
+  "${LIBUSB_SOURCE_DIR}/io.c"
+  "${LIBUSB_SOURCE_DIR}/strerror.c"
+  "${LIBUSB_SOURCE_DIR}/sync.c"
+)
+
+target_include_directories(libusb PRIVATE "${LIBUSB_SOURCE_DIR}")
+target_include_directories(libusb PUBLIC "${LIBUSB_PROJECT_DIR}")
+
+if(WIN32)
+
+  target_sources(libusb PRIVATE
+    "${LIBUSB_SOURCE_DIR}/os/events_windows.c"
+    "${LIBUSB_SOURCE_DIR}/os/threads_windows.c"
+    "${LIBUSB_SOURCE_DIR}/os/windows_common.c"
+    "${LIBUSB_SOURCE_DIR}/os/windows_hotplug.c"
+    "${LIBUSB_SOURCE_DIR}/os/windows_winusb.c"
+    "${LIBUSB_SOURCE_DIR}/os/windows_usbdk.c"
+    "${LIBUSB_SOURCE_DIR}/libusb-1.0.def"
+    "${LIBUSB_SOURCE_DIR}/libusb-1.0.rc"
+  )
+
+  target_include_directories(libusb PUBLIC "${LIBUSB_PROJECT_DIR}/msvc")
+
+  target_compile_definitions(libusb PRIVATE
+    _WIN32_WINNT=_WIN32_WINNT_VISTA
+    _CRT_SECURE_NO_WARNINGS
+  )
+
+  target_compile_options(libusb PRIVATE
+    /wd4127 /wd4200 /wd4201 /wd4324 /wd4996
+  )
+
+  target_link_libraries(libusb PRIVATE
+    kernel32.lib
+    user32.lib
+    gdi32.lib
+    shell32.lib
+    ole32.lib
+  )
+
+else()
+
+  # Generate config.h via autotools (only once, if not already present)
+  if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/config.h")
+    execute_process(
+      COMMAND ./bootstrap.sh
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+      RESULT_VARIABLE _bootstrap_result
+    )
+    if(NOT _bootstrap_result EQUAL 0)
+      message(FATAL_ERROR "bootstrap.sh failed for libusb")
+    endif()
+    execute_process(
+      COMMAND ./configure
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+      RESULT_VARIABLE _configure_result
+    )
+    if(NOT _configure_result EQUAL 0)
+      message(FATAL_ERROR "configure failed for libusb")
+    endif()
+  endif()
+
+  target_sources(libusb PRIVATE
+    "${LIBUSB_SOURCE_DIR}/os/events_posix.c"
+    "${LIBUSB_SOURCE_DIR}/os/threads_posix.c"
+  )
+
+  target_sources(libusb PRIVATE
+    "${LIBUSB_SOURCE_DIR}/os/linux_usbfs.c"
+    "${LIBUSB_SOURCE_DIR}/os/linux_netlink.c"
+    "${LIBUSB_SOURCE_DIR}/os/linux_udev.c"
+  )
+
+  target_link_libraries(libusb PRIVATE dl udev)
+
+endif()

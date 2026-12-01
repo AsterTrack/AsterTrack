@@ -28,7 +28,7 @@ SOFTWARE.
 
 #define VRPN_USE_WINSOCK2
 
-#include "vrpn/vrpn_BaseClass.h"
+#include "vrpn_BaseClass.h"
 
 class VRPN_API vrpn_IMU : public vrpn_BaseClass {
 public:

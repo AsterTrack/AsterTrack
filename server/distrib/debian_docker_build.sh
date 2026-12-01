@@ -12,22 +12,28 @@ if [[ -z $ROOT_DIR ]]; then
 fi
 
 BUILD_TYPE=$2
-if [[ -z $BUILD_TYPE ]]; then
-	BUILD_TYPE=release
+if [[ -z ${BUILD_TYPE} ]]; then
+	BUILD_TYPE=Release
 fi
 
 BUILD_CONFIG=$3
-if [[ -z $BUILD_CONFIG ]]; then
-	BUILD_CONFIG=clang-libc-static
+if [[ -z ${BUILD_CONFIG} ]]; then
+	BUILD_CONFIG=Clang_LibC_Static
 fi
 
 DOCKER_IMAGE=astertrack-debian-12-llvm-build-env
 
-if [ -z "$(docker images -q $DOCKER_IMAGE 2> /dev/null)" ]; then
+# Medium-effort switch between rootful and rootless installations
+DOCKER="docker"
+if ! docker info >/dev/null 2>&1; then
+    DOCKER="sudo docker"
+fi
+
+if [ -z "$($DOCKER images -q $DOCKER_IMAGE 2> /dev/null)" ]; then
     ./setup_docker_image.sh
 fi
 
-if [ -z "$(docker images -q $DOCKER_IMAGE 2> /dev/null)" ]; then
+if [ -z "$($DOCKER images -q $DOCKER_IMAGE 2> /dev/null)" ]; then
     exit 1
 fi
 
@@ -37,31 +43,29 @@ mkdir -p "$ROOT_DIR/AsterTrack"
 cp -r "$PROJ_DIR/.git" "$ROOT_DIR/AsterTrack/"
 pushd "$ROOT_DIR/AsterTrack/"
 git restore .
+git clean -f
+rm -rf server/build
+git submodule update --init --recursive
+git submodule foreach git reset --hard
 popd
 
 # Run build in docker container
-docker run --rm -v "$(pwd)/$ROOT_DIR/AsterTrack":/AsterTrack -w "/" --entrypoint /bin/bash $DOCKER_IMAGE -c "
-
-# Build AsterTrack dependencies
-cd AsterTrack/server/
-pushd dependencies
-./clean.sh
-./build.sh docker-release
-popd
-
-# Build AsterTrack application
-make BUILD_CONFIG=$BUILD_CONFIG BUILD_TYPE=$BUILD_TYPE -j\$(nproc --ignore=2)
-" $@
+$DOCKER run --rm -v "$(pwd)/$ROOT_DIR/AsterTrack":/AsterTrack -w "/AsterTrack/server/" -u $(id -u ${USER}):$(id -g ${USER}) --entrypoint /bin/bash $DOCKER_IMAGE -c "
+set -e
+cmake -S . -B build -DBUILD_CONFIG=${BUILD_CONFIG} -DCMAKE_BUILD_TYPE=${BUILD_TYPE}
+cmake --build build -j $(nproc --ignore=2)
+cmake --install build --prefix install
+"
 
 BUILD_DIR=$PROJ_DIR/server/build
-TARGET_DIR=$BUILD_DIR/DOCKER-$BUILD_CONFIG-$BUILD_TYPE/
+TARGET_DIR=$BUILD_DIR/DOCKER_${BUILD_CONFIG}_${BUILD_TYPE}/
 mkdir -p $TARGET_DIR
-cp $ROOT_DIR/AsterTrack/server/build/$BUILD_CONFIG-$BUILD_TYPE/astertrack-* $TARGET_DIR
-cp $ROOT_DIR/AsterTrack/server/build/libusb* $TARGET_DIR
-if [[ "$EUID" == 0 ]]; then
-    chown -R $(who am i | awk '{print $1}') $TARGET_DIR
-fi
+cp -r $ROOT_DIR/AsterTrack/server/install $TARGET_DIR/
+cp $ROOT_DIR/AsterTrack/server/build/astertrack-* $TARGET_DIR/
 
-rm -f $BUILD_DIR/astertrack*
+rm $BUILD_DIR/astertrack*
 ln -sr $TARGET_DIR/astertrack* $BUILD_DIR/
-cp -u $TARGET_DIR/libusb* $BUILD_DIR/
+
+rm -r $PROJ_DIR/server/distrib/package
+mkdir -p $PROJ_DIR/server/distrib/package
+cp -r $ROOT_DIR/AsterTrack/server/install/* $PROJ_DIR/server/distrib/package/

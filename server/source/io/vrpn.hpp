@@ -35,8 +35,8 @@ SOFTWARE.
 
 #define VRPN_USE_WINSOCK2
 
-#include "vrpn/vrpn_Tracker.h"
-#include "vrpn/vrpn_Connection.h"
+#include "vrpn_Tracker.h"
+#include "vrpn_Connection.h"
 
 
 /*

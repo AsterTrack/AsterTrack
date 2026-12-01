@@ -9,18 +9,17 @@ While they are tightly integrated, the UI is also clearly separated from the ser
 
 #### Linux
 If you want to build & develop normally:
-- Depending on the compiling toolchain (COMPILER input to Makefile):
-  - clang-libc: `clang`, `libc++`, `libomp5`/`openmp`
-  - clang-std: `clang`
-  - gcc: `gcc`, `g++` (not recommended, about 10x slower due to heavy template usage)
-- If using clangd for development: `clangd`, `bear`
-- Build tools: `cmake`, `autoconf`, `automake`, `libtool`, `unzip`, `wget`
+- Depending on the compiling toolchain:
+  - Clang_LibC: `clang`, `libc++`, `libomp5`/`openmp`
+  - Clang_StdCpp: `clang`
+  - GCC: `gcc`, `g++` (not recommended, about 10x slower due to heavy template usage)
+- If using clangd for development: `clangd`
+- Build tools: `cmake`, `autoconf`, `automake`, `libtool`
 - OpenGL **development** libraries: `libgl1-mesa`, `libglu1-mesa`, `libglew`
 - Wayland **development** libraries: `libwayland`, `libxkbcommon`
 - X11 **development** libraries: `libxcursor`, `libxrandr`, `libxinerama`, `libxi`
 - System **development** libraries: `libudev`, `libdbus`
 - TurboJPEG: `libturbojpeg`/`libturbojpeg0`
-- wget for fetching dependencies
 
 Or use the release build tooling with limited development capabilities:
 - will setup a Debian 12 environment (GLIBC v2.36) and install dependencies
@@ -53,51 +52,28 @@ Also make sure that <a href="https://docs.microsoft.com/en-us/cpp/build/building
 
 **2. turbojpeg** <br>
 Get the latest 3.x release from the <a href="https://github.com/libjpeg-turbo/libjpeg-turbo/releases">libjpeg-turbo github</a> (`libjpeg-turbo-3.x.x-vc-x64.exe`) <br>
-You can run the file to install turbojpeg system-wide, just make sure to update the paths in CMakeLists.txt (it defaults to `C:/libjpeg-turbo64`). <br>
-Alternatively, you can extract it with 7-Zip and put the library files (`turbojpeg.lib` and `turbojpeg-static.lib`) into `dependencies/lib/win` as well as the include file `turbojpeg.h` into `dependencies/include`.
+You can run the file to install turbojpeg system-wide, just make sure to update the paths in CMakeLists.txt (it defaults to `C:/libjpeg-turbo64`).
 
 #### VS Code
 Additional extensions for development in VS Code: <br>
-<i>Recommended</i>: clangd (llvm-vs-code-extensions) and CodeLLDB (vadimcn) extensions. Build Clangd Database using task "Build (clangd)". <br>
+<i>Recommended</i>: clangd (llvm-vs-code-extensions) and CodeLLDB (vadimcn) extensions. <br>
+Note: On Windows, you may need to explicitly generate the compile_commands.json for clangd using the provided task. <br>
 Alternatively: C/C++ (microsoft)
-
-### Dependencies
-To create a minimal build of the dependencies custom build scripts are provided. <br>
-Note none of these are installing any systemwide files, after the clean operation the only changed files are in the projects include/ and lib/ folders. <br>
-
-#### VS Code
-Run Task "Build All Dependencies" and select "normal" or "release" as mode.
-If successful (try building the program itself), you can run "Clean All Dependencies".
-
-#### Manually
-<b>For Windows</b> Make sure you are in vcvars64 environment of MSVC. Usually that means the "x64 Native Tools Command Prompt" that is setup after install of the Build Tools. Make sure NOT to use the x86 version.
-
-While in the dependencies subfolder, you can fetch and build all dependencies as follows (*.bat on Windows and *.sh on Linux):
-  - `build.[sh/bat] [release/debug]`
-  - If successful: `clean.[sh/bat] all`
-
-To make it easier to debug problems, you can enter each individual dependencies/buildfiles/* directory and execute the corresponding scripts:
-  - `fetch.[sh/bat]`
-  - `build.[sh/bat] source [release/debug]`
-  - If successful: `clean.[sh/bat] source all`
-
-
-NOTE: On windows, both release and debug builds of the application by default expect the corresponding release and debug builds of the dependencies. This can be disabled if you do not need to debug the dependencies:  <br>
-In CMakeLists.txt, change `set(LIB_DIR ${PLT_LIB_DIR}/debug)` to `set(LIB_DIR ${PLT_LIB_DIR}/release)` <br>
 
 ### Compilation
 
 #### VS Code
-Run task "Build" or "Build (clangd)" if you use the clangd extension. Then select appropriate build configuration (recommended: clang-libc or clang-std, debug-fast or verify-fast).
+**On Linux** you will need to run tasks "Configure" once for every build combination, then just "Build". You will be asked to select the appropriate build configuration (recommended: Clang_LibC or Clang_StdCpp) and build type (for development: Debug_Fast or Verify_Fast). <br>
+**On Windows** you only need to run the task "Configure" once, then run "Build" and select among the build types.
 
 #### Manually
 **Linux** (in server directory):
-  - `make BUILD_CONFIG=clang-libc BUILD_TYPE=debug-fast -j$(nproc --ignore=2)`
+  - `cmake -S . -B build -DBUILD_CONFIG=Clang_LibC -DCMAKE_BUILD_TYPE=Debug_Fast`
+  - `cmake --build build -j$(nproc --ignore=2)`
 
 **Windows** (in server directory, in vcvars64 environment):
-  - `mkdir build & cd build`
-  - `cmake -DCMAKE_BUILD_TYPE=Release ..`
-  - `msbuild astertrack.sln -p:Configuration=Release`
+  - `cmake -S . -B build`
+  - `cmake --build build --config Debug_Fast`
 
 ### Linux Permissions
 To make sure the program has access to the controller usb device (both for tracking and for flashing):

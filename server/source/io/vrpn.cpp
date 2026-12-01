@@ -25,7 +25,7 @@ SOFTWARE.
 
 #include "vrpn.hpp"
 
-#include "vrpn/quat.h"
+#include "quat.h"
 
 #include "imu/device.hpp"
 

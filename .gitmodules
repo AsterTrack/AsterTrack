@@ -1,0 +1,26 @@
+[submodule "eigen"]
+	path = server/dependencies/eigen
+	url = https://gitlab.com/libeigen/eigen.git
+	shallow = true
+
+[submodule "ceres"]
+	path = server/dependencies/ceres
+	url = https://github.com/ceres-solver/ceres-solver.git
+	shallow = true
+	ignore = dirty
+
+[submodule "libusb"]
+	path = server/dependencies/libusb
+	url = https://github.com/libusb/libusb.git
+	shallow = true
+	ignore = untracked
+
+[submodule "vrpn"]
+	path = server/dependencies/vrpn
+	url = https://github.com/Seneral/vrpn.git
+	shallow = true
+
+[submodule "glfw"]
+	path = server/dependencies/glfw
+	url = https://github.com/Seneral/glfw.git
+	shallow = true

@@ -2,211 +2,148 @@
 	"version": "2.0.0",
 	"tasks": [
 		{
+			"label": "Init submodules",
+			"type": "shell",
+			"group": "build",
+			"command": "git submodule update --init --recursive --depth 1",
+		},
+		{
+			"label": "Reset submodules",
+			"type": "shell",
+			"group": "build",
+			"command": "git submodule foreach git reset --hard",
+		},
+		{
+			"label": "Configure",
+			"type": "shell",
+			"group": "build",
+			"linux": {
+				"command": "cmake -S . -B build/${input:linuxBuildConfig}_${input:linuxBuildType} -DBUILD_CONFIG=${input:linuxBuildConfig} -DCMAKE_BUILD_TYPE=${input:linuxBuildType} -DWORKING_BUILD_DIR=build",
+			},
+			"windows": {
+				"command": "cmake -S . -B build -DWORKING_BUILD_DIR=build",
+				"options": { "shell": { "executable": "cmd.exe", "args": [ "/d", "/c", "vcvars64.bat", "&&", "set", "CL=/MP", "&&"] } }
+			},
+			"dependsOn": [ "Init submodules", "Reset submodules" ],
+		},
+		{
 			"label": "Build",
 			"type": "shell",
 			"group": "build",
-			"command": "make",
-			"args": [ "BUILD_CONFIG=${input:linuxBuildConfig}", "BUILD_TYPE=${input:linuxBuildType}", "-j", "$(nproc", "--ignore=2)" ],
+			"linux": {
+				"command": "cmake --build build/${input:linuxBuildConfig}_${input:linuxBuildType} -j $(nproc --ignore=2)",
+			},
 			"windows": {
-				"command": "mkdir",
-				"args": [
-					"build", "&",
-					"cd", "build", "&&",
-					"cmake", "-DCMAKE_BUILD_TYPE=${input:buildType}", "-DCMAKE_VERBOSE_MAKEFILE=ON", "..", "&&",
-					"msbuild", "astertrack.slnx", "-p:Configuration=${input:buildType}"
-				],
-				"problemMatcher": "$msCompile",
+				"command": "cmake --build build --config ${input:winBuildType}",
 				"options": { "shell": { "executable": "cmd.exe", "args": [ "/d", "/c", "vcvars64.bat", "&&", "set", "CL=/MP", "&&"] } }
 			},
 			"runOptions": { "reevaluateOnRerun": false }
-			// To allow Rerun Last Task to skip prompting for type
 		},
 		{
-			"label": "Build (clangd)",
+			"label": "Clean One Build",
 			"type": "shell",
 			"group": "build",
-			"command": "mkdir",
-			"args": [
-				"-p", "build", "&",
-				"bear", "--output", "build/compile_commands.json", "--append", "--",
-				"make", "BUILD_CONFIG=${input:linuxBuildConfig}", "BUILD_TYPE=${input:linuxBuildType}", "-j", "$(nproc", "--ignore=2)",
-				// Sadly, "make --dry-run", does not work, it intercepts commands
-			],
-			"runOptions": { "reevaluateOnRerun": false }
+			"linux": { "command": "rm -r 'build/${input:linuxBuildConfig}_${input:linuxBuildType}'" },
+			"windows": { "command": "echo 'Not implemented on Windows!'" },
+		},
+		{
+			"label": "Clean All Builds",
+			"type": "shell",
+			"group": "build",
+			"linux": { "command": "rm -r build", },
+			"windows": { "command": "rmdir /s /q build", },
+		},
+		{
+			"label": "Generate compile_commands.json (clangd)",
+			"type": "shell",
+			"group": "build",
+			"linux": { "command": "echo 'Not required on Linux!'" },
+			"windows": {
+				"command": "rmdir /s /q build-gen & mkdir build-gen & mkdir build & pushd build-gen && cmake -G Ninja -DCMAKE_BUILD_TYPE=Debug .. && popd && copy build-gen\\compile_commands.json build & rmdir /s /q build-gen",
+				"options": { "shell": { "executable": "cmd.exe", "args": [ "/d", "/c", "vcvars64.bat", "&&", "set", "CL=/MP", "&&"] } }
+			},
+			"dependsOn": [ "Init submodules", "Reset submodules" ],
 		},
 		{
 			"label": "Build Release in Debian chroot Environment",
 			"type": "shell",
 			"group": "build",
-			"command": "sudo",
-			"args": [ "./debian_chroot_build.sh" ],
-			"options": { "cwd": "${workspaceFolder}/distrib/" },
-			// Currently, no verify or debug modes are supported due to the options of the clang custom build (bit tricky)
+			"linux": {
+				"command": "sudo ./debian_chroot_build.sh",
+				"options": { "cwd": "${workspaceFolder}/distrib/" },
+			},
+			"windows": { "command": "echo 'Not implemented on Windows!'" },
 		},
 		{
 			"label": "Build Debian Docker Image",
 			"type": "shell",
 			"group": "build",
-			"command": "sudo",
-			"args": [ "./setup_docker_image.sh" ],
-			"options": { "cwd": "${workspaceFolder}/distrib/" },
+			"linux": {
+				"command": "./setup_docker_image.sh",
+				"options": { "cwd": "${workspaceFolder}/distrib/" },
+			},
+			"windows": { "command": "echo 'Not implemented on Windows!'" },
 		},
 		{
 			"label": "Build Release in Debian Docker Container",
 			"type": "shell",
 			"group": "build",
-			"command": "sudo",
-			"args": [ "./debian_docker_build.sh" ],
-			"options": { "cwd": "${workspaceFolder}/distrib/" },
+			"linux": {
+				"command": "./debian_docker_build.sh",
+				"options": { "cwd": "${workspaceFolder}/distrib/" },
+			},
+			"windows": { "command": "echo 'Not implemented on Windows!'" },
 		},
 		{
 			"label": "Package AsterTrack Program",
 			"type": "shell",
 			"group": "build",
-			"command": "./package.sh && echo 'Compressing...' && tar -czf AsterTrack_Server.tar.gz package",
-			"options": { "cwd": "${workspaceFolder}/distrib/" },
-		},
-		{
-			"label": "Install AsterTrack Program",
-			"type": "shell",
-			"group": "build",
-			"command": "./package.sh && ./package/install.sh",
-			"options": { "cwd": "${workspaceFolder}/distrib/" },
+			"linux": {
+				"command": "rm -r distrib/package & cmake --install build/${input:linuxBuildConfig}_${input:linuxBuildType} --prefix distrib/package",
+			},
+			"windows": {
+				"command": "rmdir /s /q distrib/package & cmake --install build --prefix distrib/package",
+			},
 		},
 		{
 			"label": "Run AsterTrack",
 			"type": "shell",
 			"group": "test",
-			"presentation": { "reveal": "always", "panel": "new" },
-			"command": "${workspaceFolder}/build/astertrack-server",
-			"options": { "env": { 
-				"TSAN_OPTIONS": "ignore_noninstrumented_modules=1 suppressions=.vscode/tsan_suppression.txt",
-				"UBSAN_OPTIONS": "print_stacktrace=1",
-				"ASAN_OPTIONS": "detect_stack_use_after_return=1,detect_leaks=1",
-				"LSAN_OPTIONS": "suppressions=.vscode/lsan_suppression.txt",
-			} },
+			"linux": {
+				"command": "${workspaceFolder}/build/astertrack-server",
+				"options": { "env": { 
+					"TSAN_OPTIONS": "ignore_noninstrumented_modules=1 suppressions=.vscode/tsan_suppression.txt",
+					"UBSAN_OPTIONS": "print_stacktrace=1",
+					"ASAN_OPTIONS": "detect_stack_use_after_return=1,detect_leaks=1",
+					"LSAN_OPTIONS": "suppressions=.vscode/lsan_suppression.txt",
+				} },
+			},
 			"windows": {
 				"command": "${workspaceFolder}\\build\\astertrack.exe"
 			},
-			"runOptions": { "reevaluateOnRerun": false }
-			// To allow Rerun Last Task to skip prompting for type
 		},
-		{
-			"label": "Run AsterTrack - Static",
-			"type": "shell",
-			"group": "test",
-			"presentation": { "reveal": "always", "panel": "new" },
-			"command": "${workspaceFolder}/build/astertrack-static",
-			"options": { "env": { 
-				"TSAN_OPTIONS": "ignore_noninstrumented_modules=1 suppressions=.vscode/tsan_suppression.txt",
-				"ASAN_OPTIONS": "detect_stack_use_after_return=1,detect_leaks=1",
-				"LSAN_OPTIONS": "suppressions=.vscode/lsan_suppression.txt",
-			} },
-			"windows": {
-				"command": "${workspaceFolder}\\build\\astertrack.exe"
-			},
-			"runOptions": { "reevaluateOnRerun": false }
-			// To allow Rerun Last Task to skip prompting for type
-		},
-		{
-			"label": "Build All Dependencies",
-			"type": "shell",
-			"group": "build",
-			"presentation": { "reveal": "always", "panel": "new" },
-			"options": { "cwd": "${workspaceFolder}/dependencies" },
-			"command": "${workspaceFolder}/dependencies/build.sh",
-			"args": [ "${input:sanitizedOption}" ],
-			"windows": {
-				"command": "${workspaceFolder}\\dependencies\\build.bat",
-				"options": {
-					"cwd": "${workspaceFolder}\\dependencies",
-					"shell": { "executable": "cmd.exe", "args": [ "/d", "/c", "vcvars64.bat", "&&", "set", "CL=/MP", "&&"] }
-				},
-				"args": [ "${input:buildType}" ]
-			},
-			"runOptions": { "reevaluateOnRerun": false }
-			// To allow Rerun Last Task to skip prompting for type
-		},
-		{
-			"label": "Clean All Dependencies",
-			"type": "shell",
-			"group": "build",
-			"presentation": { "reveal": "always", "panel": "new" },
-			"options": { "cwd": "${workspaceFolder}/dependencies" },
-			"command": "${workspaceFolder}/dependencies/clean.sh",
-			"args": [ "${input:cleanType}" ],
-			"windows": {
-				"command": "${workspaceFolder}\\dependencies\\clean.bat",
-				"options": {
-					"cwd": "${workspaceFolder}\\dependencies",
-					"shell": { "executable": "cmd.exe", "args": [ "/d", "/c", "vcvars64.bat", "&&", "set", "CL=/MP", "&&"] }
-				},
-				"args": [ "${input:cleanType}" ]
-			},
-			"runOptions": { "reevaluateOnRerun": false }
-			// To allow Rerun Last Task to skip prompting for type
-		},
-		{
-			"label": "Build Specific Dependency",
-			"type": "shell",
-			"group": "build",
-			"presentation": { "reveal": "always", "panel": "new" },
-			"options": { "cwd": "${workspaceFolder}/dependencies/buildfiles/${input:depName}" },
-			"command": "${workspaceFolder}/dependencies/buildfiles/${input:depName}/fetch.sh",
-			"args": [ "&&", "${workspaceFolder}/dependencies/buildfiles/${input:depName}/build.sh", "${input:sanitizedOption}" ],
-			"windows": {
-				"command": "${workspaceFolder}\\dependencies\\buildfiles\\${input:depName}\\fetch.bat",
-				"args": [ "&&", "${workspaceFolder}\\dependencies\\buildfiles\\${input:depName}\\build.bat", "${input:buildType}" ],
-				"options": {
-					"cwd": "${workspaceFolder}\\dependencies\\buildfiles\\${input:depName}",
-					"shell": { "executable": "cmd.exe", "args": [ "/d", "/c", "vcvars64.bat", "&&", "set", "CL=/MP", "&&"] }
-				}
-			},
-			"runOptions": { "reevaluateOnRerun": false }
-			// To allow Rerun Last Task to skip prompting for type
-		}
 	],
 	"inputs": [
-		{ // Only release and debug builds on windows, for both dependency and main file
-			"id": "buildType",
+		{
+			"id": "winBuildType",
 			"description": "Build Type:",
-			"default": "release",
+			"default": "Debug_Fast",
 			"type": "pickString",
-			"options": [ "release", "debug" ]
-		},
-		{ // Allow sanitized builds on linux (gcc and clang)
-			"id": "linuxBuildType",
-			"description": "Build Type:",
-			"default": "debug-fast",
-			"type": "pickString",
-			"options": [ "verify-fast", "debug-fast", "debug", "release", "release-native", "sanitize-thread", "sanitize-memory", "verify-extensive-fast", "verify-extensive-debug" ]
-		},
-		{ // On Linux, allow selection of compiler
-			"id": "linuxBuildConfig",
-			"description": "Compiler:",
-			"default": "clang-libc",
-			"type": "pickString",
-			"options": [ "clang-libc", "clang-std", "gcc" ]
-		},
-		{ // On Linux, allow dependencies to be build with sanitized option on. Release/Debug not needed, all "release"
-			"id": "sanitizedOption",
-			"description": "Sanitize builds?:",
-			"default": "normal",
-			"type": "pickString",
-			"options": [ "normal", "sanitize-thread" ]
+			"options": [ "Release", "Debug", "Debug_Fast", "Verify" ]
 		},
 		{
-			"id": "depName",
-			"description": "Dependency name:",
+			"id": "linuxBuildType",
+			"description": "Build Type:",
+			"default": "Debug_Fast",
 			"type": "pickString",
-			"options": [ "Eigen", "glfw", "libusb", "vrpn", "ceres" ]
+			"options": [ "Verify_Fast", "Debug_Fast", "Debug", "Release", "Release_Native", "Sanitize_Thread", "Sanitize_Memory", "Verify_Extensive_Fast", "Verify_Extensive_Debug" ]
 		},
-		{ // Clean sources and build or just build
-			"id": "cleanType",
-			"description": "Clean Type:",
-			"default": "all",
+		{ // Selection of toolchain on linux
+			"id": "linuxBuildConfig",
+			"description": "Compiler:",
+			"default": "Clang_LibC",
 			"type": "pickString",
-			"options": [ "all", "build" ]
-		},
+			"options": [ "Clang_LibC", "Clang_StdCpp", "GCC" ]
+		}
 	]
 }

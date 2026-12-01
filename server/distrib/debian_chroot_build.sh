@@ -13,12 +13,12 @@ fi
 
 BUILD_TYPE=$2
 if [[ -z $BUILD_TYPE ]]; then
-	BUILD_TYPE=release
+	BUILD_TYPE=Release
 fi
 
 BUILD_CONFIG=$3
 if [[ -z $BUILD_CONFIG ]]; then
-	BUILD_CONFIG=clang-libc-static
+	BUILD_CONFIG=Clang_LibC_Static
 fi
 
 DEBIAN=bookworm
@@ -46,6 +46,9 @@ mkdir -p "$ROOT_DIR/AsterTrack"
 cp -r "$PROJ_DIR/.git" "$ROOT_DIR/AsterTrack/"
 pushd "$ROOT_DIR/AsterTrack/"
 git restore .
+git clean -f
+git submodule update --init --recursive
+git submodule foreach git reset --hard
 popd
 
 cp setup_toolchain_llvm.sh $ROOT_DIR/
@@ -56,6 +59,7 @@ cp setup_toolchain_llvm.sh $ROOT_DIR/
 
 # Auto-build LLVM, Dependencies and AsterTrack
 sudo chroot $ROOT_DIR env PATH=/usr/local/sbin:/usr/sbin:/usr/local/bin:/usr/bin bash -c "
+set -e
 /setup_toolchain_llvm.sh
 
 apt-get update -y
@@ -66,24 +70,23 @@ export PATH=/opt/toolchain/bin:\$PATH
 export CC=/opt/toolchain/bin/clang
 export CXX=/opt/toolchain/bin/clang++
 
-# Build AsterTrack dependencies
-cd AsterTrack/server/
-pushd dependencies
-./clean.sh
-./build.sh
-popd
-
 # Build AsterTrack application
-make BUILD_CONFIG=$BUILD_CONFIG BUILD_TYPE=$BUILD_TYPE -j\$(nproc --ignore=2)
+cd AsterTrack/server/
+cmake -S . -B build -DBUILD_CONFIG=${BUILD_CONFIG} -DCMAKE_BUILD_TYPE=${BUILD_TYPE}
+cmake --build build -j $(nproc --ignore=2)
+cmake --install build --prefix install
 "
 
 BUILD_DIR=$PROJ_DIR/server/build
-TARGET_DIR=$BUILD_DIR/CHROOT-$BUILD_CONFIG-$BUILD_TYPE
+TARGET_DIR=$BUILD_DIR/DOCKER_${BUILD_CONFIG}_${BUILD_TYPE}/
 mkdir -p $TARGET_DIR
-sudo cp $ROOT_DIR/AsterTrack/server/build/$BUILD_CONFIG-$BUILD_TYPE/astertrack-* $TARGET_DIR/
-sudo cp $ROOT_DIR/AsterTrack/server/build/libusb* $TARGET_DIR/
-sudo chown -R $(who am i | awk '{print $1}') $TARGET_DIR/
+sudo cp -r $ROOT_DIR/AsterTrack/server/install $TARGET_DIR/
+sudo cp $ROOT_DIR/AsterTrack/server/build/astertrack-* $TARGET_DIR/
+sudo chown -R $(id -u ${USER}):$(id -g ${USER}) $TARGET_DIR/
 
-rm -f $BUILD_DIR/astertrack*
+rm $BUILD_DIR/astertrack*
 ln -sr $TARGET_DIR/astertrack* $BUILD_DIR/
-cp -u $TARGET_DIR/libusb* $BUILD_DIR/
+
+rm -r $PROJ_DIR/server/distrib/package
+mkdir -p $PROJ_DIR/server/distrib/package
+cp -r $ROOT_DIR/AsterTrack/server/install/* $PROJ_DIR/server/distrib/package/

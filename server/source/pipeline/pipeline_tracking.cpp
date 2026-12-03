@@ -286,7 +286,7 @@ static bool detectTargetAsync(std::stop_token stopToken, PipelineState &pipeline
 				focus, frame->cameras.size(), pipeline.params.detect, pipeline.params.track, dormant.target.data);
 		}
 		procTimeMS = dtMS(start, sclock::now());
-		if (match2D->error.samples < pipeline.params.detect.minObservations.total
+		if (match2D->error.samples < pipeline.params.detect.init2d.minObservations.total
 			|| match2D->error.mean > (useProbe? pipeline.params.detect.probe.errorMax : pipeline.params.detect.search.errorMax))
 		{
 			TrackerRecord record{ dormant.id, useProbe? TrackingResult::PROBED_2D : TrackingResult::SEARCHED_2D, procTimeMS };
@@ -1364,7 +1364,7 @@ void UpdateTrackingPipeline(PipelineState &pipeline, std::vector<CameraPipeline*
 
 			// Cycle through methods to use (per target)
 			std::array<bool,2> options = {
-				config.search2D && focusPoints >= detect.minObservations.focus,
+				config.search2D && focusPoints >= detect.init2d.minObservations.focus,
 				config.probe2D && !singleCamera // Needs valid focusPos
 			};
 			opt = -1;
@@ -1436,7 +1436,7 @@ void UpdateTrackingPipeline(PipelineState &pipeline, std::vector<CameraPipeline*
 						focusCamera, frame->cameras.size(), pipeline.params.detect, pipeline.params.track, dormant.target.data);
 				}
 				float procTimeMS = dtMS(start, sclock::now());
-				if (match2D->error.samples < pipeline.params.detect.minObservations.total
+				if (match2D->error.samples < pipeline.params.detect.init2d.minObservations.total
 					|| match2D->error.mean > (useProbe? pipeline.params.detect.probe.errorMax : pipeline.params.detect.search.errorMax))
 				{
 					TrackerRecord record{ dormant.id, useProbe? TrackingResult::PROBED_2D : TrackingResult::SEARCHED_2D, procTimeMS };

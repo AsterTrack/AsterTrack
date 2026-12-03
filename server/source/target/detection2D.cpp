@@ -76,7 +76,7 @@ TargetMatch2D probeTarget2D(std::stop_token stopToken, const TargetCalibration3D
 	// Normalise pixel parameters to a fixed distance
 	std::vector<float> paramScale(calibs.size());
 	for (int c = 0; c < calibs.size(); c++)
-		paramScale[c] = params.normaliseDistance / (pos - calibs[c].transform.translation().cast<float>()).norm();
+		paramScale[c] = params.init2d.normaliseDistance / (pos - calibs[c].transform.translation().cast<float>()).norm();
 
 	if (stopToken.stop_requested())
 		return {};
@@ -112,7 +112,7 @@ TargetMatch2D probeTarget2D(std::stop_token stopToken, const TargetCalibration3D
 		{
 			if (relevantPoints2D[c].empty()) continue;
 			projectTarget(projected2D[c], relevantProjected2D[c],
-				target3D, calibs[c], targetMatch2D.pose, params.expandMarkerViewAngle);
+				target3D, calibs[c], targetMatch2D.pose, params.init2d.expandMarkerViewAngle);
 			if (relevantProjected2D[c].empty()) continue;
 
 			// Reused allocation of target matching data
@@ -133,7 +133,7 @@ TargetMatch2D probeTarget2D(std::stop_token stopToken, const TargetCalibration3D
 		if (targetMatch2D.error.samples >= params.probe.minObs)
 		{ // Initial optimisation, explicitly don't reevaluate as pixel errors to improve performance slightly
 			optimiseTargetPose<false>(calibs, points2D, properties, targetMatch2D, target3D,
-				Eigen::Isometry3f::Identity(), params.opt, false);
+				Eigen::Isometry3f::Identity(), params.init2d.opt, false);
 		}
 
 		itResults[i] = { targetMatch2D.error.samples, targetMatch2D.error.mean };
@@ -190,7 +190,7 @@ TargetMatch2D probeTarget2D(std::stop_token stopToken, const TargetCalibration3D
 		TargetMatch2D targetMatch2D = std::move(itMatches[it]);
 		TargetMatchError prevErrors = evaluateTargetPose(calibs, points2D, targetMatch2D, target3D);
 		TargetMatchError newErrors = optimiseTargetPose<false>(calibs, points2D, properties, targetMatch2D, target3D,
-			Eigen::Isometry3f::Identity(), params.opt);
+			Eigen::Isometry3f::Identity(), params.init2d.opt);
 		if (newErrors.samples > 0)
 		{
 			LOGC(LDebug, "          Reduced average pixel error of %d points from %.4fpx to %d inliers with %.4fpx error\n",
@@ -216,7 +216,7 @@ TargetMatch2D probeTarget2D(std::stop_token stopToken, const TargetCalibration3D
 	std::stable_sort(candSolutions.begin(), candSolutions.end(), conservativeOrder);
 
 	auto bestResult = candResults[candSolutions[0]];
-	if (bestResult.first < params.minObservations.total || bestResult.second > params.probe.errorMax)
+	if (bestResult.first < params.init2d.minObservations.total || bestResult.second > params.probe.errorMax)
 		return candMatches[candSolutions[0]];
 
 	return candMatches[candSolutions[0]];
@@ -276,7 +276,7 @@ static std::vector<Eigen::Isometry3f> bruteForcePoseCandidates(std::stop_token s
 
 			// Reproject target points and estimate 2D error
 			thread_local std::vector<Eigen::Vector2f> projected2D;
-			projectTarget(projected2D, target3D, calib, calib.transform.cast<float>()*poses[j], params.expandMarkerViewAngle);
+			projectTarget(projected2D, target3D, calib, calib.transform.cast<float>()*poses[j], params.init2d.expandMarkerViewAngle);
 			auto res = getMatchErrorApprox(points2D, projected2D, params.search.errorMax);
 			if (res.first >= itResults[i].first && res.second < itResults[i].second)
 			{
@@ -295,14 +295,14 @@ static std::vector<Eigen::Isometry3f> bruteForcePoseCandidates(std::stop_token s
 		[&itResults](const int &a, const int &b) { return itResults[a].first > itResults[b].first || (itResults[a].first == itResults[b].first && itResults[a].second < itResults[b].second); });
 
 	auto bestResult = itResults[bestSolutions[0]];
-	if (bestResult.first < params.minObservations.focus || bestResult.second > params.search.errorMax)
+	if (bestResult.first < params.init2d.minObservations.focus || bestResult.second > params.search.errorMax)
 		return {};
 
 	std::vector<Eigen::Isometry3f> poseCandidates;
 	poseCandidates.reserve(params.search.maxCandidates);
 	for (int it : bestSolutions)
 	{
-		if (itResults[it].first < params.minObservations.focus || itResults[it].second > bestResult.second*params.search.errorSigma || itResults[it].second > params.search.errorMax)
+		if (itResults[it].first < params.init2d.minObservations.focus || itResults[it].second > bestResult.second*params.search.errorSigma || itResults[it].second > params.search.errorMax)
 			break;
 		LOGC(LTrace, "    Considering pose candidate %d from iteration %d with %d matches and %fpx RMSE!",
 			(int)poseCandidates.size(), it, itResults[it].first, itResults[it].second*PixelFactor);
@@ -359,18 +359,18 @@ TargetMatch2D searchTarget2D(std::stop_token stopToken, const TargetCalibration3
 		targetMatch2D.points2D.resize(cameraCount);
 
 		// Project using initial pose estimate using only focus camera
-		projectTarget(projected2D, relevantProjected2D, target3D, calibs[focusCamera], pose, params.expandMarkerViewAngle);
-		if (relevantProjected2D.size() < params.minObservations.focus)
+		projectTarget(projected2D, relevantProjected2D, target3D, calibs[focusCamera], pose, params.init2d.expandMarkerViewAngle);
+		if (relevantProjected2D.size() < params.init2d.minObservations.focus)
 			continue;
 
 		// Normalise pixel parameters to 2m distance
-		float distFactor = params.normaliseDistance / (pose.translation() - calibs[focusCamera].transform.translation().cast<float>()).norm();
+		float distFactor = params.init2d.normaliseDistance / (pose.translation() - calibs[focusCamera].transform.translation().cast<float>()).norm();
 
 		// Add focus camera point matches using initial pose
 		auto &cameraMatches = targetMatch2D.points2D[focus];
 		matchTargetPointsRecover(*points2D[focusCamera], *properties[focusCamera], relevantPoints2D[focusCamera],
 			projected2D, relevantProjected2D, cameraMatches, matchData,
-			params.match, distFactor);
+			params.init2d.match, distFactor);
 
 		if (SHOULD_LOGC(LTrace))
 		{ // For debug only
@@ -378,11 +378,11 @@ TargetMatch2D searchTarget2D(std::stop_token stopToken, const TargetCalibration3
 			LOGC(LTrace, "    Candidate %d matched %d points in focus camera %u with error %fpx!",
 				i++, errors.samples, calibs[focusCamera].id, errors.mean*PixelFactor);
 		}
-		if (cameraMatches.size() < params.minObservations.focus)
+		if (cameraMatches.size() < params.init2d.minObservations.focus)
 			continue;
 
 		// Optimise and remove outliers
-		TargetMatchError errors = optimiseTargetPose<false>(calibs, points2D, properties, targetMatch2D, target3D, pose, params.opt, true, track.filter.pose.cov);
+		TargetMatchError errors = optimiseTargetPose<false>(calibs, points2D, properties, targetMatch2D, target3D, pose, params.init2d.opt, true, track.filter.pose.cov);
 		LOGC(LDebug, "        Optimised to %d points with error %fpx!",
 			errors.samples, errors.mean*PixelFactor);
 

@@ -227,21 +227,21 @@ void InterfaceState::UpdateTrackingParameters(InterfaceWindow &window)
 
 		BeginSection("2D: Verification Matching");
 		{
-			modified |= ScalarProperty<float>("Expand Marker View Angle", "", &params.expandMarkerViewAngle, &standard.expandMarkerViewAngle, -2.0f, 2.0f, 0.02f);
-			modified |= ScalarProperty<float>("Normalise for Distance", "m", &params.normaliseDistance, &standard.normaliseDistance, 0, 10, 0.5f);
+			modified |= ScalarProperty<float>("Expand Marker View Angle", "", &params.init2d.expandMarkerViewAngle, &standard.init2d.expandMarkerViewAngle, -2.0f, 2.0f, 0.02f);
+			modified |= ScalarProperty<float>("Normalise for Distance", "m", &params.init2d.normaliseDistance, &standard.init2d.normaliseDistance, 0, 10, 0.5f);
 
 			if (BeginCollapsingSubsection("Recover Matching Algorithm"))
 			{
-				modified |= matchSlowParamUI(params.match, standard.match);
+				modified |= matchSlowParamUI(params.init2d.match, standard.init2d.match);
 				EndCollapsingSubsection();
 			}
 
-			modified |= ScalarProperty<int>("Min Obs in Focus Cam", "", &params.minObservations.focus, &standard.minObservations.focus, 0, 50);
-			modified |= ScalarProperty<int>("Min total Observations", "", &params.minObservations.total, &standard.minObservations.total, 6, 50); // 6 needed to optimise 6 parameters
+			modified |= ScalarProperty<int>("Min Obs in Focus Cam", "", &params.init2d.minObservations.focus, &standard.init2d.minObservations.focus, 0, 50);
+			modified |= ScalarProperty<int>("Min total Observations", "", &params.init2d.minObservations.total, &standard.init2d.minObservations.total, 6, 50); // 6 needed to optimise 6 parameters
 
 			if (BeginCollapsingSubsection("Target Optimisation Options"))
 			{
-				modified |= tgtOptParamUI(params.opt, standard.opt);
+				modified |= tgtOptParamUI(params.init2d.opt, standard.init2d.opt);
 				EndCollapsingSubsection();
 			}
 		}

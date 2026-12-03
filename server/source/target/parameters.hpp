@@ -189,7 +189,7 @@ struct TargetDetectionParameters
 		//bool useSyntheticCov = true; // No alternative
 		float covSigma = 1000000; // Lower this?
 	} tri;
-	struct
+	struct init2d
 	{ // Initial 2D marker matching used in search and probe
 		float expandMarkerViewAngle = 0.0f;
 		float normaliseDistance = 5.0f;
@@ -200,7 +200,7 @@ struct TargetDetectionParameters
 			int focus = 6;
 			int total = 10;
 		} minObservations = {};
-	};
+	} init2d = {};
 };
 
 struct TargetMistrustParameters

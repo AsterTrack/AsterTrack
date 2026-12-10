@@ -1,0 +1,177 @@
+name: AsterTrack Release Build
+
+on:
+  # NOTE: Pull Requests wont work if they trigger an LLVM toolchain build, as they won't be able to write to ghcr
+  push:
+    branches: [ main, ci ]
+    tags: ['*']
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-slim
+    permissions:
+      contents: read
+      packages: read
+      
+    steps:
+  
+      - uses: actions/checkout@v7
+
+      - name: Check for existing docker image with same source hash
+        id: llvm_check_docker
+        env:
+          REPO: '${{ github.repository }}'
+        run: |
+          HASH1=$(sha256sum server/distrib/Dockerfile | cut -d ' ' -f 1)
+          HASH2=$(sha256sum server/distrib/setup_toolchain_llvm.sh | cut -d ' ' -f 1)
+          IMAGE_TAG=$(printf '%s%s' "$HASH1" "$HASH2" | sha256sum | cut -c1-17)
+          IMAGE="ghcr.io/${REPO,,}/llvm-toolchain:${IMAGE_TAG}"
+          echo "llvm_image=${IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "rebuild_llvm=true" >> "$GITHUB_OUTPUT"
+          if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
+            echo "rebuild_llvm=false" >> "$GITHUB_OUTPUT"
+          fi
+
+    outputs:
+      llvm_image: ${{ steps.llvm_check_docker.outputs.llvm_image }}
+      rebuild_llvm: ${{ steps.llvm_check_docker.outputs.rebuild_llvm == 'true' }}
+
+  build-llvm-image:
+    name: Build LLVM toolchain
+    needs: [ check ]
+    if: needs.check.outputs.rebuild_llvm == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      packages: write
+    steps:
+  
+      - uses: actions/checkout@v7
+    
+      - name: Build LLVM Toolchain
+        env:
+          LLVM_IMAGE: '${{ needs.check.outputs.llvm_image }}'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker build -t ${LLVM_IMAGE} -f server/distrib/Dockerfile server/distrib
+          docker image push ${LLVM_IMAGE}
+
+  build-server-linux:
+    name: Build Server for Linux
+    needs: [ check, build-llvm-image ]
+    if: |
+      always() && !cancelled() && needs.check.result == 'success' &&
+      (needs.build-llvm-image.result == 'skipped' || needs.build-llvm-image.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: read
+    steps:
+
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Load and build with LLVM toolchain
+        env:
+          LLVM_IMAGE: '${{ needs.check.outputs.llvm_image }}'
+        run: |
+          docker pull ${LLVM_IMAGE}
+          docker run --rm -v "$(pwd)":/AsterTrack -w "/AsterTrack/server/" --entrypoint /bin/bash ${LLVM_IMAGE} -c "
+            set -e
+            cmake -S . -B build -DBUILD_CONFIG=Clang_LibC_Static -DCMAKE_BUILD_TYPE=Release
+            cmake --build build
+            cmake --install build --prefix install
+            "
+
+      - name: Upload server install artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: astertrack-server-linux
+          path: server/install
+
+      - name: Upload server debug artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: astertrack-server-linux-debug-symbols
+          path: server/build/astertrack-*.debug
+
+  build-server-windows:
+    name: Build Server for Windows
+    needs: [ ]
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    steps:
+
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install libturbojpeg
+        env:
+          TJPEG_INSTALLER: 'https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.1/libjpeg-turbo-3.2.1-vc-x64.exe'
+        run: |
+          Invoke-WebRequest -Uri "$env:TJPEG_INSTALLER" -OutFile tjpeg.exe
+          7z.exe x tjpeg.exe -oC:\libjpeg-turbo64
+
+      - name: Find Visual Studio
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { throw "Could not find a Visual Studio installation" }
+          "VS=$vsPath" >> $env:GITHUB_ENV
+
+      - name: Build server with MSVC
+        run: |
+          # Equivalent of vcvars64.bat for PowerShell
+          Import-Module "$env:VS\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $env:VS -SkipAutomaticLocation -DevCmdArguments "-arch=x64 -host_arch=x64"
+          # Build with MSVC
+          cd server
+          cmake -S . -B build
+          cmake --build build --config Release
+          cmake --install build --prefix install
+
+      - name: Upload server install artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: astertrack-server-windows
+          path: server/install
+
+      - name: Upload server debug artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: astertrack-server-windows-debug-symbols
+          path: server/build/astertrack.pdb
+
+  create-release:
+    name: Create GitHub release from release packages
+    needs: [ build-server-linux, build-server-windows ]
+    if: github.event_name == 'push' && github.ref_type == 'tag' && success()
+    runs-on: ubuntu-slim
+    permissions:
+      contents: write
+    steps:
+
+      - name: Download release packages
+        uses: actions/download-artifact@v8
+        with:
+          pattern: astertrack-server-*
+          path: packages
+          skip-decompress: true
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v3
+        with:
+          draft: true
+          generate_release_notes: true
+          tag_name: ${{ github.ref_name }}
+          name: Release ${{ github.ref_name }}
+          files: |
+            packages/*

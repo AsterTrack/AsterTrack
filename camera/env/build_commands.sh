@@ -11,7 +11,7 @@ mkdir -p build-env/hash
 mkdir -p build-env/processing
 
 pushd build-env
-../source/version.sh
+../source/version.sh ENV
 popd
 
 SHARED="-DARMV7 -Ienv/include -I../shared -Idependencies -Isource -g -rdynamic -fno-omit-frame-pointer -Wall"

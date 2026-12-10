@@ -1,18 +1,14 @@
 #!/bin/bash
 
-# Clear update archive
-archive=$1
-if [[ -z "$archive" ]]; then
-    archive=CameraUpdate.zip
-fi
-archive=$(realpath $archive)
+ARCHIVE="${1:-CameraUpdate.zip}"
+ARCHIVE=$(realpath $ARCHIVE)
 
-rm $archive 2>/dev/null
+rm $ARCHIVE 2>/dev/null
 
 pushd storage
-zip $archive TrackingCameraMCU_*.bin mydata.tgz
+zip $ARCHIVE TrackingCameraMCU_*.bin mydata.tgz
 popd
 
 ./gen_update_tag.sh storage/tag.bin
 
-cat storage/tag.bin >> $archive
+cat storage/tag.bin >> $ARCHIVE

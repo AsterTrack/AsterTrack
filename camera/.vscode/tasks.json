@@ -5,11 +5,7 @@
             "label": "Build Clangd Database",
             "type": "shell",
             "group": "build",
-            "command": "bear",
-            "args": [
-                "--output", "compile_commands.json", "--append", "--",
-                "env/build_commands.sh",
-            ],
+            "command": "bear --output compile_commands.json --append --env/build_commands.sh",
         },
         {
             "label": "Build VC4 Programs (QPU & VPU) with Docker",
@@ -18,10 +14,44 @@
             "command": "${workspaceFolder}/env/build_vc4_vpu_qpu.sh",
         },
         {
+            "label": "Setup cross-compilation sysroot",
+            "type": "shell",
+            "group": "build",
+            "command": "cd ${workspaceFolder}/setup && ./setup_sysroot.sh sysroot skip_updates",
+        },
+        {
             "label": "Build Camera Program with Cross-Compile Docker",
             "type": "shell",
             "group": "build",
-            "command": "${workspaceFolder}/env/build_program_cross.sh",
+            "command": "${workspaceFolder}/env/build_program_cross.sh ${input:crossSystem} ${workspaceFolder}/setup/sysroot",
+            "dependsOn": "Setup cross-compilation sysroot"
         },
+        {
+            "label": "Build Camera Kernel Drivers with Cross-Compile Docker",
+            "type": "shell",
+            "group": "build",
+            "command": "${workspaceFolder}/env/build_drivers_cross.sh ${input:crossSystem}",
+        },
+        {
+            "label": "Create Camera Update Package (Offline)",
+            "type": "shell",
+            "group": "build",
+            "command": "cd ${workspaceFolder}/setup && sudo ./setup_image.sh minimal image_min.img skip_updates && ./package_update.sh",
+        },
+        {
+            "label": "Create Camera Update Package (Download / Update)",
+            "type": "shell",
+            "group": "build",
+            "command": "cd ${workspaceFolder}/setup && sudo ./setup_image.sh minimal image_min.img && ./package_update.sh",
+        },
+    ],
+	"inputs": [
+		{
+			"id": "crossSystem",
+			"description": "System to Compile for (piCore XX:",
+			"default": "p16",
+			"type": "pickString",
+			"options": [ "p16" ]
+		},
     ]
 }

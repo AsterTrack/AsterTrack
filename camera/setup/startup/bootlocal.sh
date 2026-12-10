@@ -19,7 +19,7 @@ sudo sysctl vm.swappiness=1
 STORAGE=/mnt/mmcblk0p4
 if [[ ! -f "/home/tc/TrackingCamera/TrackingCamera_$(uname -m)" ]]; then
 	# Program binary wasn't installed, assume we are equipped to build
-	/home/tc/build_release.sh 1> $STORAGE/build.log 2> $STORAGE/build.err
+	/home/tc/build_sbc.sh 1> $STORAGE/build.log 2> $STORAGE/build.err
 fi
 if [[ ! -f "/home/tc/TrackingCamera/qpu_blob_tiled_min.bin" ]]; then
 	# QPU program blob wasn't installed, assume we are equipped to build

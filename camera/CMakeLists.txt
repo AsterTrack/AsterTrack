@@ -35,6 +35,7 @@ set(INCLUDES
 	dependencies
 	source
 	../shared
+	${CMAKE_CURRENT_BINARY_DIR}
 )
 set(SOURCES
 	source/videocore/mailbox.c
@@ -103,9 +104,13 @@ target_link_options(TrackingCamera_armv7l PRIVATE "-L=/usr/local/lib")
 target_link_options(TrackingCamera_armv7l PUBLIC ${LINK_FLAGS})
 
 # Force rebuild of version which includes a build indentifier
+if(NOT DEFINED SYSTEM_COMPAT)
+	message(FATAL_ERROR "Set SYSTEM_COMPAT variable!")
+endif()
 add_custom_target(
 	recompile_info
-	COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/source/version.sh
+	COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/source/version.sh ${SYSTEM_COMPAT}
+	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
 add_dependencies(TrackingCamera_armv6l recompile_info)
 add_dependencies(TrackingCamera_armv7l recompile_info)

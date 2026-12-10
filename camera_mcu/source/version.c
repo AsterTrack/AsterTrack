@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "comm/packet.h"
 
-#include "../build/version.h"
+#include "version.h"
 
 union VersionDesc firmwareVersion = { { FW_MAJOR, FW_MINOR, FW_PATCH, FW_BUILD } };
 

@@ -10,11 +10,6 @@ if [[ $MODE = "h"* ]]; then
 	exit 0
 fi
 
-if [[ "$EUID" != 0 ]]; then
-    echo "Need sudo to execute!"
-    exit 1
-fi
-
 if [[ -z "$SYSROOT" ]]; then
     echo "Need valid sysroot path!"
     exit 1

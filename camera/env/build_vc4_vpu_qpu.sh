@@ -17,7 +17,7 @@ fi
 $DOCKER run --rm -v "$(pwd)":/AsterTrack/camera -v "$(pwd)"/../shared:/AsterTrack/shared -w "/AsterTrack/camera/" \
 	--user "$(id -u):$(id -g)" $DOCKER_IMAGE /bin/bash -c "
 	rm -rf build-vc4
-	cmake -S . -B build-vc4
+	cmake -S . -B build-vc4 -DSYSTEM_COMPAT=VC4
     cmake --build build-vc4 --target TrackingCamera_programs
 "
 

@@ -1,16 +1,22 @@
 #!/bin/bash
 
-SYSROOT=$1
-if [[ -z "$SYSROOT" ]]; then
-    if [[ ! -d "setup/sysroot" ]]; then
-        echo "Need valid sysroot path!"
-        exit 1
-    fi
-    SYSROOT="setup/sysroot"
+SYSROOT="${2:-setup/sysroot}"
+if [[ ! -d "$SYSROOT" ]]; then
+    echo "Need valid sysroot path!"
+    exit 1
 fi
 SYSROOT=$(realpath $SYSROOT)
 
-DOCKER_IMAGE=rpi-picore-16-cross
+ID=${1:-p16}
+declare -A DOCKER_IMAGES=(
+    [p16]='rpi-picore-16-cross'
+    [p17]='rpi-picore-17-cross'
+)
+declare -A SYSTEM_COMPAT=(
+    [p16]='6.12-piCore'
+    [p17]='6.18-piCore'
+)
+DOCKER_IMAGE="${DOCKER_IMAGES[$ID]}"
 
 # Medium-effort switch between rootful and rootless installations
 DOCKER="docker"
@@ -25,11 +31,15 @@ fi
 
 # Build program using built cross-compile toolchain
 $DOCKER run --rm -v "$SYSROOT":/sysroot -v "$(pwd)":/AsterTrack/camera -v "$(pwd)"/../shared:/AsterTrack/shared -w "/AsterTrack/camera/" \
-	--user "$(id -u):$(id -g)" $DOCKER_IMAGE /bin/bash -c "
+    --user "$(id -u):$(id -g)" $DOCKER_IMAGE /bin/bash -c "
     rm -rf build
-    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSYSTEM_COMPAT=${SYSTEM_COMPAT[$ID]} \
         -DCMAKE_TOOLCHAIN_FILE=env/toolchain_rpi.cmake -DCMAKE_VERBOSE_MAKEFILE=ON \
         -DSYSROOT_PATH=/sysroot -DTOOLCHAIN_PATH=/opt/cross-toolchain \
         -DUSE_LIBBACKTRACE=ON
     cmake --build build --target TrackingCamera_binaries -j$(nproc --ignore=2)
 "
+
+# Copy resulting binaries into storage for setup
+mkdir -p setup/storage/TrackingCamera
+cp build/TrackingCamera_* build/tag.bin setup/storage/TrackingCamera/

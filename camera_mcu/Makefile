@@ -77,6 +77,7 @@ C_INCLUDES = \
 -Isource \
 -I../shared \
 -I../shared/mcu \
+-Ibuild \
 $(C_INCLUDES_$(DEVICE))
 
 # ----- C defines -----
@@ -104,7 +105,7 @@ LDSCRIPT = $(LDSCRIPT_$(DEVICE))
 # BUILD TOOLS
 #######################################
 
-include toolpath.make
+include toolchain.conf
 
 CC = $(TOOL_PREFIX)gcc
 LD = $(CC)

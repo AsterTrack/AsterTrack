@@ -1,0 +1,451 @@
+name: AsterTrack Release Build
+
+on:
+  # NOTE: Pull Requests wont work if they trigger an LLVM toolchain build, as they won't be able to write to ghcr
+  push:
+    branches: [ main, ci ]
+    tags: ['*']
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-slim
+    permissions:
+      contents: read
+      packages: read
+      
+    steps:
+  
+      - uses: actions/checkout@v7
+
+      - name: Check for changed source files
+        uses: dorny/paths-filter@v4
+        id: sources
+        with:
+          filters: |
+            server:
+              - 'server/**'
+              - 'shared/**'
+            camera_sbc:
+              - 'camera/**'
+              - 'shared/**'
+            camera_mcu:
+              - 'camera_mcu/**'
+              - 'shared/**'
+            controller:
+              - 'controller/**'
+              - 'shared/**'
+
+      - name: Get version numbers for tags
+        id: versions
+        run: |
+          VER_CONTROLLER=v$(cat controller/source/version | head -n 1)
+          VER_CAMERA_SBC=v$(cat camera/source/version | head -n 1)
+          VER_CAMERA_MCU=v$(cat camera_mcu/source/version | head -n 1)
+          VER_CAMERA=${VER_CAMERA_SBC}_${VER_CAMERA_MCU}
+          TAG_CONTROLLER="controller/${VER_CONTROLLER}"
+          TAG_CAMERA="camera/${VER_CAMERA}"
+          echo "version_controller=${VER_CONTROLLER}" >> "$GITHUB_OUTPUT"
+          echo "version_camera_sbc=${VER_CAMERA_SBC}" >> "$GITHUB_OUTPUT"
+          echo "version_camera_mcu=${VER_CAMERA_MCU}" >> "$GITHUB_OUTPUT"
+          echo "version_camera=${VER_CAMERA}" >> "$GITHUB_OUTPUT"
+          echo "tag_controller=${TAG_CONTROLLER}" >> "$GITHUB_OUTPUT"
+          echo "tag_camera=${TAG_CAMERA}" >> "$GITHUB_OUTPUT"
+
+      - name: Check for toolchain docker images with same source hash
+        id: docker
+        env:
+          REPO: '${{ github.repository }}'
+        run: |
+          declare -A DOCKERFILES=(
+            [llvm]='server/distrib/Dockerfile'
+            [vc4]='camera/env/Dockerfile.vc4'
+            [p16]='camera/env/Dockerfile.p16'
+          )
+
+          for ID in "${!DOCKERFILES[@]}"; do
+            TAG=$(sha256sum "${DOCKERFILES[$ID]}" | cut -d ' ' -f 1 | cut -c1-17)
+            IMAGE="ghcr.io/${REPO,,}/${ID}-toolchain:${TAG}"
+            echo "image_${ID}=${IMAGE}" >> "$GITHUB_OUTPUT"
+            if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
+              echo "rebuild_${ID}=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "rebuild_${ID}=true" >> "$GITHUB_OUTPUT"
+            fi
+          done
+
+    outputs:
+      image_llvm: ${{ steps.docker.outputs.image_llvm }}
+      image_vc4: ${{ steps.docker.outputs.image_vc4 }}
+      image_p16: ${{ steps.docker.outputs.image_p16 }}
+      rebuild_llvm: ${{ steps.docker.outputs.rebuild_llvm == 'true' }}
+      rebuild_vc4: ${{ steps.docker.outputs.rebuild_vc4 == 'true' }}
+      rebuild_p16: ${{ steps.docker.outputs.rebuild_p16 == 'true' }}
+      build_server: ${{ github.event_name == 'workflow_dispatch' || steps.sources.outputs.server == 'true' }}
+      build_camera: ${{ github.event_name == 'workflow_dispatch' || steps.sources.outputs.camera_sbc == 'true' || steps.sources.outputs.camera_mcu == 'true' }}
+      build_controller: ${{ github.event_name == 'workflow_dispatch' || steps.sources.outputs.controller == 'true' }}
+      version_controller: ${{ steps.versions.outputs.version_controller }}
+      version_camera_sbc: ${{ steps.versions.outputs.version_camera_sbc }}
+      version_camera_mcu: ${{ steps.versions.outputs.version_camera_mcu }}
+      version_camera: ${{ steps.versions.outputs.version_camera }}
+      tag_controller: ${{ steps.versions.outputs.tag_controller }}
+      tag_camera: ${{ steps.versions.outputs.tag_camera }}
+
+  build-llvm-toolchain:
+    name: Build LLVM toolchain
+    needs: [ check ]
+    if: (needs.check.result == 'success' && needs.check.outputs.rebuild_llvm == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: '${{ needs.check.outputs.image_llvm }}'
+    steps:
+  
+      - uses: actions/checkout@v7
+    
+      - name: Build LLVM Toolchain
+        run: |
+          docker build -t ${IMAGE} -f server/distrib/Dockerfile server/distrib
+
+      - name: Push LLVM Toolchain
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker image push ${IMAGE}
+
+  build-vc4-toolchain:
+    name: Build VC4 toolchain
+    needs: [ check ]
+    if: (needs.check.result == 'success' && needs.check.outputs.rebuild_vc4 == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: '${{ needs.check.outputs.image_vc4 }}'
+    steps:
+  
+      - uses: actions/checkout@v7
+    
+      - name: Build VC4 Toolchain
+        run: |
+          docker build -t ${IMAGE} -f camera/env/Dockerfile.vc4 camera/env
+
+      - name: Push VC4 Toolchain
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker image push ${IMAGE}
+
+  build-p16-toolchain:
+    name: Build piCore 16 cross-compile toolchain
+    needs: [ check ]
+    if: (needs.check.result == 'success' && needs.check.outputs.rebuild_p16 == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: '${{ needs.check.outputs.image_p16 }}'
+    steps:
+  
+      - uses: actions/checkout@v7
+    
+      - name: Build piCore 16 Toolchain
+        run: |
+          docker build -t ${IMAGE} -f camera/env/Dockerfile.p16 camera/env
+
+      - name: Push piCore 16 Toolchain
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker image push ${IMAGE}
+
+  build-server-linux:
+    name: Build Server for Linux
+    needs: [ check, build-llvm-toolchain ]
+    if: |
+      !cancelled() && 
+      (needs.check.result == 'success' && needs.check.outputs.build_server == 'true') &&
+      (needs.build-llvm-toolchain.result == 'skipped' || needs.build-llvm-toolchain.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: read
+    env:
+      LLVM_IMAGE: '${{ needs.check.outputs.image_llvm }}'
+    steps:
+
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Load and build with LLVM toolchain
+        run: |
+          docker pull ${LLVM_IMAGE}
+          docker run --rm -v "$(pwd)":/AsterTrack -w "/AsterTrack/server/" \
+            --user "$(id -u):$(id -g)" ${LLVM_IMAGE} /bin/bash -c "
+            set -e
+            cmake -S . -B build -DBUILD_CONFIG=Clang_LibC_Static -DCMAKE_BUILD_TYPE=Release
+            cmake --build build -j$(nproc)
+            cmake --install build --prefix install
+            "
+
+      - name: Upload server install artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: astertrack-server-linux
+          path: server/install
+
+      - name: Upload server debug artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: astertrack-server-linux-debug-symbols
+          path: server/build/astertrack-*.debug
+
+  build-server-windows:
+    name: Build Server for Windows
+    needs: [ check ]
+    if: |
+      !cancelled() && 
+      (needs.check.result == 'success' && needs.check.outputs.build_server == 'true')
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install libturbojpeg
+        run: |
+          $repo, $version = Get-Content server/dependencies/turbojpeg.source
+          $tjpegURL = "$repo/releases/download/$version/libjpeg-turbo-$version-vc-x64.exe"
+          Invoke-WebRequest -Uri "$tjpegURL" -OutFile tjpeg.exe
+          7z.exe x tjpeg.exe -oC:\libjpeg-turbo64
+
+      - name: Find Visual Studio
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { throw "Could not find a Visual Studio installation" }
+          "VS=$vsPath" >> $env:GITHUB_ENV
+
+      - name: Build server with MSVC
+        run: |
+          # Equivalent of vcvars64.bat for PowerShell
+          Import-Module "$env:VS\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $env:VS -SkipAutomaticLocation -DevCmdArguments "-arch=x64 -host_arch=x64"
+          # Build with MSVC
+          cd server
+          cmake -S . -B build
+          cmake --build build --config Release
+          cmake --install build --prefix install
+
+      - name: Upload server install artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: astertrack-server-windows
+          path: server/install
+
+      - name: Upload server debug artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: astertrack-server-windows-debug-symbols
+          path: server/build/Release/astertrack.pdb
+
+  create-server-release:
+    name: Create GitHub release from server release packages
+    needs: [ check, build-server-linux, build-server-windows ]
+    if: |
+      !cancelled() &&
+      (needs.build-server-linux.result == 'success' && needs.build-server-windows.result == 'success')
+    # && (github.event_name == 'push' && github.ref_type == 'tag')
+    runs-on: ubuntu-slim
+    permissions:
+      contents: write
+    steps:
+
+      - uses: actions/checkout@v7
+
+      - name: Download release packages
+        uses: actions/download-artifact@v8
+        with:
+          pattern: astertrack-server-*
+          path: packages
+          merge-multiple: true
+          skip-decompress: true
+
+      - name: Create GitHub release
+        #if: success() && github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "Controller FW: [${{ needs.check.outputs.version_controller }}](https://github.com/${{ github.repository }}/releases/tag/${{ needs.check.outputs.tag_controller }})" >> notes.txt
+          echo "Camera FW: [${{ needs.check.outputs.version_camera }}](https://github.com/${{ github.repository }}/releases/tag/${{ needs.check.outputs.tag_camera }})" >> notes.txt
+
+          gh release create ${{ needs.check.outputs.tag_camera }} \
+            --target="${{ github.sha }}" --latest=true --draft \
+            --title="Server Release ${{ github.ref_name }}" \
+            --notes-file=notes.txt --generate-notes \
+            packages/*
+
+  update-camera-firmware:
+    name: Update Camera Firmware
+    needs: [ check, build-vc4-toolchain, build-p16-toolchain ]
+    if: |
+      !cancelled() && 
+      (needs.check.result == 'success' && needs.check.outputs.build_camera == 'true') &&
+      (needs.build-vc4-toolchain.result == 'skipped' || needs.build-vc4-toolchain.result == 'success') &&
+      (needs.build-p16-toolchain.result == 'skipped' || needs.build-p16-toolchain.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      VC4_IMAGE: '${{ needs.check.outputs.image_vc4 }}'
+      P16_IMAGE: '${{ needs.check.outputs.image_p16 }}'
+      LABEL_UPDATE: '${{ needs.check.outputs.version_camera }}'
+    steps:
+
+      - uses: actions/checkout@v7
+
+      - name: Download ARM GCC Toolchain
+        run: |
+          source camera_mcu/toolchain.conf
+          curl -L -o ${RUNNER_TEMP}/arm-toolchain.tar.xz "${TOOL_URL}"
+          tar -xJf ${RUNNER_TEMP}/arm-toolchain.tar.xz -C /opt
+          [ -d "${TOOL_PATH}" ] || (echo "ARM GCC Tool path mismatch - expected ${TOOL_PATH}"; exit 1)
+          rm ${RUNNER_TEMP}/arm-toolchain.tar.xz
+
+      - name: Build MCU firmwares with ARM toolchain
+        run: |
+          cd camera_mcu
+          ./targets/build_all.sh
+
+      - name: Build VC4 binaries with VC4 toolchain
+        run: |
+          docker pull ${VC4_IMAGE}
+          docker run --rm -v "$(pwd)":/AsterTrack -w "/AsterTrack/camera/" \
+            --user "$(id -u):$(id -g)" ${VC4_IMAGE} /bin/bash -c "
+            cmake -S . -B build-vc4
+            cmake --build build-vc4 --target TrackingCamera_programs
+          "
+
+      - name: Prepare piCore sysroot for cross-compilation
+        run: |
+          cd camera/setup
+          sudo ./setup_sysroot.sh sysroot update
+
+      - name: Build piCore-16 binaries with RPi toolchain
+        run: |
+          docker pull ${P16_IMAGE}
+          docker run --rm -v "$(pwd)"/camera/setup/sysroot:/sysroot -v "$(pwd)":/AsterTrack -w "/AsterTrack/camera/" \
+            --user "$(id -u):$(id -g)" ${P16_IMAGE} /bin/bash -c "
+            cmake -S . -B build-p16 -DCMAKE_BUILD_TYPE=Release -DSYSTEM_COMPAT="6.12-piCore" \
+              -DCMAKE_TOOLCHAIN_FILE=env/toolchain_rpi.cmake \
+              -DSYSROOT_PATH=/sysroot -DTOOLCHAIN_PATH=/opt/cross-toolchain
+            cmake --build build-p16 --target TrackingCamera_binaries -j$(nproc)
+          "
+
+      - name: Assemble piCore 16 image
+        run: |
+          mkdir -p camera/setup/storage/TrackingCamera
+          cp camera/build-p16/TrackingCamera_* camera/setup/storage/TrackingCamera/
+          cp camera/build-p16/tag.bin camera/setup/storage/TrackingCamera/
+          cp camera/build-vc4/*.bin camera/setup/storage/TrackingCamera/
+          # Images do not make use of multiple binaries for every board yet
+          # So would have to pick one board and place in storage/TrackingCameraMCU.bin
+          # For now, just assume MCU to be flashed or empty, and rely on MCU flash via server
+          cp camera_mcu/binaries/* camera/setup/storage/
+          cd camera/setup
+          sudo ./setup_image.sh dev image_dev.img update
+          sudo ./setup_image.sh minimal image_min.img skip_updates
+          ./package_update.sh "CameraUpdate_${LABEL_UPDATE}.zip"
+          gzip -S .gz image_dev.img
+          gzip -S .gz image_min.img
+
+      - name: Upload full camera image (dev)
+        uses: actions/upload-artifact@v7
+        with:
+          name: astertrack-camera-image-dev
+          path: camera/setup/image_dev.img.gz
+          archive: false
+
+      - name: Upload full camera image (min)
+        uses: actions/upload-artifact@v7
+        with:
+          name: astertrack-camera-image-min
+          path: camera/setup/image_min.img.gz
+          archive: false
+
+      - name: Upload camera update archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: astertrack-camera-update
+          path: camera/setup/CameraUpdate_${{ env.LABEL_UPDATE }}.zip
+          archive: false
+
+      - name: Create GitHub release
+        #if: success() && github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create ${{ needs.check.outputs.tag_camera }} \
+            --target="${{ github.sha }}" --latest=false --draft \
+            --title="Camera Release SBC ${{ needs.check.outputs.version_camera_sbc }} MCU ${{ needs.check.outputs.version_camera_mcu }}" \
+            camera/setup/CameraUpdate_${LABEL_UPDATE}.zip \
+            camera/setup/image_dev.img.gz \
+            camera/setup/image_min.img.gz
+
+  update-controller-firmware:
+    name: Update Controller Firmware
+    needs: [ check ]
+    if: |
+      !cancelled() && 
+      (needs.check.result == 'success' && needs.check.outputs.build_controller == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      LABEL_UPDATE: '${{ needs.check.outputs.version_controller }}'
+    steps:
+
+      - uses: actions/checkout@v7
+
+      - name: Download RISC-V GCC Toolchain
+        run: |
+          source controller/toolchain.conf
+          curl -L -o ${RUNNER_TEMP}/riscv-toolchain.tar.gz "${TOOL_URL}"
+          tar -xf ${RUNNER_TEMP}/riscv-toolchain.tar.gz -C /opt
+          [ -d "${TOOL_PATH}" ] || (echo "RISCV-V GCC Tool path mismatch - expected ${TOOL_PATH}"; exit 1)
+          rm ${RUNNER_TEMP}/riscv-toolchain.tar.gz
+
+      - name: Build firmware for controller with toolchain
+        run: |
+          cd controller
+          make -j $(nproc)
+          cp build/TrackingController.bin TrackingController_${LABEL_UPDATE}.bin
+
+      - name: Upload controller binary artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: astertrack-controller-bin
+          path: controller/TrackingController_${{ env.LABEL_UPDATE }}.bin
+          archive: false
+
+      - name: Create GitHub release
+        #if: success() && github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create ${{ needs.check.outputs.tag_controller }} \
+            --target="${{ github.sha }}" --latest=false --draft \
+            --title="Controller Release ${{ needs.check.outputs.version_controller }}" \
+            controller/TrackingController_${LABEL_UPDATE}.bin

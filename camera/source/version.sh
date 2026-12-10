@@ -1,8 +1,9 @@
 #!/bin/bash
 
-version=$(cat ../source/version | head -n 1 )
-fwDesc=$(cat ../source/version | tail -n +2)
-fwCompat=$(uname -r | grep -o -e '.*-piCore' || uname -r)
+SRC=$(realpath $(dirname "$0"))
+version=$(cat "$SRC/version" | head -n 1 )
+fwDesc=$(cat "$SRC/version" | tail -n +2)
+fwCompat=$1
 # Remove architecture, each version already compiles for all supported architectures
 
 IFS='.' read -r -a ver <<< "$version"
@@ -14,7 +15,7 @@ echo -e \
 "#define FW_MAJOR ${ver[0]}\\n"\
 "#define FW_MINOR ${ver[1]}\\n"\
 "#define FW_PATCH ${ver[2]}\\n"\
-"#define FW_BUILD ${build}" > ../source/version.h
+"#define FW_BUILD ${build}" > version.h
 
 # Clear firmware tag
 tag=tag.bin

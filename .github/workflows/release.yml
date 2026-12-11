@@ -63,9 +63,23 @@ jobs:
             echo "rebuild=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Check for VC4-toolchain docker image with same source hash
+        id: vc4_check_docker
+        env:
+          REPO: '${{ github.repository }}'
+        run: |
+          IMAGE_TAG=$(sha256sum camera/env/Dockerfile.vc4 | cut -c1-17)
+          IMAGE="ghcr.io/${REPO,,}/vc4-toolchain:${IMAGE_TAG}"
+          echo "vc4_image=${IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "rebuild=true" >> "$GITHUB_OUTPUT"
+          if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
+            echo "rebuild=false" >> "$GITHUB_OUTPUT"
+          fi
+
     outputs:
       llvm_image: ${{ steps.llvm_check_docker.outputs.llvm_image }}
       rebuild_llvm: ${{ steps.llvm_check_docker.outputs.rebuild == 'true' }}
+      rebuild_vc4: ${{ steps.vc4_check_docker.outputs.rebuild == 'true' }}
       build_server: ${{ github.event_name == 'workflow_dispatch' || steps.check_sources.outputs.server == 'true' }}
       build_camera_sbc: ${{ github.event_name == 'workflow_dispatch' || steps.check_sources.outputs.camera_sbc == 'true' }}
       build_camera_mcu: ${{ github.event_name == 'workflow_dispatch' || steps.check_sources.outputs.camera_mcu == 'true' }}
@@ -93,6 +107,27 @@ jobs:
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker build -t ${IMAGE} -f server/distrib/Dockerfile server/distrib
+          docker image push ${IMAGE}
+
+  build-vc4-toolchain:
+    name: Build VC4 toolchain
+    needs: [ check ]
+    if: (needs.check.result == 'success' && needs.check.outputs.rebuild_vc4 == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+  
+      - uses: actions/checkout@v7
+    
+      - name: Build VC4 Toolchain
+        env:
+          IMAGE: '${{ needs.check.outputs.vc4_image }}'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker build -t ${IMAGE} -f camera/env/Dockerfile.vc4 camera/env
           docker image push ${IMAGE}
 
   build-server-linux:
@@ -250,6 +285,35 @@ jobs:
         with:
           name: astertrack-camera-mcu-bin
           path: camera_mcu/binaries
+
+  build-camera-sbc-vc4:
+    name: Build SBC Firmware for Camera (VC4 only)
+    needs: [ check, build-vc4-toolchain ]
+    if: |
+      always() && !cancelled() && 
+      (needs.check.result == 'success' && needs.check.outputs.build_camera_mcu == 'true')
+      (needs.build-vc4-toolchain.result == 'skipped' || needs.build-vc4-toolchain.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+
+      - uses: actions/checkout@v7
+
+      - name: Load and build with LLVM toolchain
+        env:
+          VC4_IMAGE: '${{ needs.check.outputs.vc4_image }}'
+        run: |
+          docker pull ${VC4_IMAGE}
+          docker run --rm -v "$(pwd)":/AsterTrack ${VC4_IMAGE}
+          cp build-vc4/qpu_blob_tiled_min.bin build-vc4/vpu_programs.bin setup/storage/TrackingCamera/
+
+      - name: Upload camera-vc4 binary artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: astertrack-camera-vc4-bin
+          path: camera/build-vc4/*.bin
 
   build-controller:
     name: Build Controller Firmware

@@ -223,7 +223,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: astertrack-server-windows-debug-symbols
-          path: server/build/astertrack.pdb
+          path: server/build/Release/astertrack.pdb
 
   create-server-release:
     name: Create GitHub release from release packages

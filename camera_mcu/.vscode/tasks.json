@@ -33,6 +33,12 @@
 			"command": "source/version.sh $(cat build/rev) && bear --append --output build/compile_commands.json -- make REV=$(cat build/rev) DEVICE='STM32G030' -j $(nproc --ignore=2)",
 		},
 		{
+			"label": "Build All",
+			"type": "shell",
+			"group": "build",
+			"command": "targets/build_all.sh",
+		},
+		{
 			"label": "Flash (OpenOCD)",
 			"type": "shell",
 			"group": "test",
@@ -43,7 +49,7 @@
 			"label": "Flash (st-flash)",
 			"type": "shell",
 			"group": "test",
-			"command": "st-flash --reset write build/TrackingCameraMCU_$(cat build/rev).bin 0x08000000",
+			"command": "st-flash --reset write build/$(cat build/rev)TrackingCameraMCU_$(cat build/rev).bin 0x08000000",
 			"dependsOn": [ "Build" ]
 		},
 		{ // REQUIRES STM32_Programmer_CLI: https://www.st.com/en/development-tools/stm32cubeprog.html

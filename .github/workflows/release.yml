@@ -217,3 +217,36 @@ jobs:
           name: Server Release ${{ github.ref_name }}
           files: |
             packages/*
+
+  build-camera-mcu:
+    name: Build MCU Firmware for Camera
+    needs: [ check ]
+    if: |
+      always() && !cancelled() && 
+      (needs.check.result == 'success' && needs.check.outputs.build_camera_mcu == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+
+      - uses: actions/checkout@v7
+
+      - name: Download ARM GCC Toolchain
+        run: |
+          source camera_mcu/toolchain.conf
+          curl -L -o ${RUNNER_TEMP}/arm-toolchain.tar.xz "${TOOL_URL}"
+          tar -xJf ${RUNNER_TEMP}/arm-toolchain.tar.xz -C /opt
+          [ -d "${TOOL_PATH}" ] || (echo "ARM GCC Tool path mismatch - expected ${TOOL_PATH}"; exit 1)
+          rm ${RUNNER_TEMP}/arm-toolchain.tar.xz
+
+      - name: Build firmware for all boards with toolchain
+        run: |
+          cd camera_mcu
+          ./targets/build_all.sh
+
+      - name: Upload camera mcu binary artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: astertrack-camera-mcu-bin
+          path: camera_mcu/binaries

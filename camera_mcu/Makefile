@@ -104,7 +104,7 @@ LDSCRIPT = $(LDSCRIPT_$(DEVICE))
 # BUILD TOOLS
 #######################################
 
-include toolpath.make
+include toolchain.conf
 
 CC = $(TOOL_PREFIX)gcc
 LD = $(CC)

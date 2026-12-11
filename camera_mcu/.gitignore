@@ -9,3 +9,4 @@ toolpath.make
 
 # Builds
 build/
+binaries/

@@ -135,7 +135,7 @@ jobs:
     needs: [ check, build-llvm-toolchain ]
     if: |
       always() && !cancelled() && 
-      (needs.check.result == 'success' && needs.check.outputs.build_server == 'true')
+      (needs.check.result == 'success' && needs.check.outputs.build_server == 'true') &&
       (needs.build-llvm-toolchain.result == 'skipped' || needs.build-llvm-toolchain.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -291,7 +291,7 @@ jobs:
     needs: [ check, build-vc4-toolchain ]
     if: |
       always() && !cancelled() && 
-      (needs.check.result == 'success' && needs.check.outputs.build_camera_mcu == 'true')
+      (needs.check.result == 'success' && needs.check.outputs.build_camera_mcu == 'true') &&
       (needs.build-vc4-toolchain.result == 'skipped' || needs.build-vc4-toolchain.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 10

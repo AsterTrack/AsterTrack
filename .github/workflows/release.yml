@@ -57,7 +57,7 @@ jobs:
           HASH2=$(sha256sum server/distrib/setup_toolchain_llvm.sh | cut -d ' ' -f 1)
           IMAGE_TAG=$(printf '%s%s' "$HASH1" "$HASH2" | sha256sum | cut -c1-17)
           IMAGE="ghcr.io/${REPO,,}/llvm-toolchain:${IMAGE_TAG}"
-          echo "llvm_image=${IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
           echo "rebuild=true" >> "$GITHUB_OUTPUT"
           if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
             echo "rebuild=false" >> "$GITHUB_OUTPUT"
@@ -70,15 +70,16 @@ jobs:
         run: |
           IMAGE_TAG=$(sha256sum camera/env/Dockerfile.vc4 | cut -c1-17)
           IMAGE="ghcr.io/${REPO,,}/vc4-toolchain:${IMAGE_TAG}"
-          echo "vc4_image=${IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
           echo "rebuild=true" >> "$GITHUB_OUTPUT"
           if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
             echo "rebuild=false" >> "$GITHUB_OUTPUT"
           fi
 
     outputs:
-      llvm_image: ${{ steps.llvm_check_docker.outputs.llvm_image }}
+      image_llvm: ${{ steps.llvm_check_docker.outputs.image }}
       rebuild_llvm: ${{ steps.llvm_check_docker.outputs.rebuild == 'true' }}
+      image_vc4: ${{ steps.vc4_check_docker.outputs.image }}
       rebuild_vc4: ${{ steps.vc4_check_docker.outputs.rebuild == 'true' }}
       build_server: ${{ github.event_name == 'workflow_dispatch' || steps.check_sources.outputs.server == 'true' }}
       build_camera_sbc: ${{ github.event_name == 'workflow_dispatch' || steps.check_sources.outputs.camera_sbc == 'true' }}
@@ -103,7 +104,7 @@ jobs:
     
       - name: Build LLVM Toolchain
         env:
-          IMAGE: '${{ needs.check.outputs.llvm_image }}'
+          IMAGE: '${{ needs.check.outputs.image_llvm }}'
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker build -t ${IMAGE} -f server/distrib/Dockerfile server/distrib
@@ -124,7 +125,7 @@ jobs:
     
       - name: Build VC4 Toolchain
         env:
-          IMAGE: '${{ needs.check.outputs.vc4_image }}'
+          IMAGE: '${{ needs.check.outputs.image_vc4 }}'
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker build -t ${IMAGE} -f camera/env/Dockerfile.vc4 camera/env
@@ -150,7 +151,7 @@ jobs:
 
       - name: Load and build with LLVM toolchain
         env:
-          LLVM_IMAGE: '${{ needs.check.outputs.llvm_image }}'
+          LLVM_IMAGE: '${{ needs.check.outputs.image_llvm }}'
         run: |
           docker pull ${LLVM_IMAGE}
           docker run --rm -v "$(pwd)":/AsterTrack -w "/AsterTrack/server/" --entrypoint /bin/bash ${LLVM_IMAGE} -c "
@@ -303,7 +304,7 @@ jobs:
 
       - name: Load and build with LLVM toolchain
         env:
-          VC4_IMAGE: '${{ needs.check.outputs.vc4_image }}'
+          VC4_IMAGE: '${{ needs.check.outputs.image_vc4 }}'
         run: |
           docker pull ${VC4_IMAGE}
           docker run --rm -v "$(pwd)":/AsterTrack ${VC4_IMAGE}

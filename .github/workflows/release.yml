@@ -39,14 +39,16 @@ jobs:
       - name: Get version numbers for tags
         id: check_versions
         run: |
-          parse_version() {
-            VER=$(cat $2/source/version | head -n 1 )
-            DESC=$(cat $2/source/version | tail -n +2)
-            echo "version_$1=$1/v${VER}-${DESC}" >> "$GITHUB_OUTPUT"
-          }
-          parse_version camera_sbc camera
-          parse_version camera_mcu camera_mcu
-          parse_version controller controller
+          VER_CAMERA_SBC=$(cat camera/source/version | head -n 1)
+          VER_CAMERA_MCU=$(cat camera_mcu/source/version | head -n 1)
+          VER_CONTROLLER=$(cat controller/source/version | head -n 1)
+          TAG_CAMERA="camera/v${VER_CAMERA_SBC}-v${VER_CAMERA_MCU}"
+          TAG_CONTROLLER="controller/v${VER_CONTROLLER}"
+          echo "version_camera_sbc=v${VER_CAMERA_SBC}" >> "$GITHUB_OUTPUT"
+          echo "version_camera_mcu=v${VER_CAMERA_MCU}" >> "$GITHUB_OUTPUT"
+          echo "version_controller=v${VER_CONTROLLER}" >> "$GITHUB_OUTPUT"
+          echo "tag_camera=${TAG_CAMERA}" >> "$GITHUB_OUTPUT"
+          echo "tag_controller=${TAG_CONTROLLER}" >> "$GITHUB_OUTPUT"
 
       - name: Check for LLVM-toolchain docker image with same source hash
         id: llvm_check_docker
@@ -82,12 +84,13 @@ jobs:
       image_vc4: ${{ steps.vc4_check_docker.outputs.image }}
       rebuild_vc4: ${{ steps.vc4_check_docker.outputs.rebuild == 'true' }}
       build_server: ${{ github.event_name == 'workflow_dispatch' || steps.check_sources.outputs.server == 'true' }}
-      build_camera_sbc: ${{ github.event_name == 'workflow_dispatch' || steps.check_sources.outputs.camera_sbc == 'true' }}
-      build_camera_mcu: ${{ github.event_name == 'workflow_dispatch' || steps.check_sources.outputs.camera_mcu == 'true' }}
+      build_camera: ${{ github.event_name == 'workflow_dispatch' || steps.check_sources.outputs.camera_sbc == 'true' || steps.check_sources.outputs.camera_mcu == 'true' }}
       build_controller: ${{ github.event_name == 'workflow_dispatch' || steps.check_sources.outputs.controller == 'true' }}
       version_camera_sbc: ${{ steps.check_versions.outputs.version_camera_sbc }}
       version_camera_mcu: ${{ steps.check_versions.outputs.version_camera_mcu }}
       version_controller: ${{ steps.check_versions.outputs.version_controller }}
+      tag_camera: ${{ steps.check_versions.outputs.tag_camera }}
+      tag_controller: ${{ steps.check_versions.outputs.tag_controller }}
 
   build-llvm-toolchain:
     name: Build LLVM toolchain
@@ -227,7 +230,7 @@ jobs:
           path: server/build/Release/astertrack.pdb
 
   create-server-release:
-    name: Create GitHub release from release packages
+    name: Create GitHub release from server release packages
     needs: [ build-server-linux, build-server-windows ]
     #if: github.event_name == 'push' && github.ref_type == 'tag' && success()
     runs-on: ubuntu-slim
@@ -248,6 +251,9 @@ jobs:
           draft: true
           make_latest: true
           generate_release_notes: true
+          body: |
+            Controller FW: ${{ needs.check.outputs.tag_controller }}
+            Camera FW: ${{ needs.check.outputs.tag_camera }}
           target_commitish: ${{ github.sha }}
           tag_name: ${{ github.ref_name }}
           name: Server Release ${{ github.ref_name }}
@@ -259,7 +265,7 @@ jobs:
     needs: [ check ]
     if: |
       always() && !cancelled() && 
-      (needs.check.result == 'success' && needs.check.outputs.build_camera_mcu == 'true')
+      (needs.check.result == 'success' && needs.check.outputs.build_camera == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -288,11 +294,11 @@ jobs:
           path: camera_mcu/binaries
 
   build-camera-sbc-vc4:
-    name: Build SBC Firmware for Camera (VC4 only)
+    name: Build VC4 Binaries for Camera
     needs: [ check, build-vc4-toolchain ]
     if: |
       always() && !cancelled() && 
-      (needs.check.result == 'success' && needs.check.outputs.build_camera_mcu == 'true') &&
+      (needs.check.result == 'success' && needs.check.outputs.build_camera == 'true') &&
       (needs.build-vc4-toolchain.result == 'skipped' || needs.build-vc4-toolchain.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -315,6 +321,33 @@ jobs:
         with:
           name: astertrack-camera-vc4-bin
           path: camera/build-vc4/*.bin
+
+  create-camera-release:
+    name: Create GitHub release from camera release binaries
+    needs: [ build-camera-mcu, build-camera-sbc-vc4 ]
+    #if: github.event_name == 'push' && github.ref_type == 'tag' && success()
+    runs-on: ubuntu-slim
+    permissions:
+      contents: write
+    steps:
+
+      - name: Download release packages
+        uses: actions/download-artifact@v8
+        with:
+          pattern: astertrack-camera-*
+          path: packages
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v3
+        with:
+          draft: true
+          make_latest: false
+          generate_release_notes: false
+          target_commitish: ${{ github.sha }}
+          tag_name: ${{ needs.check.outputs.tag_camera }}
+          name: Camera Release SBC ${{ needs.check.outputs.version_camera_sbc }} MCU ${{ needs.check.outputs.version_camera_mcu }}
+          files: |
+            packages/*
 
   build-controller:
     name: Build Controller Firmware
@@ -348,3 +381,30 @@ jobs:
         with:
           name: astertrack-controller-bin
           path: controller/build/TrackingController.bin
+
+  create-controller-release:
+    name: Create GitHub release from controller release binaries
+    needs: [ build-controller ]
+    #if: github.event_name == 'push' && github.ref_type == 'tag' && success()
+    runs-on: ubuntu-slim
+    permissions:
+      contents: write
+    steps:
+
+      - name: Download release packages
+        uses: actions/download-artifact@v8
+        with:
+          pattern: astertrack-controller-*
+          path: packages
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v3
+        with:
+          draft: true
+          make_latest: false
+          generate_release_notes: false
+          target_commitish: ${{ github.sha }}
+          tag_name: ${{ needs.check.outputs.tag_controller }}
+          name: Controller Release ${{ needs.check.outputs.version_controller }}
+          files: |
+            packages/*

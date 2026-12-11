@@ -18,7 +18,37 @@ jobs:
   
       - uses: actions/checkout@v7
 
-      - name: Check for existing docker image with same source hash
+      - name: Check for changed source files
+        uses: dorny/paths-filter@v4
+        id: check_sources
+        with:
+          filters: |
+            server:
+              - 'server/**'
+              - 'shared/**'
+            camera_sbc:
+              - 'camera/**'
+              - 'shared/**'
+            camera_mcu:
+              - 'camera_mcu/**'
+              - 'shared/**'
+            controller:
+              - 'controller/**'
+              - 'shared/**'
+
+      - name: Get version numbers for tags
+        id: check_versions
+        run: |
+          parse_version() {
+            VER=$(cat $2/source/version | head -n 1 )
+            DESC=$(cat $2/source/version | tail -n +2)
+            echo "version_$1=$1/v${VER}-${DESC}" >> "$GITHUB_OUTPUT"
+          }
+          parse_version camera_sbc camera
+          parse_version camera_mcu camera_mcu
+          parse_version controller controller
+
+      - name: Check for LLVM-toolchain docker image with same source hash
         id: llvm_check_docker
         env:
           REPO: '${{ github.repository }}'
@@ -28,19 +58,26 @@ jobs:
           IMAGE_TAG=$(printf '%s%s' "$HASH1" "$HASH2" | sha256sum | cut -c1-17)
           IMAGE="ghcr.io/${REPO,,}/llvm-toolchain:${IMAGE_TAG}"
           echo "llvm_image=${IMAGE}" >> "$GITHUB_OUTPUT"
-          echo "rebuild_llvm=true" >> "$GITHUB_OUTPUT"
+          echo "rebuild=true" >> "$GITHUB_OUTPUT"
           if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
-            echo "rebuild_llvm=false" >> "$GITHUB_OUTPUT"
+            echo "rebuild=false" >> "$GITHUB_OUTPUT"
           fi
 
     outputs:
       llvm_image: ${{ steps.llvm_check_docker.outputs.llvm_image }}
-      rebuild_llvm: ${{ steps.llvm_check_docker.outputs.rebuild_llvm == 'true' }}
+      rebuild_llvm: ${{ steps.llvm_check_docker.outputs.rebuild == 'true' }}
+      build_server: ${{ github.event_name == 'workflow_dispatch' || steps.check_sources.outputs.server == 'true' }}
+      build_camera_sbc: ${{ github.event_name == 'workflow_dispatch' || steps.check_sources.outputs.camera_sbc == 'true' }}
+      build_camera_mcu: ${{ github.event_name == 'workflow_dispatch' || steps.check_sources.outputs.camera_mcu == 'true' }}
+      build_controller: ${{ github.event_name == 'workflow_dispatch' || steps.check_sources.outputs.controller == 'true' }}
+      version_camera_sbc: ${{ steps.check_versions.outputs.version_camera_sbc }}
+      version_camera_mcu: ${{ steps.check_versions.outputs.version_camera_mcu }}
+      version_controller: ${{ steps.check_versions.outputs.version_controller }}
 
-  build-llvm-image:
+  build-llvm-toolchain:
     name: Build LLVM toolchain
     needs: [ check ]
-    if: needs.check.outputs.rebuild_llvm == 'true'
+    if: (needs.check.result == 'success' && needs.check.outputs.rebuild_llvm == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 240
     permissions:
@@ -52,18 +89,19 @@ jobs:
     
       - name: Build LLVM Toolchain
         env:
-          LLVM_IMAGE: '${{ needs.check.outputs.llvm_image }}'
+          IMAGE: '${{ needs.check.outputs.llvm_image }}'
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          docker build -t ${LLVM_IMAGE} -f server/distrib/Dockerfile server/distrib
-          docker image push ${LLVM_IMAGE}
+          docker build -t ${IMAGE} -f server/distrib/Dockerfile server/distrib
+          docker image push ${IMAGE}
 
   build-server-linux:
     name: Build Server for Linux
-    needs: [ check, build-llvm-image ]
+    needs: [ check, build-llvm-toolchain ]
     if: |
-      always() && !cancelled() && needs.check.result == 'success' &&
-      (needs.build-llvm-image.result == 'skipped' || needs.build-llvm-image.result == 'success')
+      always() && !cancelled() && 
+      (needs.check.result == 'success' && needs.check.outputs.build_server == 'true')
+      (needs.build-llvm-toolchain.result == 'skipped' || needs.build-llvm-toolchain.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -101,12 +139,14 @@ jobs:
 
   build-server-windows:
     name: Build Server for Windows
-    needs: [ ]
+    needs: [ check ]
+    if: |
+      always() && !cancelled() && 
+      (needs.check.result == 'success' && needs.check.outputs.build_server == 'true')
     runs-on: windows-latest
     timeout-minutes: 90
     permissions:
       contents: read
-      packages: read
     steps:
 
       - uses: actions/checkout@v7
@@ -114,10 +154,10 @@ jobs:
           submodules: recursive
 
       - name: Install libturbojpeg
-        env:
-          TJPEG_INSTALLER: 'https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.1/libjpeg-turbo-3.2.1-vc-x64.exe'
         run: |
-          Invoke-WebRequest -Uri "$env:TJPEG_INSTALLER" -OutFile tjpeg.exe
+          $repo, $version = Get-Content server/dependencies/turbojpeg.source
+          $tjpegURL = "$repo/releases/download/$version/libjpeg-turbo-$version-vc-x64.exe"
+          Invoke-WebRequest -Uri "$tjpegURL" -OutFile tjpeg.exe
           7z.exe x tjpeg.exe -oC:\libjpeg-turbo64
 
       - name: Find Visual Studio
@@ -150,7 +190,7 @@ jobs:
           name: astertrack-server-windows-debug-symbols
           path: server/build/astertrack.pdb
 
-  create-release:
+  create-server-release:
     name: Create GitHub release from release packages
     needs: [ build-server-linux, build-server-windows ]
     #if: github.event_name == 'push' && github.ref_type == 'tag' && success()
@@ -170,8 +210,10 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           draft: true
+          make_latest: true
           generate_release_notes: true
+          target_commitish: ${{ github.sha }}
           tag_name: ${{ github.ref_name }}
-          name: Release ${{ github.ref_name }}
+          name: Server Release ${{ github.ref_name }}
           files: |
             packages/*

@@ -1,0 +1,109 @@
+# Based on: https://github.com/Pro/raspi-toolchain
+FROM debian:trixie AS build
+
+# Install all build dependencies
+RUN apt-get update -y && apt-get install -y \
+	wget bzip2 \
+	git gcc g++ cmake \
+	texinfo bison rsync \
+	gawk python3
+
+# Create all folders and switch to non-root user
+RUN mkdir -p /build && chown 1000 /build
+RUN mkdir -p /opt/cross-toolchain && chown -R 1000 /opt/cross-toolchain
+RUN mkdir -p /tmp && chmod a=rwx,o+t /tmp
+USER 1000:1000
+
+# Matching piCore 16.0
+ARG KERNEL_BRANCH=rpi-6.12.y
+ARG GCC_VERSION=gcc-14.2.0
+ARG GLIBC_VERSION=glibc-2.40
+ARG BINUTILS_VERSION=binutils-2.43.1
+
+WORKDIR /build
+
+# Download and extract GCC
+RUN wget https://ftp.gnu.org/gnu/gcc/${GCC_VERSION}/${GCC_VERSION}.tar.gz && \
+	tar xf ${GCC_VERSION}.tar.gz && \
+	rm ${GCC_VERSION}.tar.gz
+# Download and extract LibC
+RUN wget https://ftp.gnu.org/gnu/libc/${GLIBC_VERSION}.tar.bz2 && \
+	tar xjf ${GLIBC_VERSION}.tar.bz2 && \
+	rm ${GLIBC_VERSION}.tar.bz2
+# Download and extract BinUtils
+RUN wget https://ftp.gnu.org/gnu/binutils/${BINUTILS_VERSION}.tar.bz2 && \
+	tar xjf ${BINUTILS_VERSION}.tar.bz2 && \
+	rm ${BINUTILS_VERSION}.tar.bz2
+# Download the GCC prerequisites
+RUN cd ${GCC_VERSION} && contrib/download_prerequisites && rm *.tar.*
+
+# Build BinUtils
+WORKDIR /build/build-binutils
+RUN ../${BINUTILS_VERSION}/configure \
+		--prefix=/opt/cross-toolchain --target=arm-linux-gnueabihf \
+		--with-arch=armv6 --with-fpu=vfp --with-float=hard \
+		--disable-multilib
+RUN make -j$(nproc)
+RUN make install
+
+# Build the first part of GCC
+WORKDIR /build/build-gcc
+RUN ../${GCC_VERSION}/configure \
+		--prefix=/opt/cross-toolchain \
+		--target=arm-linux-gnueabihf \
+		--enable-languages=c,c++,fortran \
+		--with-arch=armv6 --with-fpu=vfp --with-float=hard \
+		--disable-multilib
+RUN make -j$(nproc) 'LIMITS_H_TEST=true' all-gcc
+RUN make install-gcc
+ENV PATH=/opt/cross-toolchain/bin:${PATH}
+
+# Download and install the Linux headers
+WORKDIR /build
+RUN git clone -b ${KERNEL_BRANCH} --single-branch --depth=1 https://github.com/raspberrypi/linux
+WORKDIR /build/linux
+RUN make ARCH=arm INSTALL_HDR_PATH=/opt/cross-toolchain/arm-linux-gnueabihf headers_install
+
+# Build GLIBC
+WORKDIR /build/build-glibc
+RUN ../${GLIBC_VERSION}/configure \
+		--prefix=/opt/cross-toolchain/arm-linux-gnueabihf \
+		--build=$MACHTYPE --host=arm-linux-gnueabihf --target=arm-linux-gnueabihf \
+		--with-arch=armv6 --with-fpu=vfp --with-float=hard \
+		--with-headers=/opt/cross-toolchain/arm-linux-gnueabihf/include \
+		--disable-multilib libc_cv_forced_unwind=yes \
+		--enable-default-pie --enable-default-ssp
+RUN make install-bootstrap-headers=yes install-headers
+RUN make -j$(nproc) csu/subdir_lib
+RUN install csu/crt1.o csu/crti.o csu/crtn.o /opt/cross-toolchain/arm-linux-gnueabihf/lib
+RUN arm-linux-gnueabihf-gcc -nostdlib -nostartfiles -shared -x c /dev/null \
+		-o /opt/cross-toolchain/arm-linux-gnueabihf/lib/libc.so
+RUN touch /opt/cross-toolchain/arm-linux-gnueabihf/include/gnu/stubs.h
+
+# Continue building GCC
+WORKDIR /build/build-gcc
+RUN make -j$(nproc) all-target-libgcc
+RUN make install-target-libgcc
+
+# Finish building GLIBC
+WORKDIR /build/build-glibc
+RUN make -j$(nproc)
+RUN make install
+
+# Finish building GCC
+WORKDIR /build/build-gcc
+RUN make -j$(nproc)
+RUN make install
+
+# Create fresh image to copy cross-compile toolchain to
+FROM debian:trixie AS distrib
+COPY --from=build /opt/cross-toolchain /opt/cross-toolchain
+RUN chown -R root /opt/cross-toolchain
+
+RUN apt-get update -y
+RUN apt-get install -y make cmake git
+
+# Make toolchain available
+ENV PATH=/opt/cross-toolchain/bin:$PATH
+ENV CC=/opt/cross-toolchain/bin/arm-linux-gnueabihf-gcc
+ENV CXX=/opt/cross-toolchain/bin/arm-linux-gnueabihf-g++

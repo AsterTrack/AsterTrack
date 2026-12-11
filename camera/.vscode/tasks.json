@@ -17,5 +17,11 @@
             "group": "build",
             "command": "${workspaceFolder}/env/build_vc4_vpu_qpu.sh",
         },
+        {
+            "label": "Build Camera Program with Cross-Compile Docker",
+            "type": "shell",
+            "group": "build",
+            "command": "${workspaceFolder}/env/build_program_cross.sh",
+        },
     ]
 }

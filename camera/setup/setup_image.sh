@@ -5,12 +5,12 @@ IMAGE_FILE=$2
 REPO_UPDATE=$3
 TRCAM_PATH=${4%/}
 
-if [[ $MODE = *"h"* ]]; then
+if [[ $MODE = "h"* ]]; then
 	echo "Usage: sudo setup_image.sh [MODE] [IMAGE_FILE] [REPO_UPDATE] [SOURCE_PATH]
 	MODE: [compile|dev-single|dev|wifi|minimal] - default: minimal
-	IMAGE_FILE: Optionally specify image file name to write to - default: image_%mode%.img
-	REPO_UPDATE: Optionally specify 'skip_updates' to use local sources - default: update
-	SOURCE_PATH: Optionally specify repository folder to look for camera source code - default: ../.. (git project structure)"
+	IMAGE_FILE: Output image path - default: image_MODE.img
+	REPO_UPDATE: 'skip_updates' to use cached packages - default: update
+	SOURCE_PATH: Repository folder to look for camera source code - default: ../.. (git project structure)"
 	exit 0
 fi
 
@@ -82,6 +82,9 @@ fi
 
 # Setup additional configurations (paths / URLs)
 source config.txt
+
+# Source shared package installation logic
+source "source/package_repo.sh"
 
 # Create new image file
 DD_SZ=$(echo $TOTAL_IMAGE_SIZE | sed -n "s/\([0-9]*\)\([GMB]\)/bs=1\2 count=\1/p")

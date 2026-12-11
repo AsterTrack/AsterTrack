@@ -29,7 +29,6 @@ set(CMAKE_CXX_FLAGS_RELEASE "-O3")
 
 # Set program resources
 set(INCLUDES
-	/usr/local/include
 	dependencies
 	source
 	../shared
@@ -78,16 +77,20 @@ set(LIBRARIES
 add_executable(TrackingCamera_armv6l ${SOURCES})
 target_link_libraries(TrackingCamera_armv6l ${LIBRARIES})
 target_include_directories(TrackingCamera_armv6l PRIVATE ${INCLUDES})
-target_compile_options(TrackingCamera_armv6l PUBLIC -mcpu=arm1176jzf-s)
+target_compile_options(TrackingCamera_armv6l PRIVATE "-I=/usr/local/include")
+target_compile_options(TrackingCamera_armv6l PUBLIC -mcpu=arm1176jzf-s -mfpu=vfp -mfloat-abi=hard)
 target_compile_definitions(TrackingCamera_armv6l PUBLIC ARMV6)
+target_link_options(TrackingCamera_armv6l PRIVATE "-L=/usr/local/lib")
 target_link_options(TrackingCamera_armv6l PUBLIC ${LINK_FLAGS})
 
 # Setup build for Zero 2
 add_executable(TrackingCamera_armv7l ${SOURCES})
 target_link_libraries(TrackingCamera_armv7l ${LIBRARIES})
 target_include_directories(TrackingCamera_armv7l PRIVATE ${INCLUDES})
-target_compile_options(TrackingCamera_armv7l PUBLIC -mcpu=cortex-a53)
+target_compile_options(TrackingCamera_armv7l PRIVATE "-I=/usr/local/include")
+target_compile_options(TrackingCamera_armv7l PUBLIC -mcpu=cortex-a53 -mfpu=neon-vfpv4 -mfloat-abi=hard)
 target_compile_definitions(TrackingCamera_armv7l PUBLIC ARMV7)
+target_link_options(TrackingCamera_armv7l PRIVATE "-L=/usr/local/lib")
 target_link_options(TrackingCamera_armv7l PUBLIC ${LINK_FLAGS})
 
 # Force rebuild of version which includes a build indentifier

@@ -14,6 +14,7 @@ shared/
 setup/*.img
 setup/*.img.gz
 setup/*.zip
+setup/sysroot
 setup/data
 setup/storage
 setup/download

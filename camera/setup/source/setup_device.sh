@@ -358,106 +358,13 @@ done
 pushd $DOWNLOAD_PATH > /dev/null
 
 # Update package list of repository
-if [[ $REPO_UPDATE != "skip_updates" || ! -f "repo.txt" ]]; then
-	wget -q $REPO_URL"/tcz/" -O "repo.txt"
-	if [[ $REPO_UPDATE == "skip_updates" ]]; then
-		echo "Repository missing, forcing online update!"
-		REPO_UPDATE=forced_update
-	fi
+if [[ "$REPO_UPDATE" == "skip_updates" && ! -f "repo.txt" ]]; then
+	echo "Repository missing, forcing online update!"
+	REPO_UPDATE=forced_update
 fi
-
-install_package()
-{
-	pkg=$1
-	url=$2
-	if [[ -f $PKG_PATH/$pkg ]]; then
-		return 0
-	fi
-	if [[ "$pkg" = "" ]]; then
-		return 0
-	fi
-	echo "Installing package $pkg from $url to $PKG_PATH"
-
-	if [[ $REPO_UPDATE != "skip_updates" ]]; then
-
-		# Download package if not already there
-		wget -N -q --show-progress $url
-		wget -q "$url.md5.txt" -O "$pkg.md5.txt"
-		wget -q "$url.dep" -O "$pkg.dep"
-		if [[ ! -f $pkg || ! -f "$pkg.md5.txt" || ! -f "$pkg.dep" ]]; then
-			echo "Failed to download $pkg or its hash and dependency list!"
-			return 1
-		fi
-	else
-		if [[ ! -f $pkg || ! -f "$pkg.md5.txt" || ! -f "$pkg.dep" ]]; then
-			echo "Assumed $pkg, including hash and dependency list, to be downloaded already, but can't find it! Consider removing skip_updates option."
-			return 1
-		fi
-	fi
-
-	# Verify MD5 checksum
-	MD5=$(md5sum "$pkg")
-	if [[ $(cat "$pkg.md5.txt") != $MD5 ]]; then
-		# Delete package and stop script if MD5 sum is wrong
-		rm "$pkg"
-		DEPENDENCIES=
-		echo "Could not install $pkg, MD5 mismatch! Perhaps the package was previously downloaded from a different repository?"
-		return 1
-	fi
-
-	# Copy package to TCE folder
-	cp "$pkg" $PKG_PATH/
-	cp "$pkg.md5.txt" $PKG_PATH/
-	cp "$pkg.dep" $PKG_PATH/
-
-	if [[ ! -z $COPY2FS ]]; then
-		echo "$pkg" >> $TCE_PATH/copy2fs.lst
-	fi
-
-	# Record dependencies to be handled in the next iteration
-	DEPENDENCIES="$DEPENDENCIES $(cat "$pkg.dep")"
-	return 0
-}
-
-install_dependencies()
-{
-	DEPENDENCIES=$1
-	COPY2FS=$2
-	# Recursively download, verify, and install dependencies
-	while [[ -n "$DEPENDENCIES" ]]; do
-		PACKAGES=$DEPENDENCIES
-		DEPENDENCIES=
-
-		for pkgname in $PACKAGES; do
-
-			# Check if already installed
-			if [[ -f $PKG_PATH/$pkgname ]]; then
-				continue
-			fi
-
-			# If package name contains KERNEL keyword, replace with our kernel (or any other)
-			if [[ $(grep -c "^$pkgname$" "repo.txt") != 1 ]]; then
-				for arch in "${ARCHS[@]}"; do
-					pkg_k=$(echo $pkgname | sed s/KERNEL/$KERNEL$arch/)
-					pkg_r=$(grep "$pkg_k$" "repo.txt")
-					if [[ "$pkg_r" = "" ]]; then
-						echo "WARNING: Found no $pkg_k package in repository!"
-					else
-						install_package $pkg_r "$REPO_URL/tcz/$pkg_r"
-						if [[ $? -ne 0 ]]; then
-							return 1
-						fi
-					fi
-				done
-			else
-				install_package $pkgname "$REPO_URL/tcz/$pkgname"
-				if [[ $? -ne 0 ]]; then
-					return 1
-				fi
-			fi
-		done
-	done
-}
+if [[ "$REPO_UPDATE" != "skip_updates" ]]; then
+	wget -q $REPO_URL"/tcz/" -O "repo.txt"
+fi
 
 # Remove all preinstalled packages - they might be out of date
 # Significant because openssh, openssl, and worse, ca-certificates are preinstalled
@@ -473,14 +380,21 @@ if [[ $RAM_ONLY == "True" ]]; then
 	touch $TCE_PATH/copy2fs.flg
 fi
 
+# Appended to by install_package
+INSTALLED=
+
+install_dependencies "$STARTUP_PKG"
+
 # Startup extensions and their dependencies in copy2fs.lst to copy to RAM
 # But currently that is not actually used, since bootup doesn't respect it
 # So we're loading them manually in bootsync.sh with copy-mode forced
-install_dependencies "$STARTUP_PKG" "copy2fs.lst"
+for pkg in $INSTALLED; do
+	echo "$pkg" >> $TCE_PATH/copy2fs.lst
+done
 
-install_dependencies "$COMPILE_PKG" ""
+install_dependencies "$COMPILE_PKG"
 
-install_dependencies "$SESSION_PKG" ""
+install_dependencies "$SESSION_PKG"
 
 popd > /dev/null
 

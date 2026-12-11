@@ -7,7 +7,7 @@
 			"label": "Build CH32V307 Controller",
 			"type": "shell",
 			"group": "build",
-			"command": "mkdir -p build & make -j $(nproc --ignore=2)",
+			"command": "make -j $(nproc --ignore=2)",
 			"windows": {
 				"options": {
 					"env": { "CHERE_INVOKING": "1" },
@@ -24,10 +24,9 @@
 			"label": "Build CH32V307 Controller (clangd)",
 			"type": "shell",
 			"group": "build",
-			"command": "mkdir",
+			"command": "bear",
 			"args": [
-				"-p", "build", "&",
-				"bear", "--output", "build/compile_commands.json", "--append", "--",
+				"--output", "build/compile_commands.json", "--append", "--",
 				"make", "-j", "$(nproc", "--ignore=2)", "&&",
 				"sed", 
 						"-e", "'s/-march=rv32imac_zicsr/--target=riscv32/g'", 

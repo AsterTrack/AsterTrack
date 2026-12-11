@@ -250,3 +250,36 @@ jobs:
         with:
           name: astertrack-camera-mcu-bin
           path: camera_mcu/binaries
+
+  build-controller:
+    name: Build Controller Firmware
+    needs: [ check ]
+    if: |
+      always() && !cancelled() && 
+      (needs.check.result == 'success' && needs.check.outputs.build_controller == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+
+      - uses: actions/checkout@v7
+
+      - name: Download RISC-V GCC Toolchain
+        run: |
+          source controller/toolchain.conf
+          curl -L -o ${RUNNER_TEMP}/riscv-toolchain.tar.gz "${TOOL_URL}"
+          tar -xf ${RUNNER_TEMP}/riscv-toolchain.tar.gz -C /opt
+          [ -d "${TOOL_PATH}" ] || (echo "RISCV-V GCC Tool path mismatch - expected ${TOOL_PATH}"; exit 1)
+          rm ${RUNNER_TEMP}/riscv-toolchain.tar.gz
+
+      - name: Build firmware for controller with toolchain
+        run: |
+          cd controller
+          make -j $(nproc) 
+
+      - name: Upload controller binary artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: astertrack-controller-bin
+          path: controller/build/TrackingController.bin

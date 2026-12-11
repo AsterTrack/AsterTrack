@@ -123,7 +123,7 @@ LDSCRIPT_Config = ch32v307/link_CH32V307VCTx_config.ld
 # BUILD TOOLS
 #######################################
 
-include toolpath.make
+include toolchain.conf
 
 CC = $(TOOL_PREFIX)gcc
 LD = $(CC)

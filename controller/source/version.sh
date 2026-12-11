@@ -1,5 +1,7 @@
 #!/bin/bash
 
+mkdir -p build
+
 version=$(cat source/version | head -n 1 )
 fwDesc=$(cat source/version | tail -n +2)
 fwCompat=$1

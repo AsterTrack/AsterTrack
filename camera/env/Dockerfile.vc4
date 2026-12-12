@@ -1,4 +1,4 @@
-FROM debian:12
+FROM debian:trixie
 
 # Install all build dependencies
 RUN apt-get update -y
@@ -7,7 +7,7 @@ RUN apt-get install -y texinfo guile-2.2 libgmp-dev libmpc-dev libmpfr-dev flex 
 
 # Create all folders and switch to non-root user
 RUN mkdir -p /build && chown 1000 /build
-RUN mkdir -p /sources/camera /sources/shared && chown -R 1000 /sources
+RUN mkdir -p /AsterTrack && chown -R 1000 /AsterTrack
 RUN mkdir -p /tmp && chmod a=rwx,o+t /tmp
 USER 1000:1000
 
@@ -34,15 +34,3 @@ RUN ln -s /build/vc4asm/build/vc4asm /usr/local/bin/vc4asm
 RUN ln -s /build/vc4-toolchain/prefix/bin/vc4-elf-gcc /usr/local/bin/vc4-elf-gcc
 RUN ln -s /build/vc4-toolchain/prefix/bin/vc4-elf-objcopy /usr/local/bin/vc4-elf-objcopy
 USER 1000:1000
-
-# Add auto-build script
-WORKDIR /build
-RUN echo "#!/bin/bash\n" \
-         "rm -rf build-vc4 && mkdir -p build-vc4 && cd build-vc4\n" \
-         "cmake ..\n" \
-         "make TrackingCamera_programs\n" > build_programs.sh
-RUN chmod +x build_programs.sh
-
-# Run auto-build script in the camera sources folder by default
-WORKDIR /AsterTrack/camera
-ENTRYPOINT ["/build/build_programs.sh"]

@@ -322,9 +322,10 @@ jobs:
       - name: Load and build with VC4 toolchain
         run: |
           docker pull ${VC4_IMAGE}
-          docker run --rm -v "$(pwd)":/AsterTrack -w "/AsterTrack/camera/" --entrypoint /bin/bash ${VC4_IMAGE} -c "
+          docker run --rm -v "$(pwd)":/AsterTrack -w "/AsterTrack/camera/" \
+            --user "$(id -u):$(id -g)" ${VC4_IMAGE} /bin/bash -c "
             cmake -S . -B build-vc4
-            make TrackingCamera_programs
+            cmake --build build-vc4 --target TrackingCamera_programs
           "
 
       - name: Upload camera-vc4 binary artifact

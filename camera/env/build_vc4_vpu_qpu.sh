@@ -12,7 +12,8 @@ if [[ -z $($DOCKER image list | grep vc4-vpu-qpu) ]]; then
 fi
 
 # Build vc4 binaries using built toolchains
-$DOCKER run --rm -v $PWD:/AsterTrack/camera -v $PWD/../shared:/AsterTrack/shared -w "/AsterTrack/camera/" --entrypoint /bin/bash vc4-vpu-qpu -c "
+$DOCKER run --rm -v $PWD:/AsterTrack/camera -v $PWD/../shared:/AsterTrack/shared -w "/AsterTrack/camera/" \
+	--user "$(id -u):$(id -g)" vc4-vpu-qpu /bin/bash -c "
 	rm -rf build-vc4
 	cmake -S . -B build-vc4
     cmake --build build-vc4 --target TrackingCamera_programs

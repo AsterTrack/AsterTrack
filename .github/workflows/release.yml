@@ -231,7 +231,7 @@ jobs:
 
   create-server-release:
     name: Create GitHub release from server release packages
-    needs: [ build-server-linux, build-server-windows ]
+    needs: [ check, build-server-linux, build-server-windows ]
     #if: github.event_name == 'push' && github.ref_type == 'tag' && success()
     runs-on: ubuntu-slim
     permissions:
@@ -324,7 +324,7 @@ jobs:
 
   create-camera-release:
     name: Create GitHub release from camera release binaries
-    needs: [ build-camera-mcu, build-camera-sbc-vc4 ]
+    needs: [ check, build-camera-mcu, build-camera-sbc-vc4 ]
     #if: github.event_name == 'push' && github.ref_type == 'tag' && success()
     runs-on: ubuntu-slim
     permissions:
@@ -384,7 +384,7 @@ jobs:
 
   create-controller-release:
     name: Create GitHub release from controller release binaries
-    needs: [ build-controller ]
+    needs: [ check, build-controller ]
     #if: github.event_name == 'push' && github.ref_type == 'tag' && success()
     runs-on: ubuntu-slim
     permissions:

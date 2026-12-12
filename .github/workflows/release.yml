@@ -238,6 +238,7 @@ jobs:
   create-server-release:
     name: Create GitHub release from server release packages
     needs: [ check, build-server-linux, build-server-windows ]
+    if: success()
     #if: github.event_name == 'push' && github.ref_type == 'tag' && success()
     runs-on: ubuntu-slim
     permissions:

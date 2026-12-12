@@ -65,26 +65,6 @@
 			"dependsOn": [ "Init submodules", "Reset submodules" ],
 		},
 		{
-			"label": "Build Release in Debian chroot Environment",
-			"type": "shell",
-			"group": "build",
-			"linux": {
-				"command": "sudo ./debian_chroot_build.sh",
-				"options": { "cwd": "${workspaceFolder}/distrib/" },
-			},
-			"windows": { "command": "echo 'Not implemented on Windows!'" },
-		},
-		{
-			"label": "Build Debian Docker Image",
-			"type": "shell",
-			"group": "build",
-			"linux": {
-				"command": "./setup_docker_image.sh",
-				"options": { "cwd": "${workspaceFolder}/distrib/" },
-			},
-			"windows": { "command": "echo 'Not implemented on Windows!'" },
-		},
-		{
 			"label": "Build Release in Debian Docker Container",
 			"type": "shell",
 			"group": "build",

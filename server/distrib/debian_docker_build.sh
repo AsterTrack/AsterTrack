@@ -30,7 +30,7 @@ if ! docker info >/dev/null 2>&1; then
 fi
 
 if [ -z "$($DOCKER images -q $DOCKER_IMAGE 2> /dev/null)" ]; then
-    ./setup_docker_image.sh
+    $DOCKER build -f $PROJ_DIR/server/distrib/Dockerfile -t $DOCKER_IMAGE . || exit 1
 fi
 
 if [ -z "$($DOCKER images -q $DOCKER_IMAGE 2> /dev/null)" ]; then

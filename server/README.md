@@ -26,15 +26,9 @@ Or use the release build tooling with limited development capabilities:
 - will compile the LLVM 22.1.8 toolchain with flags for static libc++
 - will compile server in release mode and statically linked libc++
 
-This controlled build environment can be achieved in one of two ways:
-- Use `Build Release in Debian chroot Environment` task
-  - Uses debootstrap, just depends on `git`, needs superuser privileges
-  - Long (1hr+) LLVM build may be restarted / iterated on
-  - Great for development of the release build tooling itself, but requires 15GB of space
-- Use `Build Debian Docker Image` and `Build Release in Debian Docker Container` task
-  - Uses Docker, long (1hr+) LLVM build is a single image build step, but final image is only 5GB
-
 This is intended for building a binary distribution compatible with most modern Linux distributions - NOT for development!
+It uses Docker and takes 1-2 hours to build LLVM, and may be triggered with the `Build Release in Debian Docker Container` task.
+While the final image is only 5GB, the intermediate steps may total 15GB, so a `docker buildx prune -a` may be in order after it is done and working.
 
 #### Windows
 **1. MSVC compiler** <br>

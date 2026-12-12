@@ -70,7 +70,7 @@ jobs:
         env:
           REPO: '${{ github.repository }}'
         run: |
-          IMAGE_TAG=$(sha256sum camera/env/Dockerfile.vc4 | cut -c1-17)
+          IMAGE_TAG=$(sha256sum camera/env/Dockerfile.vc4 | cut -d ' ' -f 1 | cut -c1-17)
           IMAGE="ghcr.io/${REPO,,}/vc4-toolchain:${IMAGE_TAG}"
           echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
           echo "rebuild=true" >> "$GITHUB_OUTPUT"
@@ -101,16 +101,19 @@ jobs:
     permissions:
       contents: read
       packages: write
+    env:
+      IMAGE: '${{ needs.check.outputs.image_llvm }}'
     steps:
   
       - uses: actions/checkout@v7
     
       - name: Build LLVM Toolchain
-        env:
-          IMAGE: '${{ needs.check.outputs.image_llvm }}'
+        run: |
+          docker build -t ${IMAGE} -f server/distrib/Dockerfile server/distrib
+
+      - name: Push LLVM Toolchain
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          docker build -t ${IMAGE} -f server/distrib/Dockerfile server/distrib
           docker image push ${IMAGE}
 
   build-vc4-toolchain:
@@ -122,16 +125,19 @@ jobs:
     permissions:
       contents: read
       packages: write
+    env:
+      IMAGE: '${{ needs.check.outputs.image_vc4 }}'
     steps:
   
       - uses: actions/checkout@v7
     
       - name: Build VC4 Toolchain
-        env:
-          IMAGE: '${{ needs.check.outputs.image_vc4 }}'
+        run: |
+          docker build -t ${IMAGE} -f camera/env/Dockerfile.vc4 camera/env
+
+      - name: Push VC4 Toolchain
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          docker build -t ${IMAGE} -f camera/env/Dockerfile.vc4 camera/env
           docker image push ${IMAGE}
 
   build-server-linux:
@@ -146,6 +152,8 @@ jobs:
     permissions:
       contents: read
       packages: read
+    env:
+      LLVM_IMAGE: '${{ needs.check.outputs.image_llvm }}'
     steps:
 
       - uses: actions/checkout@v7
@@ -153,8 +161,6 @@ jobs:
           submodules: recursive
 
       - name: Load and build with LLVM toolchain
-        env:
-          LLVM_IMAGE: '${{ needs.check.outputs.image_llvm }}'
         run: |
           docker pull ${LLVM_IMAGE}
           docker run --rm -v "$(pwd)":/AsterTrack -w "/AsterTrack/server/" --entrypoint /bin/bash ${LLVM_IMAGE} -c "
@@ -304,17 +310,16 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+    env:
+      VC4_IMAGE: '${{ needs.check.outputs.image_vc4 }}'
     steps:
 
       - uses: actions/checkout@v7
 
-      - name: Load and build with LLVM toolchain
-        env:
-          VC4_IMAGE: '${{ needs.check.outputs.image_vc4 }}'
+      - name: Load and build with VC4 toolchain
         run: |
           docker pull ${VC4_IMAGE}
           docker run --rm -v "$(pwd)":/AsterTrack ${VC4_IMAGE}
-          cp build-vc4/qpu_blob_tiled_min.bin build-vc4/vpu_programs.bin setup/storage/TrackingCamera/
 
       - name: Upload camera-vc4 binary artifact
         uses: actions/upload-artifact@v7

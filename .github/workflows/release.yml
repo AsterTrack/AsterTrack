@@ -144,7 +144,7 @@ jobs:
     name: Build Server for Linux
     needs: [ check, build-llvm-toolchain ]
     if: |
-      always() && !cancelled() && 
+      !cancelled() && 
       (needs.check.result == 'success' && needs.check.outputs.build_server == 'true') &&
       (needs.build-llvm-toolchain.result == 'skipped' || needs.build-llvm-toolchain.result == 'success')
     runs-on: ubuntu-latest
@@ -186,7 +186,7 @@ jobs:
     name: Build Server for Windows
     needs: [ check ]
     if: |
-      always() && !cancelled() && 
+      !cancelled() && 
       (needs.check.result == 'success' && needs.check.outputs.build_server == 'true')
     runs-on: windows-latest
     timeout-minutes: 90
@@ -238,8 +238,10 @@ jobs:
   create-server-release:
     name: Create GitHub release from server release packages
     needs: [ check, build-server-linux, build-server-windows ]
-    if: success()
-    #if: github.event_name == 'push' && github.ref_type == 'tag' && success()
+    if: |
+      !cancelled() &&
+      (needs.build-server-linux.result == 'success' && needs.build-server-windows.result == 'success')
+    # && (github.event_name == 'push' && github.ref_type == 'tag')
     runs-on: ubuntu-slim
     permissions:
       contents: write
@@ -271,7 +273,7 @@ jobs:
     name: Build MCU Firmware for Camera
     needs: [ check ]
     if: |
-      always() && !cancelled() && 
+      !cancelled() && 
       (needs.check.result == 'success' && needs.check.outputs.build_camera == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -304,7 +306,7 @@ jobs:
     name: Build VC4 Binaries for Camera
     needs: [ check, build-vc4-toolchain ]
     if: |
-      always() && !cancelled() && 
+      !cancelled() && 
       (needs.check.result == 'success' && needs.check.outputs.build_camera == 'true') &&
       (needs.build-vc4-toolchain.result == 'skipped' || needs.build-vc4-toolchain.result == 'success')
     runs-on: ubuntu-latest
@@ -362,7 +364,7 @@ jobs:
     name: Build Controller Firmware
     needs: [ check ]
     if: |
-      always() && !cancelled() && 
+      !cancelled() && 
       (needs.check.result == 'success' && needs.check.outputs.build_controller == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10

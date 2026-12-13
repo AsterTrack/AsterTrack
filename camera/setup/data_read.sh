@@ -11,8 +11,7 @@ if [[ -f $TCE_PATH/mydata.tgz ]]; then
 	mkdir $DATA_PATH
 	tar --numeric-owner -xzpf $TCE_PATH/mydata.tgz -C $DATA_PATH
 	# Make sure it's readable by user
-	USER=$(who am i | awk '{print $1}')
-	sudo chown -R $USER $DATA_PATH
+	sudo chown -R $(id -u) $DATA_PATH
 	sudo chmod -R 775 $DATA_PATH
 else
 	echo "No data file in the TCE partition to read!"

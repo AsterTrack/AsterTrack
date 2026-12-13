@@ -15,12 +15,11 @@ tar -czpf $CWD/$STORAGE_PATH/mydata.tgz --numeric-owner *
 popd > /dev/null
 
 # Make sure it's again readable by user, but also that SSH keys are protected
-USER=$(who am i | awk '{print $1}')
-sudo chown -R $USER $DATA_PATH
+sudo chown -R $(id -u) $DATA_PATH
 sudo chmod -R 775 $DATA_PATH
 
 # Change permissions of package data (mydata.tgz)
-chown $USER $STORAGE_PATH/mydata.tgz
+chown $(id -u) $STORAGE_PATH/mydata.tgz
 chmod 775 $STORAGE_PATH/mydata.tgz
 
 # Write packed data to device

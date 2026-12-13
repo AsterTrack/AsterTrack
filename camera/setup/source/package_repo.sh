@@ -10,7 +10,7 @@ install_package()
 	if [[ "$pkg" = "" || -f "$PKG_PATH/$pkg" ]]; then
 		return 0
 	fi
-	echo "Installing package $pkg from $url to $PKG_PATH"
+	echo "Installing package $pkg from $url"
 
 	if [[ "$REPO_UPDATE" != "skip_updates" ]]; then
 
@@ -39,8 +39,10 @@ install_package()
 	fi
 
 	# Copy package to TCE folder
-	cp "$pkg" "$PKG_PATH/"
-	cp "$pkg.md5.txt" "$PKG_PATH/"
+	cp "$pkg" "$PKG_PATH/" ||
+		(echo "Failed to copy package $pkg to $PKG_PATH/" & return 1)
+	cp "$pkg.md5.txt" "$PKG_PATH/" ||
+		(echo "Failed to copy md5 of $pkg to $PKG_PATH/" & return 1)
 	cp "$pkg.dep" "$PKG_PATH/"
 
 	# Record dependencies to be handled in the next iteration

@@ -29,6 +29,7 @@ $DOCKER run --rm -v "$SYSROOT":/sysroot -v "$(pwd)":/AsterTrack/camera -v "$(pwd
     rm -rf build
     cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_TOOLCHAIN_FILE=env/toolchain_rpi.cmake -DCMAKE_VERBOSE_MAKEFILE=ON \
-        -DSYSROOT_PATH=/sysroot -DTOOLCHAIN_PATH=/opt/cross-toolchain
+        -DSYSROOT_PATH=/sysroot -DTOOLCHAIN_PATH=/opt/cross-toolchain \
+        -DUSE_LIBBACKTRACE=ON
     cmake --build build --target TrackingCamera_binaries -j$(nproc --ignore=2)
 "

@@ -1,10 +1,13 @@
-cmake_minimum_required(VERSION 3.5)
-project(TrackingCamera)
+cmake_minimum_required(VERSION 3.10)
 
 # Assure either debug or release is set
 if(NOT CMAKE_BUILD_TYPE)
 	set(CMAKE_BUILD_TYPE Release)
 endif()
+
+project(TrackingCamera)
+
+set(USE_LIBBACKTRACE OFF CACHE BOOL "Use GCC libbacktrace (needs compiler support)")
 
 # Broken on piCore 14-16, can't find /usr/local/lib/libasan_preinit.o
 # CAN fix it with "sudo ln -s /usr/local/lib/libasan_preinit.o /usr/lib/"
@@ -15,15 +18,15 @@ endif()
 set(SAN "")
 
 # Set build flags for debug and release
-set(SYMBOLS_FLAGS "-g -fno-omit-frame-pointer -ffunction-sections")
+set(SYMBOLS_FLAGS "-g -gz -gdwarf-4 -rdynamic -fno-omit-frame-pointer -ffunction-sections")
 set(LINK_FLAGS_DEBUG "${SAN}")
 set(LINK_FLAGS_RELEASE "")
-set(CMAKE_C_FLAGS "${SYMBOLS_FLAGS} -Werror -Wall -std=gnu17")
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${SYMBOLS_FLAGS} -Werror -Wall -std=gnu17")
 set(CMAKE_C_FLAGS_DEBUG "-O1 ${SAN}")
 set(CMAKE_C_FLAGS_RELEASE "-O3")
-string(CONCAT CMAKE_CXX_FLAGS "${SYMBOLS_FLAGS} -std=c++20"
-	" -Wall -Wno-sign-compare -Wno-pointer-arith -Wno-format-overflow"
-	" -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Wno-unused-function")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${SYMBOLS_FLAGS} -std=c++20")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wno-sign-compare -Wno-pointer-arith -Wno-format-overflow")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Wno-unused-function")
 set(CMAKE_CXX_FLAGS_DEBUG "-O1 ${SAN}")
 set(CMAKE_CXX_FLAGS_RELEASE "-O3")
 
@@ -73,12 +76,18 @@ set(LIBRARIES
 	gpiod
 )
 
+if(USE_LIBBACKTRACE)
+	list(APPEND LIBRARIES backtrace)
+	set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DUSE_LIBBACKTRACE")
+	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -DUSE_LIBBACKTRACE")
+endif()
+
 # Setup build for Zero 1
 add_executable(TrackingCamera_armv6l ${SOURCES})
 target_link_libraries(TrackingCamera_armv6l ${LIBRARIES})
 target_include_directories(TrackingCamera_armv6l PRIVATE ${INCLUDES})
 target_compile_options(TrackingCamera_armv6l PRIVATE "-I=/usr/local/include")
-target_compile_options(TrackingCamera_armv6l PUBLIC -mcpu=arm1176jzf-s -mfpu=vfp -mfloat-abi=hard)
+target_compile_options(TrackingCamera_armv6l PUBLIC -mcpu=arm1176jzf-s)
 target_compile_definitions(TrackingCamera_armv6l PUBLIC ARMV6)
 target_link_options(TrackingCamera_armv6l PRIVATE "-L=/usr/local/lib")
 target_link_options(TrackingCamera_armv6l PUBLIC ${LINK_FLAGS})
@@ -88,7 +97,7 @@ add_executable(TrackingCamera_armv7l ${SOURCES})
 target_link_libraries(TrackingCamera_armv7l ${LIBRARIES})
 target_include_directories(TrackingCamera_armv7l PRIVATE ${INCLUDES})
 target_compile_options(TrackingCamera_armv7l PRIVATE "-I=/usr/local/include")
-target_compile_options(TrackingCamera_armv7l PUBLIC -mcpu=cortex-a53 -mfpu=neon-vfpv4 -mfloat-abi=hard)
+target_compile_options(TrackingCamera_armv7l PUBLIC -mcpu=cortex-a53 -mfpu=neon-vfpv4)
 target_compile_definitions(TrackingCamera_armv7l PUBLIC ARMV7)
 target_link_options(TrackingCamera_armv7l PRIVATE "-L=/usr/local/lib")
 target_link_options(TrackingCamera_armv7l PUBLIC ${LINK_FLAGS})

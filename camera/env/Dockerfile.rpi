@@ -95,6 +95,15 @@ WORKDIR /build/build-gcc
 RUN make -j$(nproc)
 RUN make install
 
+# Manually install libbacktrace, fix adapted from:
+# https://sources.debian.org/src/gcc-14/14.2.0-19/debian/rules.d/binary-toolchain.mk?pow_referer=#L35
+WORKDIR /build/build-gcc
+RUN GCC_LIBDIR="$(dirname "$(arm-linux-gnueabihf-gcc -print-file-name=libgcc.a)")"; \
+	echo "$GCC_LIBDIR"; \
+	install -m 644 arm-linux-gnueabihf/libbacktrace/.libs/libbacktrace.a "$GCC_LIBDIR/libbacktrace.a"; \
+	install -m 644 arm-linux-gnueabihf/libbacktrace/backtrace-supported.h "$GCC_LIBDIR/include/backtrace-supported.h"; \
+	install -m 644 ../${GCC_VERSION}/libbacktrace/backtrace.h "$GCC_LIBDIR/include/backtrace.h"
+
 # Create fresh image to copy cross-compile toolchain to
 FROM debian:trixie AS distrib
 COPY --from=build /opt/cross-toolchain /opt/cross-toolchain

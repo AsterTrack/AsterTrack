@@ -80,7 +80,7 @@ bool handleError(ErrorTag error, bool serious, const char* reportBuf, int report
 		if (!comm || !comm->ready) continue;
 		if (serious && !comm_interject(comm))
 		{ // Have to assume we can't wait for other threads to finish sending, so interject, if we can't give up
-			printf("    Failed to interject comms %d in error handling!\n", comm->medium);
+			fprintf(stderr, "    Failed to interject comms %d in error handling!\n", comm->medium);
 			continue;
 		}
 		if (comm_packet(comm, PacketHeader(PACKET_ERROR, 2+reportLen)))
@@ -90,14 +90,20 @@ bool handleError(ErrorTag error, bool serious, const char* reportBuf, int report
 			if (reportBuf && reportLen > 0)
 				comm_write(comm, (uint8_t*)reportBuf, reportLen);
 			comm_submit(comm);
-			printf("    Sent error packet via comm medium %d!\n", comm->medium);
+			fprintf(stderr, "    Sent error packet via comm medium %d!\n", comm->medium);
 		}
 		else
-			printf("    Failed to send error packet via comm medium %d!\n", comm->medium);
+			fprintf(stderr, "    Failed to send error packet via comm medium %d!\n", comm->medium);
 		if (serious)
 		{ // If we're going to restart the program, notify comm partner
 			comm_force_close(comm);
 		}
+	}
+	int pos = 0;
+	while (pos < reportLen)
+	{
+		fprintf(stderr, "%s\n", reportBuf+pos);
+		pos += strlen(reportBuf+pos)+1;
 	}
 	return serious;
 }

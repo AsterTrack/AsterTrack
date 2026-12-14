@@ -12,6 +12,8 @@ shared/
 
 # Setup scripts
 setup/*.img
+setup/*.img.gz
+setup/*.zip
 setup/data
 setup/storage
 setup/download

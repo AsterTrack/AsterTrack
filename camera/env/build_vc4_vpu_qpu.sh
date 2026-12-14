@@ -1,13 +1,25 @@
 #!/bin/bash
 
-if [[ -z $(sudo docker image list | grep vc4-vpu-qpu) ]]; then
-    # Build docker image if not done already
-    sudo docker buildx use default
-    sudo docker buildx build --load -f env/Dockerfile.vc4 -t vc4-vpu-qpu .
+DOCKER_IMAGE=vc4-vpu-qpu
+
+# Medium-effort switch between rootful and rootless installations
+DOCKER="docker"
+if ! docker info >/dev/null 2>&1; then
+	DOCKER="sudo docker"
 fi
 
-# Run auto-build script in source folder
-sudo docker run --rm -v $PWD:/sources/camera -v $PWD/../shared:/sources/shared vc4-vpu-qpu
+# Build docker image if not done already
+if [ -z "$($DOCKER images -q $DOCKER_IMAGE 2> /dev/null)" ]; then
+	$DOCKER build -f env/Dockerfile.vc4 -t $DOCKER_IMAGE env || exit 1
+fi
+
+# Build vc4 binaries using built toolchains
+$DOCKER run --rm -v "$(pwd)":/AsterTrack/camera -v "$(pwd)"/../shared:/AsterTrack/shared -w "/AsterTrack/camera/" \
+	--user "$(id -u):$(id -g)" $DOCKER_IMAGE /bin/bash -c "
+	rm -rf build-vc4
+	cmake -S . -B build-vc4
+    cmake --build build-vc4 --target TrackingCamera_programs
+"
 
 # Copy resulting binaries into storage for setup
 mkdir -p setup/storage/TrackingCamera

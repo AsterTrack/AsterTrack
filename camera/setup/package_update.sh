@@ -1,15 +1,18 @@
 #!/bin/bash
 
-#cp -R ../../camera_mcu/build/TrackingCameraMCU*.bin storage/
+# Clear update archive
+archive=$1
+if [[ -z "$archive" ]]; then
+    archive=CameraUpdate.zip
+fi
+archive=$(realpath $archive)
+
+rm $archive 2>/dev/null
 
 pushd storage
-rm CameraUpdate.zip
-zip CameraUpdate.zip TrackingCameraMCU_*.bin mydata*.tgz
+zip $archive TrackingCameraMCU_*.bin mydata.tgz
 popd
 
 ./gen_update_tag.sh storage/tag.bin
 
-cat storage/tag.bin >> storage/CameraUpdate.zip
-
-version=$(cat ../source/version | head -n 1 )
-mv storage/CameraUpdate.zip storage/CameraUpdate_$version.zip
+cat storage/tag.bin >> $archive

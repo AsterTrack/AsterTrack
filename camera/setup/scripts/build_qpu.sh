@@ -29,8 +29,8 @@ mkdir -p sources/camera/build
 cd sources/camera/build
 cmake ..
 make qpu_programs -j 2
-sudo chmod a+rwx qpu_blob_tiled_min.bin ../../../TrackingCamera 
-cp qpu_blob_tiled_min.bin ../../../TrackingCamera
+sudo chmod a+rwx qpu_blob_tiled_min.bin ../../../camera_sbc 
+cp qpu_blob_tiled_min.bin ../../../camera_sbc
 
 cd ../../..
 

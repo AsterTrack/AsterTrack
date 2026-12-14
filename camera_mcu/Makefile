@@ -3,7 +3,7 @@
 # BUILD OPTIONS
 #######################################
 
-TARGET = TrackingCameraMCU_$(REV)
+TARGET = camera_mcu_$(REV)
 # Allow for debugging and flashing over JTAG/SWD - only disable if you know you can flash over other means!
 # Worst case, you may still be able to use SWD if booting with Boot0 active
 DEBUG_FLASH = 1
@@ -176,7 +176,7 @@ $(BUILD_DIR)/%.o: %.s Makefile
 
 $(BUILD_DIR)/$(TARGET).elf: $(OBJECTS) Makefile
 	$(LD) $(OBJECTS) $(LDFLAGS) -T$(LDSCRIPT) -o $@
-	cp $@ $(BUILD_ROOT)/TrackingCameraMCU.elf
+	cp $@ $(BUILD_ROOT)/camera_mcu.elf
 
 $(BUILD_DIR)/%.hex: $(BUILD_DIR)/%.elf
 	$(HEX) $< $@

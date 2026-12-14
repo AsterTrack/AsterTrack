@@ -70,13 +70,13 @@ struct TrackingCameraState
 		.padValue = 0xFF,
 	};
 	// QPU options
-	std::string qpuProgBin = "/home/tc/TrackingCamera/qpu_blob_tiled_min.bin";
+	std::string qpuProgBin = "/home/tc/camera_sbc/qpu_blob_tiled_min.bin";
 	QPUCoreMasking qpuCores = {};
 	bool noQPU = false;
 	bool verifyQPU = false;
 	bool displayVerifyMask = false;
 	// VPU options
-	std::string vpuProgBin = "/home/tc/TrackingCamera/vpu_programs.bin";
+	std::string vpuProgBin = "/home/tc/camera_sbc/vpu_programs.bin";
 	bool noVPU = false;
 	bool verifyVPU = false;
 	// CPU options

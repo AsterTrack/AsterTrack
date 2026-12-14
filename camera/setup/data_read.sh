@@ -5,7 +5,7 @@ source source/mount_data.sh
 
 echo "Extracting data file from TCE partition..."
 
-# Extract default mydata (user files) here to edit
+# Extract mydata (user files) here to edit
 if [[ -f $TCE_PATH/mydata.tgz ]]; then
 	rm -rf $DATA_PATH
 	mkdir $DATA_PATH

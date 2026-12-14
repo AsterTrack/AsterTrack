@@ -5,7 +5,7 @@ if(NOT CMAKE_BUILD_TYPE)
 	set(CMAKE_BUILD_TYPE Release)
 endif()
 
-project(TrackingCamera)
+project(astertrack_camera)
 
 set(USE_LIBBACKTRACE OFF CACHE BOOL "Use GCC libbacktrace (needs compiler support)")
 
@@ -84,24 +84,24 @@ if(USE_LIBBACKTRACE)
 endif()
 
 # Setup build for Zero 1
-add_executable(TrackingCamera_armv6l ${SOURCES})
-target_link_libraries(TrackingCamera_armv6l ${LIBRARIES})
-target_include_directories(TrackingCamera_armv6l PRIVATE ${INCLUDES})
-target_compile_options(TrackingCamera_armv6l PRIVATE "-I=/usr/local/include")
-target_compile_options(TrackingCamera_armv6l PUBLIC -mcpu=arm1176jzf-s)
-target_compile_definitions(TrackingCamera_armv6l PUBLIC ARMV6)
-target_link_options(TrackingCamera_armv6l PRIVATE "-L=/usr/local/lib")
-target_link_options(TrackingCamera_armv6l PUBLIC ${LINK_FLAGS})
+add_executable(camera_sbc_armv6l ${SOURCES})
+target_link_libraries(camera_sbc_armv6l ${LIBRARIES})
+target_include_directories(camera_sbc_armv6l PRIVATE ${INCLUDES})
+target_compile_options(camera_sbc_armv6l PRIVATE "-I=/usr/local/include")
+target_compile_options(camera_sbc_armv6l PUBLIC -mcpu=arm1176jzf-s)
+target_compile_definitions(camera_sbc_armv6l PUBLIC ARMV6)
+target_link_options(camera_sbc_armv6l PRIVATE "-L=/usr/local/lib")
+target_link_options(camera_sbc_armv6l PUBLIC ${LINK_FLAGS})
 
 # Setup build for Zero 2
-add_executable(TrackingCamera_armv7l ${SOURCES})
-target_link_libraries(TrackingCamera_armv7l ${LIBRARIES})
-target_include_directories(TrackingCamera_armv7l PRIVATE ${INCLUDES})
-target_compile_options(TrackingCamera_armv7l PRIVATE "-I=/usr/local/include")
-target_compile_options(TrackingCamera_armv7l PUBLIC -mcpu=cortex-a53 -mfpu=neon-vfpv4)
-target_compile_definitions(TrackingCamera_armv7l PUBLIC ARMV7)
-target_link_options(TrackingCamera_armv7l PRIVATE "-L=/usr/local/lib")
-target_link_options(TrackingCamera_armv7l PUBLIC ${LINK_FLAGS})
+add_executable(camera_sbc_armv7l ${SOURCES})
+target_link_libraries(camera_sbc_armv7l ${LIBRARIES})
+target_include_directories(camera_sbc_armv7l PRIVATE ${INCLUDES})
+target_compile_options(camera_sbc_armv7l PRIVATE "-I=/usr/local/include")
+target_compile_options(camera_sbc_armv7l PUBLIC -mcpu=cortex-a53 -mfpu=neon-vfpv4)
+target_compile_definitions(camera_sbc_armv7l PUBLIC ARMV7)
+target_link_options(camera_sbc_armv7l PRIVATE "-L=/usr/local/lib")
+target_link_options(camera_sbc_armv7l PUBLIC ${LINK_FLAGS})
 
 # Force rebuild of version which includes a build indentifier
 if(NOT DEFINED SYSTEM_COMPAT)
@@ -112,8 +112,8 @@ add_custom_target(
 	COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/source/version.sh ${SYSTEM_COMPAT}
 	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
-add_dependencies(TrackingCamera_armv6l recompile_info)
-add_dependencies(TrackingCamera_armv7l recompile_info)
+add_dependencies(camera_sbc_armv6l recompile_info)
+add_dependencies(camera_sbc_armv7l recompile_info)
 
 # Assemble all QPU assembly files with vc4asm
 set(QPU_PROGRAM_SOURCES
@@ -149,9 +149,9 @@ add_custom_command(
 add_custom_target(vpu_programs DEPENDS vpu_programs.bin)
 
 # Create target for program binary
-add_custom_target(TrackingCamera_binaries)
-add_dependencies(TrackingCamera_binaries TrackingCamera_armv6l TrackingCamera_armv7l)
+add_custom_target(sbc)
+add_dependencies(sbc camera_sbc_armv6l camera_sbc_armv7l)
 
 # Create target for program blobs
-add_custom_target(TrackingCamera_programs)
-add_dependencies(TrackingCamera_programs qpu_programs vpu_programs)
+add_custom_target(vc4)
+add_dependencies(vc4 qpu_programs vpu_programs)

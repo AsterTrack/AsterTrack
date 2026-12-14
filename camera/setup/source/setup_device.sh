@@ -223,13 +223,13 @@ elif [[ $AUTOCONNECT_WIFI != "True" ]]; then
 fi
 
 if [[ $FORCE_BUILD != "True" ]]; then
-	# Copy existing TrackingCamera build if it exists
-	if [[ -d "$STORAGE_PATH/TrackingCamera" ]]; then
-		cp -r $STORAGE_PATH/TrackingCamera $BUILD_PATH/
+	# Copy existing camera firmware if it exists
+	if [[ -d "$STORAGE_PATH/camera_sbc" ]]; then
+		cp -r $STORAGE_PATH/camera_sbc $BUILD_PATH/
 	else
 		WARNING=1
-		echo "WARNING: No TrackingCamera binaries available - will have to be built on-device!"
-		echo "Make sure to use an image that has all the dependencies to compile it!" 
+		echo "WARNING: No camera_sbc binaries available - will have to be built on-device!"
+		echo "Make sure to use an image that has all the dependencies to compile them!" 
 	fi
 fi
 
@@ -277,25 +277,29 @@ chmod -R 777 $DATA_PATH
 
 CWD=$(pwd)
 pushd $DATA_PATH > /dev/null # because tar is a terribly inconsistent command
-tar -czpf $CWD/$STORAGE_PATH/mydata.tgz --numeric-owner *
+tar -czpf $CWD/$STORAGE_PATH/camera_sbc.tgz --numeric-owner *
 popd > /dev/null
 
 # Tag package if binaries were already built
-if [[ -f "$STORAGE_PATH/TrackingCamera/tag.bin" ]]; then
-	cat $STORAGE_PATH/TrackingCamera/tag.bin >> $STORAGE_PATH/mydata.tgz
+if [[ -f "$STORAGE_PATH/camera_sbc/tag.bin" ]]; then
+	cat $STORAGE_PATH/camera_sbc/tag.bin >> $STORAGE_PATH/camera_sbc.tgz
 fi
 
 chown -R $(id -u) $DATA_PATH
 chmod -R 775 $DATA_PATH
 
-# Change permissions of package data (mydata.tgz and config.txt)
-chown $(id -u) $STORAGE_PATH/mydata.tgz $STORAGE_PATH/config.txt
-chmod 775 $STORAGE_PATH/mydata.tgz $STORAGE_PATH/config.txt
+# Change permissions of package data (camera_sbc.tgz and config.txt)
+chown $(id -u) $STORAGE_PATH/camera_sbc.tgz $STORAGE_PATH/config.txt
+chmod 775 $STORAGE_PATH/camera_sbc.tgz $STORAGE_PATH/config.txt
 
 # Write packed data to device
-cp $STORAGE_PATH/mydata.tgz $TCE_PATH/
+cp $STORAGE_PATH/camera_sbc.tgz $TCE_PATH/mydata.tgz
 
-# Copy existing camera_mcu builds if any exist
+# Copy specific camera_mcu build if it exists
+if [[ -f "$STORAGE_PATH/camera_mcu.bin" ]]; then
+	cp $STORAGE_PATH/camera_mcu.bin $TCE_PATH/
+fi
+# Copy all camera_mcu builds if they exist
 if [[ -d "$STORAGE_PATH/camera_mcu" ]]; then
 	cp -r $STORAGE_PATH/camera_mcu $TCE_PATH/
 fi

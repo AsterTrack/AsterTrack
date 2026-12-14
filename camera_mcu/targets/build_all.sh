@@ -9,5 +9,5 @@ mkdir -p binaries
 for BOARD in $BOARDS; do
 	source/version.sh $BOARD
 	make REV=$BOARD DEVICE=$DEVICE -j $(nproc)
-    cp build/$BOARD/TrackingCameraMCU_$BOARD.bin binaries
+    cp build/$BOARD/camera_mcu_$BOARD.bin binaries
 done

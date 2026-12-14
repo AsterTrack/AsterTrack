@@ -9,7 +9,7 @@
 			// REQUIRES custom-build openocd for SDI WCH-LinkE: https://github.com/Seneral/riscv-openocd-wch/tree/wch-linke-sdi
 			"name": "CH32V307 SDI (WCH-LinkE)",
 			"cwd": "${workspaceFolder}",
-			"executable": "./build/TrackingController.elf",
+			"executable": "./build/controller.elf",
 
 			// Bit of a hackery to get a ARM debugging extension to accept RISC-V
 			"type": "cortex-debug",
@@ -45,7 +45,7 @@
 			// REQUIRES custom-build openocd for SWD WCH-Link: https://github.com/Seneral/riscv-openocd-wch/tree/wch-link-swd
 			"name": "CH32V307 SWD (WCH-Link)",
 			"cwd": "${workspaceFolder}",
-			"executable": "./build/TrackingController.elf",
+			"executable": "./build/controller.elf",
 
 			// Bit of a hackery to get a ARM debugging extension to accept RISC-V
 			"type": "cortex-debug",

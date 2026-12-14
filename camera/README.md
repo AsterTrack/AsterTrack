@@ -35,7 +35,7 @@ Note: Manual setup is no longer supported due to the benefits of automatic, repe
 
 The Raspberry Pi runs a piCore operating system, which is configured using a set of scripts from a linux host PC. These scripts download an initial image from piCore, partition it properly, download and install all dependencies from piCore repositories, and configure the system and environment for the desired use. <br>
 There are several image types that can be generated:
-- `compile`: For a quick compile and offload operation without running TrackingCamera - instead, it shuts off when compilation is done.
+- `compile`: For a quick compile and offload operation without running the camera program - instead, it shuts off when compilation is done.
 - `dev`: Dev image that can be used as a normal camera, but allows compilation and dev work via SSH when desired, and logs to SD card for later analysis.
 - `dev-single`: Dev image that automatically sets up wifi and SSH, intended as the single main development unit - but `dev` images can also later be configured to act this way.
 - `wifi`: Normal camera image that has wifi and SSH support enabled when setup via host software - e.g. to read logs, for wireless operation, etc.

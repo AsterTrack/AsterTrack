@@ -334,7 +334,7 @@ jobs:
           docker run --rm -v "$(pwd)":/AsterTrack -w "/AsterTrack/camera/" \
             --user "$(id -u):$(id -g)" ${VC4_IMAGE} /bin/bash -c "
             cmake -S . -B build-vc4
-            cmake --build build-vc4 --target TrackingCamera_programs
+            cmake --build build-vc4 --target vc4
           "
 
       - name: Prepare piCore sysroot for cross-compilation
@@ -350,23 +350,23 @@ jobs:
             cmake -S . -B build-p16 -DCMAKE_BUILD_TYPE=Release -DSYSTEM_COMPAT="6.12-piCore" \
               -DCMAKE_TOOLCHAIN_FILE=env/toolchain_rpi.cmake \
               -DSYSROOT_PATH=/sysroot -DTOOLCHAIN_PATH=/opt/cross-toolchain
-            cmake --build build-p16 --target TrackingCamera_binaries -j$(nproc)
+            cmake --build build-p16 --target sbc -j$(nproc)
           "
 
       - name: Assemble piCore 16 image
         run: |
-          mkdir -p camera/setup/storage/TrackingCamera
-          cp camera/build-p16/TrackingCamera_* camera/setup/storage/TrackingCamera/
-          cp camera/build-p16/tag.bin camera/setup/storage/TrackingCamera/
-          cp camera/build-vc4/*.bin camera/setup/storage/TrackingCamera/
+          mkdir -p camera/setup/storage/camera_sbc camera/setup/storage/camera_mcu
+          cp camera/build-p16/camera_sbc_* camera/setup/storage/camera_sbc/
+          cp camera/build-p16/tag.bin camera/setup/storage/camera_sbc/
+          cp camera/build-vc4/*.bin camera/setup/storage/camera_sbc/
           # Images do not make use of multiple binaries for every board yet
-          # So would have to pick one board and place in storage/TrackingCameraMCU.bin
+          # So would have to pick one board and place in storage/camera_mcu.bin
           # For now, just assume MCU to be flashed or empty, and rely on MCU flash via server
-          cp camera_mcu/binaries/* camera/setup/storage/
+          cp camera_mcu/binaries/* camera/setup/storage/camera_mcu/
           cd camera/setup
           sudo ./setup_image.sh dev image_dev.img update
           sudo ./setup_image.sh minimal image_min.img skip_updates
-          ./package_update.sh "CameraUpdate_${LABEL_UPDATE}.zip"
+          ./package_update.sh "astertrack_camera_update_${LABEL_UPDATE}.zip"
           gzip -S .gz image_dev.img
           gzip -S .gz image_min.img
 
@@ -388,7 +388,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: astertrack-camera-update
-          path: camera/setup/CameraUpdate_${{ env.LABEL_UPDATE }}.zip
+          path: camera/setup/astertrack_camera_update_${{ env.LABEL_UPDATE }}.zip
           archive: false
 
       - name: Create GitHub release
@@ -399,7 +399,7 @@ jobs:
           gh release create ${{ needs.check.outputs.tag_camera }} \
             --target="${{ github.sha }}" --latest=false --draft \
             --title="Camera Release SBC ${{ needs.check.outputs.version_camera_sbc }} MCU ${{ needs.check.outputs.version_camera_mcu }}" \
-            camera/setup/CameraUpdate_${LABEL_UPDATE}.zip \
+            camera/setup/astertrack_camera_update_${LABEL_UPDATE}.zip \
             camera/setup/image_dev.img.gz \
             camera/setup/image_min.img.gz
 
@@ -431,13 +431,13 @@ jobs:
         run: |
           cd controller
           make -j $(nproc)
-          cp build/TrackingController.bin TrackingController_${LABEL_UPDATE}.bin
+          cp build/controller.bin astertrack_controller_${LABEL_UPDATE}.bin
 
       - name: Upload controller binary artifact
         uses: actions/upload-artifact@v7
         with:
           name: astertrack-controller-bin
-          path: controller/TrackingController_${{ env.LABEL_UPDATE }}.bin
+          path: controller/astertrack_controller_${{ env.LABEL_UPDATE }}.bin
           archive: false
 
       - name: Create GitHub release
@@ -448,4 +448,4 @@ jobs:
           gh release create ${{ needs.check.outputs.tag_controller }} \
             --target="${{ github.sha }}" --latest=false --draft \
             --title="Controller Release ${{ needs.check.outputs.version_controller }}" \
-            controller/TrackingController_${LABEL_UPDATE}.bin
+            controller/astertrack_controller_${LABEL_UPDATE}.bin

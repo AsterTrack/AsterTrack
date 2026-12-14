@@ -6,7 +6,7 @@ IMAGE_FILE=$2
 if [[ $DEVICE_PATH = *"h"* ]]; then
 	echo "Usage: [sudo] flash_image DEVICE_PATH IMAGE_FILE
 	DEVICE_PATH: Path to SD, depends on the SD card reader, usually '/dev/mmcblk0' or a '/dev/sdX' device
-	IMAGE_FILE: The TrackingCamera image you created with setup_image.sh"
+	IMAGE_FILE: The image you created with setup_image.sh"
 	exit 0
 fi
 

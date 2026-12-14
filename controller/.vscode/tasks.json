@@ -54,7 +54,7 @@
 			"label": "Flash CH32V307 (isp55e0)",
 			"type": "shell",
 			"group": "test",
-			"command": "./build/isp55e0 --code-flash build/TrackingController.bin",
+			"command": "./build/isp55e0 --code-flash build/controller.bin",
 			"dependsOn": [
 				"Build CH32V307 Controller",
 				"Build CH32V307 Flashing Tool (isp55e0)"
@@ -64,7 +64,7 @@
 			"label": "Flash CH32V307 (wlink)",
 			"type": "shell",
 			"group": "test",
-			"command": "wlink flash build/TrackingController.bin",
+			"command": "wlink flash build/controller.bin",
 			"dependsOn": [
 				"Build CH32V307 Controller",
 			]
@@ -73,7 +73,7 @@
 			"label": "Configure CH32V307 (wlink)",
 			"type": "shell",
 			"group": "test",
-			"command": "wlink flash build/TrackingController.bin",
+			"command": "wlink flash build/controller.bin",
 			"dependsOn": [
 				"Build CH32V307 Configuration Program",
 			]
@@ -82,7 +82,7 @@
 			"label": "Flash SDI-Log CH32V307 (wlink, WCH-LinkE)",
 			"type": "shell",
 			"group": "test",
-			"command": "make -j $(nproc --ignore=2) DEBUG_SDI=1 && wlink flash --enable-sdi-print --watch-serial build/TrackingController.bin",
+			"command": "make -j $(nproc --ignore=2) DEBUG_SDI=1 && wlink flash --enable-sdi-print --watch-serial build/controller.bin",
 			"windows": {
 				"options": {
 					"env": { "CHERE_INVOKING": "1" },
@@ -99,7 +99,7 @@
 			"label": "Flash CH32V307 (OpenOCD, WCH-LinkE)",
 			"type": "shell",
 			"group": "test",
-			"command": "/opt/riscv-openocd-wch-sdi/bin/openocd -f ch32v307/wch-linke.cfg -c 'program build/TrackingController.elf reset exit'",
+			"command": "/opt/riscv-openocd-wch-sdi/bin/openocd -f ch32v307/wch-linke.cfg -c 'program build/controller.elf reset exit'",
 			"dependsOn": [
 				"Build CH32V307 Controller"
 			]
@@ -119,7 +119,7 @@
 			"label": "Flash CH32V307 (OpenOCD, WCH-Link)",
 			"type": "shell",
 			"group": "test",
-			"command": "/opt/riscv-openocd-wch-swd/bin/openocd -f ch32v307/wch-link.cfg -c 'program build/TrackingController.elf verify reset exit'",
+			"command": "/opt/riscv-openocd-wch-swd/bin/openocd -f ch32v307/wch-link.cfg -c 'program build/controller.elf verify reset exit'",
 			"dependsOn": [
 				"Build CH32V307 Controller"
 			]

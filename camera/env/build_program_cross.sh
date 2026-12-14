@@ -37,9 +37,9 @@ $DOCKER run --rm -v "$SYSROOT":/sysroot -v "$(pwd)":/AsterTrack/camera -v "$(pwd
         -DCMAKE_TOOLCHAIN_FILE=env/toolchain_rpi.cmake -DCMAKE_VERBOSE_MAKEFILE=ON \
         -DSYSROOT_PATH=/sysroot -DTOOLCHAIN_PATH=/opt/cross-toolchain \
         -DUSE_LIBBACKTRACE=ON
-    cmake --build build --target TrackingCamera_binaries -j$(nproc --ignore=2)
+    cmake --build build --target sbc -j$(nproc --ignore=2)
 "
 
 # Copy resulting binaries into storage for setup
-mkdir -p setup/storage/TrackingCamera
-cp build/TrackingCamera_* build/tag.bin setup/storage/TrackingCamera/
+mkdir -p setup/storage/camera_sbc
+cp build/camera_sbc_* build/tag.bin setup/storage/camera_sbc/

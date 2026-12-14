@@ -6,20 +6,20 @@ if [[ "$EUID" == 0 ]]; then
 fi
 
 MODE=$1
-TGT=TrackingCamera_binaries
+TGT=sbc
 if [[ -z "$MODE" ]]; then
 	MODE=Release
 elif [[ "$MODE" != "Release" ]]; then
 	MODE=Debug
-	TGT=TrackingCamera_$(uname -m)
+	TGT=camera_sbc_$(uname -m)
 fi
 
 tce-load -li $(cat /mnt/mmcblk0p2/tce/oncompile.lst) >/dev/null
 
 cd /home/tc
 
-if [[ ! -d TrackingCamera ]]; then
-	mkdir TrackingCamera
+if [[ ! -d camera_sbc ]]; then
+	mkdir camera_sbc
 fi
 
 SYSTEM_COMPAT="Unknown"
@@ -36,8 +36,8 @@ cmake -DCMAKE_BUILD_TYPE=$MODE -DSYSTEM_COMPAT=$SYSTEM_COMPAT -DCMAKE_VERBOSE_MA
 make $TGT -j 2
 # Can't use more cores as main.cpp already uses more than 300MB of RAM
 # Together with the base usage, it already completely bogs down the system and requires swap to work
-sudo chmod a+rwx TrackingCamera_* tag.bin ../../../../TrackingCamera 
-cp TrackingCamera_* tag.bin ../../../../TrackingCamera
+sudo chmod a+rwx camera_sbc_* tag.bin ../../../../camera_sbc 
+cp camera_sbc_* tag.bin ../../../../camera_sbc
 
 cd ../../../..
 

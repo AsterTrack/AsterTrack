@@ -3,7 +3,7 @@
 # BUILD OPTIONS
 #######################################
 
-TARGET = TrackingController
+TARGET = controller
 # Allow for debugging and flashing over JTAG/SWD - only disable if you know you can flash over other means!
 # Worst case, you may still be able to use SWD if booting with Boot0 active
 DEBUG_FLASH = 1

@@ -13,9 +13,9 @@ else
 	echo "No driver build in data!"
 fi
 
-if [[ -d "$BUILD_PATH/TrackingCamera" ]]; then
+if [[ -d "$BUILD_PATH/camera_sbc" ]]; then
 	echo "Extracting program build..."
-	cp -rf $BUILD_PATH/TrackingCamera "$STORAGE_PATH/"
+	cp -rf $BUILD_PATH/camera_sbc "$STORAGE_PATH/"
 else
 	echo "No program build in data!"
 fi

@@ -18,9 +18,9 @@ $DOCKER run --rm -v "$(pwd)":/AsterTrack/camera -v "$(pwd)"/../shared:/AsterTrac
 	--user "$(id -u):$(id -g)" $DOCKER_IMAGE /bin/bash -c "
 	rm -rf build-vc4
 	cmake -S . -B build-vc4 -DSYSTEM_COMPAT=VC4
-    cmake --build build-vc4 --target TrackingCamera_programs
+    cmake --build build-vc4 --target vc4
 "
 
 # Copy resulting binaries into storage for setup
-mkdir -p setup/storage/TrackingCamera
-cp build-vc4/qpu_blob_tiled_min.bin build-vc4/vpu_programs.bin setup/storage/TrackingCamera/
+mkdir -p setup/storage/camera_sbc
+cp build-vc4/qpu_blob_tiled_min.bin build-vc4/vpu_programs.bin setup/storage/camera_sbc/

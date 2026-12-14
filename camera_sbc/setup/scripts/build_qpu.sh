@@ -25,8 +25,8 @@ sudo rm -f /usr/local/bin/vc4asm
 sudo ln -s /home/tc/sources/vc4asm/build-*/vc4asm /usr/local/bin/vc4asm
 
 echo "Building QPU Program!"
-mkdir -p sources/camera/build
-cd sources/camera/build
+mkdir -p sources/camera_sbc/build
+cd sources/camera_sbc/build
 cmake ..
 make qpu_programs -j 2
 sudo chmod a+rwx qpu_blob_tiled_min.bin ../../../camera_sbc 

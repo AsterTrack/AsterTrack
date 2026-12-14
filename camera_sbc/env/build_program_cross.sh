@@ -30,7 +30,7 @@ if [ -z "$($DOCKER images -q $DOCKER_IMAGE 2> /dev/null)" ]; then
 fi
 
 # Build program using built cross-compile toolchain
-$DOCKER run --rm -v "$SYSROOT":/sysroot -v "$(pwd)":/AsterTrack/camera -v "$(pwd)"/../shared:/AsterTrack/shared -w "/AsterTrack/camera/" \
+$DOCKER run --rm -v "$SYSROOT":/sysroot -v "$(pwd)":/AsterTrack/camera_sbc -v "$(pwd)"/../shared:/AsterTrack/shared -w "/AsterTrack/camera_sbc/" \
     --user "$(id -u):$(id -g)" $DOCKER_IMAGE /bin/bash -c "
     rm -rf build
     cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSYSTEM_COMPAT=${SYSTEM_COMPAT[$ID]} \

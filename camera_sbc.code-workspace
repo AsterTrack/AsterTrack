@@ -1,7 +1,7 @@
 {
 	"folders": [
 		{
-			"path": "camera"
+			"path": "camera_sbc"
 		},
 		{
 			"path": "shared"
@@ -10,7 +10,7 @@
 	"settings": {
 		"git.openRepositoryInParentFolders": "always",
 		"clangd.arguments": [
-			"--compile-commands-dir=${workspaceFolder}/../camera",
+			"--compile-commands-dir=${workspaceFolder}/../camera_sbc",
 	   		"--header-insertion=never"
 		]
 	}

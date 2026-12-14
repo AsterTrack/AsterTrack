@@ -30,8 +30,8 @@ elif [[ "$(uname -r)" == 6.18*piCore* ]]; then
 fi
 
 echo "Building $TGT!"
-mkdir -p sources/camera/build/$MODE
-cd sources/camera/build/$MODE
+mkdir -p sources/camera_sbc/build/$MODE
+cd sources/camera_sbc/build/$MODE
 cmake -DCMAKE_BUILD_TYPE=$MODE -DSYSTEM_COMPAT=$SYSTEM_COMPAT -DCMAKE_VERBOSE_MAKEFILE:BOOL=ON ../..
 make $TGT -j 2
 # Can't use more cores as main.cpp already uses more than 300MB of RAM

@@ -14,7 +14,7 @@ if [ -z "$($DOCKER images -q $DOCKER_IMAGE 2> /dev/null)" ]; then
 fi
 
 # Build vc4 binaries using built toolchains
-$DOCKER run --rm -v "$(pwd)":/AsterTrack/camera -v "$(pwd)"/../shared:/AsterTrack/shared -w "/AsterTrack/camera/" \
+$DOCKER run --rm -v "$(pwd)":/AsterTrack/camera_sbc -v "$(pwd)"/../shared:/AsterTrack/shared -w "/AsterTrack/camera_sbc/" \
 	--user "$(id -u):$(id -g)" $DOCKER_IMAGE /bin/bash -c "
 	rm -rf build-vc4
 	cmake -S . -B build-vc4 -DSYSTEM_COMPAT=VC4

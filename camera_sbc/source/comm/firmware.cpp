@@ -30,6 +30,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 extern ctpl::thread_pool threadPool;
 
+const FirmwareUpdateCapabilities fwUpdateCapabilities = FW_CAPS_BASIC_TYPES;
+
 static void SendFirmwareStatusPacket(TrackingCameraState &state, CommState &comm, uint8_t type, uint8_t status, uint8_t transfer = 0, uint16_t block = 0, std::string message = "")
 {
 	std::vector<uint8_t> FWPacket(FIRMWARE_PACKET_HEADER + message.size());

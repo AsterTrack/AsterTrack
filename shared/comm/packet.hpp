@@ -162,7 +162,7 @@ enum FirmwareTransferType : uint8_t
 };
 
 enum FirmwareStatusType : uint8_t
-{
+{ // Do not change indices!
 	FW_STATUS_UPDATE,
 	FW_STATUS_TRANSFER,
 	FW_STATUS_BLOCK,
@@ -171,7 +171,7 @@ enum FirmwareStatusType : uint8_t
 };
 
 enum FirmwareTXStatus : uint8_t
-{
+{ // Do not change indices!
 	FW_TX_QUEUED,
 	FW_TX_TRANSFERRING,
 	FW_TX_TRANSFERRED,
@@ -180,7 +180,7 @@ enum FirmwareTXStatus : uint8_t
 };
 
 enum FirmwareStatus : uint8_t
-{
+{ // Do not change indices!
 	FW_STATUS_NONE,
 	FW_STATUS_INITIATING,
 	FW_STATUS_INITIATED,
@@ -199,10 +199,16 @@ enum FirmwareStatus : uint8_t
 };
 
 enum FirmwareUpdateFlags : uint8_t
-{
+{ // Do not change indices!
 	FW_FLAGS_NONE = 0,
 	FW_REQUIRE_REBOOT = 1,
 	FW_FLASH_MCU = 2,
+};
+
+enum FirmwareUpdateCapabilities : uint8_t
+{ // Do not change indices!
+	FW_CAPS_BASELINE = 0,		// Support only FILE transfers
+	FW_CAPS_BASIC_TYPES = 1,	// Also support SBC_PKG, MCU_BIN
 };
 
 

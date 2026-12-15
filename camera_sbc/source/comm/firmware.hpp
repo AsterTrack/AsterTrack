@@ -25,6 +25,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <vector>
 #include <map>
 
+extern const FirmwareUpdateCapabilities fwUpdateCapabilities;
+
 struct TrackingCameraState;
 struct CommState;
 

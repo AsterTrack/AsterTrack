@@ -56,15 +56,9 @@ struct FirmwareTransferStatus
 		: camera(camera), code(FW_TX_QUEUED) {}
 };
 
-struct FirmwareTransfer
+struct FirmwareTransferHeader
 {
-	std::vector<uint8_t> data;
-	uint8_t sha256[SHA256::HashBytes];
-	std::vector<uint8_t> sign;
-
-	FirmwareTag tag;
 	FirmwareTransferType type;
-	FirmwareTransferType underlyingType; // Only needed while all transfers are still sent as FW_TX_TYPE_FILE
 	struct {
 		std::string path;
 	} file = {};
@@ -73,18 +67,33 @@ struct FirmwareTransfer
 		std::string deps;
 	} package = {};
 
+	FirmwareTransferHeader(FirmwareTransferType type) : type(type) {}
+	FirmwareTransferHeader(std::string filePath) : type(FW_TX_TYPE_FILE), file{filePath} {}
+};
+
+struct FirmwareTransfer
+{
+	std::vector<uint8_t> data;
+	uint8_t sha256[SHA256::HashBytes];
+	std::vector<uint8_t> sign;
+
+	FirmwareTag tag;
+
+	// Each camera may reinterpret header as an older, compatible type
+	FirmwareTransferHeader header;
+
 	uint8_t index;
 	uint16_t blockCount;
 	std::vector<FirmwareTransferStatus> cameras;
 
-	FirmwareTransfer(FirmwareTransferType type) : tag(), type(type), underlyingType(type) {}
-	FirmwareTransfer(FirmwareTransferType type, std::string filePath) : tag(), type(FW_TX_TYPE_FILE), underlyingType(type), file{filePath} {}
+	FirmwareTransfer(FirmwareTransferType type) : tag(), header(type) {}
+	FirmwareTransfer(std::string filePath) : tag(), header{filePath} {}
 };
 
 struct CameraFirmwareUpdate
 {
 	std::shared_ptr<TrackingCameraState> camera;
-	std::vector<int> transfers;
+	std::map<int,FirmwareTransferHeader> transfers;
 	FirmwareStatus status;
 	bool concluded;
 	TimePoint_t lastRequest;
@@ -184,14 +193,14 @@ static bool CameraInitiateFirmwareUpdate(FirmwareUpdatePlan &update, CameraFirmw
 
 	// Send update plan to camera (specific to camera)
 	int size = FIRMWARE_PACKET_HEADER;
-	for (int i : camState.transfers)
+	for (auto &fw : camState.transfers)
 	{
-		auto &transfer = update.transfers[i];
+		auto &header = fw.second;
 		size += FIRMWARE_FILE_HEADER + SHA256::HashBytes + update.signSize;
-		if (transfer.type == FW_TX_TYPE_FILE)
-			size += 2 + transfer.file.path.size();
-		else if (transfer.type == FW_TX_TYPE_PACKAGE)
-			size += 2 + transfer.package.deps.size();
+		if (header.type == FW_TX_TYPE_FILE)
+			size += 2 + header.file.path.size();
+		else if (header.type == FW_TX_TYPE_PACKAGE)
+			size += 2 + header.package.deps.size();
 	}
 
 	std::vector<uint8_t> FWPacket(size);
@@ -205,33 +214,37 @@ static bool CameraInitiateFirmwareUpdate(FirmwareUpdatePlan &update, CameraFirmw
 	// 2 free bytes for future use
 	ptr += FIRMWARE_PACKET_HEADER;
 
-	for (int i : camState.transfers)
+	for (auto &fw : camState.transfers)
 	{
-		auto &transfer = update.transfers[i];
+		auto &header = fw.second;
+		auto &transfer = update.transfers[fw.first];
 		*(uint8_t*)(ptr+0) = transfer.index;
-		*(uint8_t*)(ptr+1) = (uint8_t)transfer.type;
+		*(uint8_t*)(ptr+1) = (uint8_t)header.type;
 		*(uint32_t*)(ptr+2) = transfer.data.size();
 		ptr += FIRMWARE_FILE_HEADER;
 		memcpy(ptr, transfer.sha256, SHA256::HashBytes);
 		ptr += SHA256::HashBytes;
-		if (!transfer.sign.empty())
-			memcpy(ptr, transfer.sign.data(), transfer.sign.size());
-		ptr += transfer.sign.size();
-		if (transfer.type == FW_TX_TYPE_FILE)
-		{
-			*(uint16_t*)ptr = transfer.file.path.size();
-			ptr += 2;
-			if (!transfer.file.path.empty())
-				memcpy(ptr, transfer.file.path.data(), transfer.file.path.size());
-			ptr += transfer.file.path.size();
+		if (header.type == FW_TX_TYPE_UPDATE)
+		{ // Only a packaged update with update plan makes sense to be signed in the first place
+			if (!transfer.sign.empty())
+				memcpy(ptr, transfer.sign.data(), transfer.sign.size());
+			ptr += transfer.sign.size();
 		}
-		else if (transfer.type == FW_TX_TYPE_PACKAGE)
+		if (header.type == FW_TX_TYPE_FILE)
 		{
-			*(uint16_t*)ptr = transfer.package.deps.size();
+			*(uint16_t*)ptr = header.file.path.size();
 			ptr += 2;
-			if (!transfer.package.deps.empty())
-				memcpy(ptr, transfer.package.deps.data(), transfer.package.deps.size());
-			ptr += transfer.package.deps.size();
+			if (!header.file.path.empty())
+				memcpy(ptr, header.file.path.data(), header.file.path.size());
+			ptr += header.file.path.size();
+		}
+		else if (header.type == FW_TX_TYPE_PACKAGE)
+		{
+			*(uint16_t*)ptr = header.package.deps.size();
+			ptr += 2;
+			if (!header.package.deps.empty())
+				memcpy(ptr, header.package.deps.data(), header.package.deps.size());
+			ptr += header.package.deps.size();
 		}
 	}
 
@@ -782,8 +795,8 @@ static void ExecuteFirmwareUpdatePlan(FirmwareUpdatePlan &update)
 				status->code = FW_STATUS_TRANSFERRING;
 				status->lastActivity = sclock::now();
 				// Enter transfers that camera needs
-				for (int i : camState.transfers)
-					update.transfers[i].cameras.emplace_back(camState.camera);
+				for (auto &fw : camState.transfers)
+					update.transfers[fw.first].cameras.emplace_back(camState.camera);
 			}
 			update.transferIndex = 0;
 			update.blockStart = 0;
@@ -998,15 +1011,11 @@ FirmwareUpdateRef PrepareFirmwareUpdate(std::string firmwareFile)
 			{
 			case FW_TX_TYPE_SBC_PKG:
 				update->flags = (FirmwareUpdateFlags)(update->flags | FW_REQUIRE_REBOOT);
-				// Translate to generic file until cameras all support SBC_PKG
-				update->transfers.emplace_back(FW_TX_TYPE_SBC_PKG, "/mnt/mmcblk0p2/tce/mydata.tgz");
-				//update->transfers.emplace_back(FW_TX_TYPE_SBC_PKG);
+				update->transfers.emplace_back(FW_TX_TYPE_SBC_PKG);
 				break;
 			case FW_TX_TYPE_MCU_BIN:
 				update->flags = (FirmwareUpdateFlags)(update->flags | FW_FLASH_MCU);
-				// Translate to generic file until cameras all support MCU_BIN
-				update->transfers.emplace_back(FW_TX_TYPE_MCU_BIN, "/mnt/mmcblk0p2/tce/TrackingCameraMCU.bin");
-				//update->transfers.emplace_back(FW_TX_TYPE_MCU_BIN);
+				update->transfers.emplace_back(FW_TX_TYPE_MCU_BIN);
 				break;
 			case FW_TX_TYPE_PACKAGE:
 				ReportFirmwareUpdateError(updateStatus, asprintf_s("Uploading system packages is not yet supported!"));
@@ -1060,13 +1069,15 @@ FirmwareUpdateRef PrepareFirmwareUpdate(std::string firmwareFile)
 			}
 			case FW_TX_TYPE_UPDATE:
 				// TODO: Read zipped folder with json describing full update plan
+				// Keep as one transfer for cameras that support it, but split it for those that don't
+				// Intended to support signed firmware, etc., moving all this logic to the camera
 				ReportFirmwareUpdateError(updateStatus, asprintf_s("Uploading update packages is not yet supported!"));
 				return false;
 			case FW_TX_TYPE_FILE:
 			case FW_TX_TYPE_UNKNOWN:
 				if (firmwareFile.ends_with(".lst") && firmwareFile.find('/') == std::string::npos)
 				{ // Package list file, for system changes / maintenance
-					update->transfers.emplace_back(FW_TX_TYPE_UNKNOWN, "/mnt/mmcblk0p2/tce/" + firmwareFile);
+					update->transfers.emplace_back("/mnt/mmcblk0p2/tce/" + firmwareFile);
 					break;
 				}
 				ReportFirmwareUpdateError(updateStatus, asprintf_s("Cannot upload unidentified file!"));
@@ -1142,13 +1153,13 @@ bool FindUpdateConflicts(const FirmwareUpdateRef &updateRef, const TrackingCamer
 	bool verifyMCU = (camera.storage.receivedInfo || camera.storage.receivedMCUInfo) && info.mcuFWVersion.num != 0;
 	for (auto &transfer : updateStatus->update->transfers)
 	{
-		if (transfer.underlyingType == FW_TX_TYPE_SBC_PKG)
+		if (transfer.header.type == FW_TX_TYPE_SBC_PKG)
 		{
 			sbc.options++;
 			if (transfer.tag.valid)
 				match(sbc, transfer.tag, verifySBC, info.sbcFWCompatibility, info.sbcFWDescriptor);
 		}
-		if (transfer.underlyingType == FW_TX_TYPE_MCU_BIN)
+		if (transfer.header.type == FW_TX_TYPE_MCU_BIN)
 		{
 			mcu.options++;
 			if (transfer.tag.valid)
@@ -1217,9 +1228,7 @@ bool FindUpdateConflicts(const FirmwareUpdateRef &updateRef, const TrackingCamer
 static void CameraSelectFirmwareTransfers(const FirmwareUpdatePlan &update, CameraFirmwareUpdate &camState)
 {
 	const CameraStoredInfo &info = camState.camera->storage.info;
-	camState.transfers.reserve(update.transfers.size());
-	struct { int matching = -1, compat = -1, any = -1; }
-		sbc = {}, mcu = {};
+	struct { int matching = -1, compat = -1, any = -1; } sbc = {}, mcu = {};
 	auto match = [](auto &opt, const FirmwareTag &tag, int i, const std::string &compatStr, const std::string &descStr)
 	{
 		if (tag.compatStr == compatStr && tag.descStr == descStr)
@@ -1229,25 +1238,36 @@ static void CameraSelectFirmwareTransfers(const FirmwareUpdatePlan &update, Came
 		else
 			opt.any = i; // Completely unverified, only of interest if this is the only option
 	};
+	auto select = [](auto &opt)
+	{
+		if (opt.matching >= 0) return opt.matching;
+		else if (opt.compat >= 0) return opt.compat;
+		else if (opt.any >= 0) return opt.any;
+	};
 	for (int i = 0; i < update.transfers.size(); i++)
 	{
 		auto &transfer = update.transfers[i];
 		// May choose to not send this transfer to camera
-		if (transfer.underlyingType == FW_TX_TYPE_SBC_PKG)
+		if (transfer.header.type == FW_TX_TYPE_SBC_PKG)
 			match(sbc, transfer.tag, i, info.sbcFWCompatibility, info.sbcFWDescriptor);
-		else if (transfer.underlyingType == FW_TX_TYPE_MCU_BIN)
+		else if (transfer.header.type == FW_TX_TYPE_MCU_BIN)
 			match(mcu, transfer.tag, i, info.mcuFWCompatibility, info.mcuFWDescriptor);
-		else // Accept all others
-			camState.transfers.push_back(i);
+		else // Accept all others as-is (though camera might not support them)
+			camState.transfers.insert_or_assign(i, update.transfers[i].header);
 	}
-	// Append selected SBC firmware
-	if (sbc.matching >= 0) camState.transfers.push_back(sbc.matching);
-	else if (sbc.compat >= 0) camState.transfers.push_back(sbc.compat);
-	else if (sbc.any >= 0) camState.transfers.push_back(sbc.any);
-	// Append selected MCU firmware
-	if (mcu.matching >= 0) camState.transfers.push_back(mcu.matching);
-	else if (mcu.compat >= 0) camState.transfers.push_back(mcu.compat);
-	else if (mcu.any >= 0) camState.transfers.push_back(mcu.any);
+	// Append selected SBC & MCU firmwares
+	int sbcFW = select(sbc);
+	int mcuFW = select(mcu);
+	if (info.fwUpdateCaps >= FW_CAPS_BASIC_TYPES)
+	{ // Camera supports SBC_PKG and MCU_BIN transfer types, send as-is
+		camState.transfers.insert_or_assign(sbcFW, update.transfers[sbcFW].header);
+		camState.transfers.insert_or_assign(mcuFW, update.transfers[mcuFW].header);
+	}
+	else
+	{ // Camera only supports FILE transfers, convert to legacy paths
+		camState.transfers.insert_or_assign(sbcFW, FirmwareTransferHeader("/mnt/mmcblk0p2/tce/mydata.tgz"));
+		camState.transfers.insert_or_assign(mcuFW, FirmwareTransferHeader("/mnt/mmcblk0p2/tce/TrackingCameraMCU.bin"));
+	}
 }
 
 bool CamerasUpdateFirmware(std::vector<std::shared_ptr<TrackingCameraState>> &cameras, FirmwareUpdateRef &updateRef)

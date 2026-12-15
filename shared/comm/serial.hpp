@@ -18,7 +18,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 #ifndef SERIAL_H
 #define SERIAL_H
 
-#include "comm/packet.h"
+#include "comm/packet.hpp"
 
 #include <cstdint>
 #include <string>
@@ -136,6 +136,7 @@ struct CameraStoredInfo
 	VersionDesc mcuFWVersion;			// MCU Firmware Version, embedded in firmware
 	std::string mcuFWDescriptor;		// MCU Firmware Descriptor, embedded in firmware
 	std::string mcuFWCompatibility;		// MCU Firmware Compatibility, embedded in firmware
+	FirmwareUpdateCapabilities fwUpdateCaps; // Flags describing features supported by firmware update
 
 	uint8_t mcuOTPVersion;				// Indicates revision in how OTP is formatted, potentially even affecting the format of the following members
 	HardwareSerial hardwareSerial = {};	// Camera Serial Number (96Bit) stored in MCU OTP, bound to hardware & production

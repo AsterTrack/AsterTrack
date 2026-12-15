@@ -18,6 +18,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 #include "info.hpp"
 #include "mcu/mcu.hpp"
 #include "comm/comm.hpp"
+#include "comm/firmware.hpp"
 #include "camera/gcs.hpp"
 #include "util/system.hpp"
 
@@ -128,6 +129,7 @@ static void updateInfo(CameraStoredInfo &info)
 	info.sbcFWCompatibility = sbcFWCompatibility;
 	info.sbcRevisionCode = sbcRevisionCode;
 	info.sbcSerialNumber = sbcSerialNumber;
+	info.fwUpdateCaps = fwUpdateCapabilities;
 
 	info.sbcHWDetection = (CameraSBCHardware)(0
 		| (mcu_exists? 0 : SBC_HW_NO_MCU)
@@ -233,7 +235,7 @@ void sendInfoPacket(CommMedium medium)
 	infoPacket[4] = storedInfo.sbcHWDetection << 8;
 	infoPacket[5] = storedInfo.sbcHWDetection & 0xFF;
 	infoPacket[6] = 0; // Unused
-	infoPacket[7] = 0; // Unused
+	infoPacket[7] = storedInfo.fwUpdateCaps & 0xFF;
 	static_assert(headerLen == 8);
 
 	uint8_t *data32 = infoPacket.data()+headerLen;

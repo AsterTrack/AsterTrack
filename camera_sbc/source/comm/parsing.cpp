@@ -168,20 +168,20 @@ bool ReceivePacketData(TrackingCameraState &state, CommState &comm, const Packet
 			return true;
 		}
 		case PACKET_FW_PREPARE:
-		{ // Prepare to receive a firmware file
+		{ // Prepare to receive a firmware update
 			return SetupFirmwareUpdate(state, comm, data, length);
 		}
 		case PACKET_FW_BLOCK:
-		{ // Prepare to receive a firmware file
+		{ // Receive a firmware update block
 			return ReceiveFirmwareBlock(state, comm, data, length, erroneous);
 		}
-		case PACKET_FW_APPLY:
-		{ // Prepare to receive a firmware file
-			return ReceiveFirmwareApplyRequest(state, comm, data, length);
-		}
 		case PACKET_FW_STATUS:
-		{ // Requesting a status that might have gone lost in transfer, or update cancel request
+		{ // Request or update of firmware status
 			return ReceiveFirmwareStatus(state, comm, data, length);
+		}
+		case PACKET_FW_APPLY:
+		{ // Apply a fully received firmware update
+			return ReceiveFirmwareApplyRequest(state, comm, data, length);
 		}
 		case PACKET_CAMERA_INFO:
 		{ // Request for camera info, but will send other state along as well

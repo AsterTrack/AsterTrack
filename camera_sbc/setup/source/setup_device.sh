@@ -240,7 +240,7 @@ fi
 
 # Copy sources
 mkdir -p $BUILD_PATH/sources/camera_sbc &&
-cp -r $TRCAM_PATH/camera_sbc/{source,dependencies,qpu_programs,vpu_programs,licenses} $BUILD_PATH/sources/camera_sbc &&
+cp -r $TRCAM_PATH/camera_sbc/{source,dependencies,qpu_programs,vpu_programs,drivers,licenses} $BUILD_PATH/sources/camera_sbc &&
 cp $TRCAM_PATH/camera_sbc/{LICENSE,README.md,CMakeLists.txt} $BUILD_PATH/sources/camera_sbc &&
 cp -r $TRCAM_PATH/shared $BUILD_PATH/sources/ ||
 	( WARNING=1 & echo "WARNING: Failed to copy sources!" )

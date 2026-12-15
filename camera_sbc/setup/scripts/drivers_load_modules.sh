@@ -1,7 +1,8 @@
-#!/bin/sh
+#!/bin/ash
 
-DRIVER_SRC="/home/tc/drivers/$(uname -r)"
-DRIVER_TGT="/lib/modules/$(uname -r)/kernel/drivers/media/i2c"
+PREFIX=$(uname -r)
+DRIVER_SRC="/home/tc/drivers/${PREFIX}"
+DRIVER_TGT="/lib/modules/${PREFIX}/kernel/drivers/media/i2c"
 CUSTOM_DRIVERS="ov9282.ko"
 LOAD_DRIVERS="ov9282.ko"
 
@@ -21,12 +22,10 @@ done
 echo "Registering drivers..."
 
 # Update modules.dep to replace/add drivers
-sudo depmod $(uname -r)
+sudo depmod ${PREFIX}
 
 echo "Loading drivers..."
 
 for DRIVER in $LOAD_DRIVERS; do
 	sudo modprobe $DRIVER
 done
-
-

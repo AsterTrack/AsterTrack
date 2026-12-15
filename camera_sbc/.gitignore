@@ -19,3 +19,4 @@ setup/download
 setup/storage_*
 setup/download_*
 setup/search_repo_*
+setup/kernel

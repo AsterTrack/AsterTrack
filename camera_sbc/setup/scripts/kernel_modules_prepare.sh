@@ -1,15 +1,23 @@
-#!/bin/sh
+#!/bin/ash
 
-cd /mnt/mmcblk0p4/kernel/source
+if [[ ! -d "source" ]]; then
+    echo "No kernel sources found!"
+    exit 1
+fi
+
+cd source
 
 echo "Preparing for kernel modules building..."
 
-CONFIG=config-$(uname -r)
+if [[ -z "$PREFIX" ]]; then
+    PREFIX=$(uname -r)
+fi
+CONFIG=config-${PREFIX}
 
 make clean
-make KCONFIG_ALLCONFIG=../${CONFIG}/.config alldefconfig -j 4 || exit 1
-make prepare -j 4 || exit 1
-make modules_prepare -j 4 || exit 1
+make KCONFIG_ALLCONFIG=../${CONFIG}/.config alldefconfig -j 4 || { cd ..;  exit 1; }
+make prepare -j 4 || { cd ..;  exit 1; }
+make modules_prepare -j 4 || { cd ..;  exit 1; }
 
 cp -f ../${CONFIG}/System.map .
 cp -f ../${CONFIG}/Module.symvers .
@@ -18,4 +26,4 @@ sync
 
 echo "Finished preparing for kernel modules!"
 
-cd /home/tc
+cd ..

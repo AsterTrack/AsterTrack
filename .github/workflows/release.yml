@@ -337,6 +337,17 @@ jobs:
             cmake --build build-vc4 --target vc4
           "
 
+      - name: Pull custom RPi / piCore 16 toolchain
+        run: |
+          docker pull ${P16_IMAGE}
+
+      - name: Build camera driver kernel modules with p16 toolchain
+        run: |
+          docker run --rm -v "$(pwd)":/AsterTrack -w "/AsterTrack/camera_sbc/" \
+            --user "$(id -u):$(id -g)" ${P16_IMAGE} /bin/bash -c "
+            ./env/drivers_auto_build_cross.sh
+          "
+
       - name: Prepare piCore sysroot for cross-compilation
         run: |
           cd camera_sbc/setup
@@ -344,7 +355,6 @@ jobs:
 
       - name: Build piCore-16 binaries with RPi toolchain
         run: |
-          docker pull ${P16_IMAGE}
           docker run --rm -v "$(pwd)"/camera_sbc/setup/sysroot:/sysroot -v "$(pwd)":/AsterTrack -w "/AsterTrack/camera_sbc/" \
             --user "$(id -u):$(id -g)" ${P16_IMAGE} /bin/bash -c "
             cmake -S . -B build-p16 -DCMAKE_BUILD_TYPE=Release -DSYSTEM_COMPAT="6.12-piCore" \

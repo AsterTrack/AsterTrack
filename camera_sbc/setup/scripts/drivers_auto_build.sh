@@ -1,17 +1,28 @@
-#!/bin/sh
+#!/bin/ash
 
-tce-load -li $(cat /mnt/mmcblk0p2/tce/oncompile.lst) >/dev/null 
+tce-load -li $(cat /mnt/mmcblk0p2/tce/oncompile.lst) >/dev/null
 
-if [[ ! -f /mnt/mmcblk0p4/kernel/source/complete_unpack ]]; then
-    /home/tc/kernel_fetch_sources.sh || exit 1
+# Required only if drivers are fetched from HTTPS source
+# Kernel source is fetched from piCore through HTTP...
+#sudo /usr/sbin/update-ca-certificates
+
+KWD=/mnt/mmcblk0p4/kernel
+sudo mkdir -p $KWD
+sudo chown -R ${USER} $KWD
+
+PREFIX=$(uname -r)
+
+if [[ ! -f $KWD/source/complete_unpack ]]; then
+    cd $KWD
+    /home/tc/kernel_fetch_sources.sh || { cd /home/tc; exit 1; }
 fi
 
-if [[ ! -d /mnt/mmcblk0p4/kernel/module ]]; then
-    /home/tc/drivers_fetch_sources.sh || exit 1
+if [[ ! -f $KWD/source/System.map ]]; then
+    cd $KWD
+    /home/tc/kernel_modules_prepare.sh || { cd /home/tc; exit 1; }
 fi
 
-if [[ ! -d /mnt/mmcblk0p4/kernel/source/System.map ]]; then
-    /home/tc/kernel_modules_prepare.sh || exit 1
-fi
+cd $KWD
+/home/tc/drivers_build_modules.sh "/home/tc/sources/camera/drivers" "/home/tc/drivers"
 
-/home/tc/drivers_build_modules.sh
+cd /home/tc

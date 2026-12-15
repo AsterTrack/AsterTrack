@@ -110,7 +110,13 @@ COPY --from=build /opt/cross-toolchain /opt/cross-toolchain
 RUN chown -R root /opt/cross-toolchain
 
 RUN apt-get update -y
+# Program compilation dependencies
 RUN apt-get install -y make cmake git
+# Kernel driver compilation dependencies
+RUN apt install -y busybox wget xz-utils flex bison libelf-dev bc
+
+# Allow running scripts under piCore busybox shell
+RUN ln -s /bin/busybox /bin/ash
 
 # Make toolchain available
 ENV PATH=/opt/cross-toolchain/bin:$PATH

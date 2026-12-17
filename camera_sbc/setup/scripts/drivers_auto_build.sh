@@ -23,6 +23,6 @@ if [[ ! -f $KWD/source/System.map ]]; then
 fi
 
 cd $KWD
-/home/tc/drivers_build_modules.sh "/home/tc/sources/camera/drivers" "/home/tc/drivers"
+/home/tc/drivers_build_modules.sh "/home/tc/sources/camera_sbc/drivers" "/home/tc/drivers"
 
 cd /home/tc

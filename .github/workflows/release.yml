@@ -348,7 +348,7 @@ jobs:
           docker pull ${VC4_IMAGE}
           docker run --rm -v "$(pwd)":/AsterTrack -w "/AsterTrack/camera_sbc/" \
             --user "$(id -u):$(id -g)" ${VC4_IMAGE} /bin/bash -c "
-            cmake -S . -B build-vc4
+            cmake -S . -B build-vc4 -DSYSTEM_COMPAT=VC4
             cmake --build build-vc4 --target vc4
           "
 

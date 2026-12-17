@@ -70,3 +70,6 @@ ln -sr $TARGET_DIR/astertrack* $BUILD_DIR/
 rm -r $PROJ_DIR/server/distrib/package
 mkdir -p $PROJ_DIR/server/distrib/package
 cp -r $ROOT_DIR/AsterTrack/server/install/* $PROJ_DIR/server/distrib/package/
+
+rm -r $ROOT_DIR/AsterTrack/server/build
+rm -r $ROOT_DIR/AsterTrack/server/install

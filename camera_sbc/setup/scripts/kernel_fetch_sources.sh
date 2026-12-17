@@ -3,7 +3,7 @@
 if [[ -z "$PREFIX" ]]; then
     PREFIX=$(uname -r)
 fi
-if [[ "$PREFIX" != *-piCore-* ]]; then
+if [[ "$PREFIX" != *-piCore* ]]; then
     echo "Not a piCore system: '$PREFIX'"
     exit 1
 fi

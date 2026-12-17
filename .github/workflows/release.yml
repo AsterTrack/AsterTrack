@@ -360,7 +360,7 @@ jobs:
         run: |
           docker run --rm -v "$(pwd)":/AsterTrack -w "/AsterTrack/camera_sbc/" \
             --user "$(id -u):$(id -g)" ${P16_IMAGE} /bin/bash -c "
-            ./env/drivers_auto_build_cross.sh
+            ./env/drivers_auto_build_cross.sh '6.12.25-piCore 6.12.25-piCore-v7'
           "
 
       - name: Prepare piCore sysroot for cross-compilation

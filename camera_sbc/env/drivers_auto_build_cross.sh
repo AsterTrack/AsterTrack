@@ -15,6 +15,7 @@ for kernel in $1; do
     KWD="$KDIR/$kernel"
     mkdir -p "$KWD"
 
+    echo "Compiling drivers for kernel '$kernel'!"
     export PREFIX=$kernel
 
     if [[ ! -f $KWD/source/complete_unpack ]]; then

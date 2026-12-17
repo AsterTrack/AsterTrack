@@ -113,7 +113,12 @@ jobs:
       - name: Push LLVM Toolchain
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          docker image push ${IMAGE}
+          for delay in 5 10 20 40; do
+            docker image push "$IMAGE" && exit 0
+            echo "Failed to push image, retrying in ${delay}s..."
+            sleep "$delay"
+          done
+          exit 1
 
   build-vc4-toolchain:
     name: Build VC4 toolchain
@@ -137,7 +142,12 @@ jobs:
       - name: Push VC4 Toolchain
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          docker image push ${IMAGE}
+          for delay in 5 10 20 40; do
+            docker image push "$IMAGE" && exit 0
+            echo "Failed to push image, retrying in ${delay}s..."
+            sleep "$delay"
+          done
+          exit 1
 
   build-p16-toolchain:
     name: Build piCore 16 cross-compile toolchain
@@ -161,7 +171,12 @@ jobs:
       - name: Push piCore 16 Toolchain
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          docker image push ${IMAGE}
+          for delay in 5 10 20 40; do
+            docker image push "$IMAGE" && exit 0
+            echo "Failed to push image, retrying in ${delay}s..."
+            sleep "$delay"
+          done
+          exit 1
 
   build-server-linux:
     name: Build Server for Linux
